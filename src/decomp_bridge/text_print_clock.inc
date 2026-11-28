@@ -1,6 +1,135 @@
 #include "lufia2/text_print_steps.h"
 
-_Static_assert(LUFIA2_TEXT_PRINT_MAX_OPCODES <= 32u, "Text print progress mask");
+_Static_assert(LUFIA2_TEXT_PRINT_MAX_OPCODES <= LUFIA2_TEXT_LOOP_MAX_OPCODES &&
+                   LUFIA2_TEXT_LOOP_MAX_OPCODES <= 32u,
+               "Text step progress mask");
+
+static bool TextGuestByte(const CpuState *cpu, uint8_t bank, uint16_t address, uint8_t *value) {
+    if ((bank & 0x7fu) >= 0x40u)
+        return false;
+    if (address < 0x2000u) {
+        *value = cpu->ram[address];
+        return true;
+    }
+    const Cart *cart = g_snes ? g_snes->cart : NULL;
+    if (address < 0x8000u || !cart || !cart->rom || cart->type != CART_LOROM)
+        return false;
+    const uint32_t offset = ((uint32_t)(bank & 0x7fu) << 15) | (address & 0x7fffu);
+    if (offset >= cart->romSize)
+        return false;
+    *value = cart->rom[offset];
+    return true;
+}
+
+/* Returns zero when a branch depends on memory outside WRAM and ROM. */
+static unsigned PlanTextLoopStep(const CpuState *cpu, uint32_t entry,
+                                 FixedSpanOpcode *plan, uint32_t *next) {
+    const uint8_t *ram = cpu->ram;
+    unsigned count = 0u;
+#define LOOP_OPCODE(pc, fetched, cycles, data)                                         \
+    (plan[count++] = (FixedSpanOpcode){pc, fetched, cycles, data})
+    if (entry == 0x809d35u) {
+        LOOP_OPCODE(0x9d35u, 2u, 3u, 0u);
+        LOOP_OPCODE(0x9d37u, 1u, 2u, 0u);
+        LOOP_OPCODE(0x9d38u, 1u, 2u, 0u);
+        LOOP_OPCODE(0x9d39u, 2u, 3u, 0u);
+        *next = 0x809d3bu;
+        return count;
+    }
+    if (entry == 0x809cb8u) {
+        const uint8_t countdown = ram[0x1d0ffu];
+        LOOP_OPCODE(0x9cb8u, 4u, 5u, 1u);
+        LOOP_OPCODE(0x9cbcu, 2u, countdown ? 2u : 3u, 0u);
+        if (countdown) {
+            LOOP_OPCODE(0x9cbeu, 2u, 2u, 0u);
+            LOOP_OPCODE(0x9cc0u, 2u, countdown >= 3u ? 3u : 2u, 0u);
+            if (countdown < 3u) {
+                LOOP_OPCODE(0x9cc2u, 1u, 2u, 0u);
+                LOOP_OPCODE(0x9cc3u, 4u, 5u, 1u);
+                *next = 0x809cc7u;
+                return count;
+            }
+            LOOP_OPCODE(0x9cc8u, 1u, 2u, 0u);
+            LOOP_OPCODE(0x9cc9u, 4u, 5u, 1u);
+        }
+        LOOP_OPCODE(0x9ccdu, 1u, 3u, 1u);
+        LOOP_OPCODE(0x9cceu, 1u, 3u, 1u);
+        LOOP_OPCODE(0x9ccfu, 2u, 3u, 0u);
+        LOOP_OPCODE(0x9cd1u, 2u, 3u, 0u);
+        LOOP_OPCODE(0x9cd3u, 3u, 4u, 1u);
+        LOOP_OPCODE(0x9cd6u, 3u, 4u, 1u);
+        *next = 0x809cd9u;
+        return count;
+    }
+    if (entry == 0x809cd9u) {
+        uint8_t script_bank = ram[0x09b9u];
+        uint8_t return_bank = ram[0x1259u];
+        for (unsigned pass = 0u; pass < 2u; ++pass) {
+            if ((script_bank & 0x7fu) >= 0x40u)
+                return 0u;
+            LOOP_OPCODE(0x9cd9u, 3u, 4u, 1u);
+            LOOP_OPCODE(0x9cdcu, 1u, 3u, 1u);
+            LOOP_OPCODE(0x9cddu, 1u, 4u, 1u);
+            LOOP_OPCODE(0x9cdeu, 3u, 5u, 2u);
+            LOOP_OPCODE(0x9ce1u, 3u, 4u, 1u);
+            LOOP_OPCODE(0x9ce4u, 2u, return_bank ? 2u : 3u, 0u);
+            if (!return_bank)
+                break;
+            const bool counting = (uint8_t)(ram[0x125au] - 1u) != 0u;
+            LOOP_OPCODE(0x9ce6u, 3u, 6u, 2u);
+            LOOP_OPCODE(0x9ce9u, 2u, counting ? 3u : 2u, 0u);
+            if (counting)
+                break;
+            LOOP_OPCODE(0x9cebu, 2u, 3u, 0u);
+            LOOP_OPCODE(0x9cedu, 3u, 5u, 2u);
+            LOOP_OPCODE(0x9cf0u, 3u, 5u, 2u);
+            LOOP_OPCODE(0x9cf3u, 2u, 3u, 0u);
+            LOOP_OPCODE(0x9cf5u, 3u, 4u, 1u);
+            LOOP_OPCODE(0x9cf8u, 3u, 4u, 1u);
+            LOOP_OPCODE(0x9cfbu, 3u, 4u, 1u);
+            LOOP_OPCODE(0x9cfeu, 2u, 3u, 0u);
+            script_bank = return_bank;
+            return_bank = 0u;
+        }
+        *next = 0x809d00u;
+        return count;
+    }
+    const uint16_t y = cpu->Y;
+    LOOP_OPCODE(0x9d00u, 3u, 5u, 2u);
+    LOOP_OPCODE(0x9d03u, 3u, 4u, 1u);
+    LOOP_OPCODE(0x9d06u, 1u, 2u, 0u);
+    LOOP_OPCODE(0x9d07u, 3u, 4u, 1u);
+    LOOP_OPCODE(0x9d0au, 2u, 2u, 0u);
+    const bool window_open = (ram[0x099bu] & 0x01u) != 0u;
+    LOOP_OPCODE(0x9d0cu, 2u, window_open ? 2u : 3u, 0u);
+    if (!window_open) {
+        *next = 0x809d2eu;
+        return count;
+    }
+    uint8_t byte;
+    if (!TextGuestByte(cpu, cpu->DB, y, &byte))
+        return 0u;
+    LOOP_OPCODE(0x9d0eu, 3u, y >= 0x100u ? 5u : 4u, 1u);
+    LOOP_OPCODE(0x9d11u, 2u, 2u, 0u);
+    LOOP_OPCODE(0x9d13u, 2u, byte < 0x10u ? 3u : 2u, 0u);
+    if (byte < 0x10u) {
+        LOOP_OPCODE(0x9d31u, 1u, 2u, 0u);
+        *next = 0x809d32u;
+        return count;
+    }
+    LOOP_OPCODE(0x9d15u, 3u, 4u, 1u);
+    LOOP_OPCODE(0x9d18u, 3u, 4u, 1u);
+    LOOP_OPCODE(0x9d1bu, 2u, 2u, 0u);
+    LOOP_OPCODE(0x9d1du, 2u, byte >= 0x80u ? 3u : 2u, 0u);
+    if (byte >= 0x80u) {
+        *next = 0x809d22u;
+        return count;
+    }
+    LOOP_OPCODE(0x9d1fu, 3u, 4u, 0u);
+    *next = 0x80bce4u;
+#undef LOOP_OPCODE
+    return count;
+}
 
 static unsigned PlanTextPrintStep(const CpuState *cpu, uint32_t entry,
                                   FixedSpanOpcode *plan, uint32_t *next) {
@@ -112,7 +241,8 @@ typedef struct TextPrintClock {
 
 /* The interpreter moves these operands as one word access. */
 static bool TextPrintWordOpcode(uint16_t pc) {
-    return pc == 0xbd02u || pc == 0xbd43u || pc == 0xbd46u || pc == 0xbd52u || pc == 0xbd5fu;
+    return pc == 0xbd02u || pc == 0xbd43u || pc == 0xbd46u || pc == 0xbd52u || pc == 0xbd5fu ||
+        pc == 0x9cdeu || pc == 0x9cedu || pc == 0x9cf0u || pc == 0x9d00u;
 }
 
 static uint8_t TextPrintRead(void *context, uint32_t address) {
@@ -165,11 +295,30 @@ static void TextPrintWrite(void *context, uint32_t address, uint8_t value) {
         FinishFixedSpanOpcode(bus);
 }
 
-static void ActorBridgeTextPrintStep(CpuState *cpu, uint32_t entry) {
+static bool TextLoopEntry(uint32_t entry) {
+    return entry == 0x809cb8u || entry == 0x809cd9u || entry == 0x809d00u || entry == 0x809d35u;
+}
+
+static uint32_t TextStepFence(uint32_t entry) {
+    switch (entry) {
+    case 0x809cb8u: return 0x809cd9u;
+    case 0x809cd9u: return 0x809d00u;
+    case 0x809d00u: return 0x809d32u;
+    case 0x809d35u: return 0x809d3bu;
+    case 0x80bd3cu: return 0x80bd6bu;
+    case 0x80bd08u: return 0x80bd38u;
+    default: return 0x80bd05u;
+    }
+}
+
+static void ActorBridgeTextStep(CpuState *cpu, uint32_t entry) {
     const unsigned reserve = 768u;
-    if (!TextPrintStepHookOwned(entry, ActorBridgeTextPrintStep) || cpu != &g_cpu ||
+    const bool loop = TextLoopEntry(entry);
+    const bool pushes = entry == 0x809cb8u || entry == 0x809cd9u;
+    if (!TextStepHookOwned(entry, ActorBridgeTextStep) || cpu != &g_cpu ||
         !cpu->ram || cpu->PB != 0x80u || cpu->D || cpu->_flag_D || cpu->m_flag != 1u ||
-        cpu->x_flag || (cpu->DB & 0x7fu) >= 0x40u ||
+        (cpu->x_flag && entry != 0x809cb8u) || (cpu->DB & 0x7fu) >= 0x40u ||
+        (pushes && (cpu->S < 0x1f02u || cpu->S > 0x1fffu)) ||
         !Lufia2DecompFrameReturnCpuReady() ||
         cpu->coprocessor_master_cycles != cpu->master_cycles ||
         cpu->master_cycles > UINT64_MAX - reserve ||
@@ -177,19 +326,19 @@ static void ActorBridgeTextPrintStep(CpuState *cpu, uint32_t entry) {
         g_snes->dma->hdmaPendingInit ||
         (!g_snes->hdmaBeamOff && ActorBridgeHdmaMayTransfer()))
         return;
-    const uint32_t fence = entry == 0x80bd3cu ? 0x80bd6bu
-                           : entry == 0x80bd08u ? 0x80bd38u
-                                                : 0x80bd05u;
-    if (!Lufia2DecompFrameRangeAllows(entry, fence, TextPrintStepHookOwned))
+    const uint32_t fence = TextStepFence(entry);
+    if (!Lufia2DecompFrameRangeAllows(entry, fence, TextStepHookOwned))
         return;
     uint64_t phase, charged;
     snes_refresh_state_get(&phase, &charged);
     if (phase >= 1364u || (charged && charged != cpu->master_cycles))
         return;
-    FixedSpanOpcode timing[LUFIA2_TEXT_PRINT_MAX_OPCODES];
+    FixedSpanOpcode timing[LUFIA2_TEXT_LOOP_MAX_OPCODES];
     uint32_t next;
-    const unsigned count = PlanTextPrintStep(cpu, entry, timing, &next);
-    if (Lufia2DecompFrameOwnedSpanBudget(entry, fence, ActorBridgeTextPrintStep) < count)
+    const unsigned count = loop ? PlanTextLoopStep(cpu, entry, timing, &next)
+                                : PlanTextPrintStep(cpu, entry, timing, &next);
+    if (!count ||
+        Lufia2DecompFrameOwnedSpanBudget(entry, fence, ActorBridgeTextStep) < count)
         return;
     Lufia2DecompRomOpcodeSpan fetch;
     const unsigned fetched = fence - entry < 32u ? fence - entry : 32u;
@@ -203,7 +352,8 @@ static void ActorBridgeTextPrintStep(CpuState *cpu, uint32_t entry) {
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
     const uint64_t start = cpu->master_cycles;
-    const Lufia2ExecutionResult result = Lufia2TextPrintStep(&memory, &state, entry);
+    const Lufia2ExecutionResult result = loop ? Lufia2TextEngineLoopStep(&memory, &state, entry)
+                                              : Lufia2TextPrintStep(&memory, &state, entry);
     BeginFixedSpanOpcode(&clock.span);
     assert(result.flow == LUFIA2_EXECUTION_BOUNDARY && result.pc == next);
     assert(clock.span.index == count && !clock.span.remaining);

@@ -138,9 +138,9 @@ static bool EventTimerStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 #if defined(LUFIA2_HAVE_NATIVE_EVENT_TIMER_STEPS)
 static void ActorBridgeEventTimerStep(CpuState *cpu, uint32_t entry);
 #endif
-static bool TextPrintStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+static bool TextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
-static void ActorBridgeTextPrintStep(CpuState *cpu, uint32_t entry);
+static void ActorBridgeTextStep(CpuState *cpu, uint32_t entry);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS_ROLL_STEPS)
 static void ActorBridgeBattleStatusRoll(CpuState *cpu, uint32_t entry);
@@ -4670,11 +4670,12 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
 
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
     static const uint32_t text_print_entries[] = {
+        0x809cb8u, 0x809cd9u, 0x809d00u, 0x809d35u,
         0x80bce4u, 0x80bcf5u, 0x80bd02u, 0x80bd3cu, 0x80bd08u};
     for (unsigned i = 0u; i < sizeof text_print_entries / sizeof text_print_entries[0]; ++i)
         if (Lufia2DecompFrameRangeAllows(text_print_entries[i], text_print_entries[i] + 1u,
-                TextPrintStepHookOwned))
-            interp_bridge_set_pre_opcode_hook(text_print_entries[i], ActorBridgeTextPrintStep);
+                TextStepHookOwned))
+            interp_bridge_set_pre_opcode_hook(text_print_entries[i], ActorBridgeTextStep);
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS_ROLL_STEPS)
@@ -22326,10 +22327,11 @@ static bool EventTimerStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #endif
 }
 
-static bool TextPrintStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+static bool TextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
-    return hook == ActorBridgeTextPrintStep &&
-        (pc == 0x80bce4u || pc == 0x80bcf5u || pc == 0x80bd02u ||
+    return hook == ActorBridgeTextStep &&
+        (pc == 0x809cb8u || pc == 0x809cd9u || pc == 0x809d00u || pc == 0x809d35u ||
+         pc == 0x80bce4u || pc == 0x80bcf5u || pc == 0x80bd02u ||
          pc == 0x80bd3cu || pc == 0x80bd08u);
 #else
     (void)pc;
