@@ -138,6 +138,10 @@ static bool EventTimerStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 #if defined(LUFIA2_HAVE_NATIVE_EVENT_TIMER_STEPS)
 static void ActorBridgeEventTimerStep(CpuState *cpu, uint32_t entry);
 #endif
+static bool TextPrintStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+#if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
+static void ActorBridgeTextPrintStep(CpuState *cpu, uint32_t entry);
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS_ROLL_STEPS)
 static void ActorBridgeBattleStatusRoll(CpuState *cpu, uint32_t entry);
 static bool BattleStatusRollHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
@@ -3158,7 +3162,8 @@ void Lufia2DecompInstallNmiHooks(void) {
     defined(LUFIA2_HAVE_NATIVE_FIELD_MAP_CLOCK) || \
     defined(LUFIA2_HAVE_NATIVE_ACTOR_SLOT_PHASES) || \
     defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK) || \
-    defined(LUFIA2_HAVE_NATIVE_EVENT_TIMER_STEPS)
+    defined(LUFIA2_HAVE_NATIVE_EVENT_TIMER_STEPS) || \
+    defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
 static bool ActorBridgeHdmaMayTransfer(void) {
     const Dma *dma = g_snes ? g_snes->dma : NULL;
     if (!dma || dma->hdmaPendingInit)
@@ -3219,6 +3224,10 @@ static bool ActorBridgeTimedStepSupported(const CpuState *cpu, uint32_t entry,
 
 #if defined(LUFIA2_HAVE_NATIVE_EVENT_TIMER_STEPS)
 #include "event_timer_steps_clock.inc"
+#endif
+
+#if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
+#include "text_print_clock.inc"
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS_ROLL_STEPS)
@@ -4657,6 +4666,15 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
         if (Lufia2DecompFrameRangeAllows(timer_entries[i], timer_entries[i] + 1u,
                 EventTimerStepHookOwned))
             interp_bridge_set_pre_opcode_hook(timer_entries[i], ActorBridgeEventTimerStep);
+#endif
+
+#if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
+    static const uint32_t text_print_entries[] = {
+        0x80bce4u, 0x80bcf5u, 0x80bd02u, 0x80bd3cu, 0x80bd08u};
+    for (unsigned i = 0u; i < sizeof text_print_entries / sizeof text_print_entries[0]; ++i)
+        if (Lufia2DecompFrameRangeAllows(text_print_entries[i], text_print_entries[i] + 1u,
+                TextPrintStepHookOwned))
+            interp_bridge_set_pre_opcode_hook(text_print_entries[i], ActorBridgeTextPrintStep);
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS_ROLL_STEPS)
@@ -22301,6 +22319,18 @@ static bool EventTimerStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return hook == ActorBridgeEventTimerStep &&
         (pc == 0x80cbaeu || pc == 0x80cbbdu || pc == 0x80cbf6u ||
          pc == 0x80cbf9u || pc == 0x80cc09u);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
+
+static bool TextPrintStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
+    return hook == ActorBridgeTextPrintStep &&
+        (pc == 0x80bce4u || pc == 0x80bcf5u || pc == 0x80bd02u ||
+         pc == 0x80bd3cu || pc == 0x80bd08u);
 #else
     (void)pc;
     (void)hook;
