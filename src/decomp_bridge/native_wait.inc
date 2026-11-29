@@ -35,8 +35,9 @@ static const NativeWait *NativeWaitAt(uint32_t pc) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_WAIT)
         {0x85ec94u, 0x85ec96u, 0x0040u, 2u, true, Lufia2FrameWaitAdditionalStep},
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAIT)
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
         {0x83900cu, 0x83900eu, 0x0040u, 2u, true, Lufia2FrameWaitCounterStep},
+        {0x848d4du, 0x848d4fu, 0x0040u, 2u, true, Lufia2FrameWaitCounterStep},
 #endif
     };
     for (unsigned i = 0u; i < sizeof waits / sizeof waits[0]; ++i) {
