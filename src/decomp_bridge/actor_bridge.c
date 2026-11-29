@@ -142,9 +142,11 @@ static bool TextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
 static void ActorBridgeTextStep(CpuState *cpu, uint32_t entry);
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT)
+#if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT) || defined(LUFIA2_HAVE_NATIVE_BATTLE_WAIT)
 #include "decomp_bridge/native_wait.h"
+#endif
 
+#if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT)
 static const uint32_t s_native_fade_wait_pcs[] = {
     0x80a2f0u, 0x80a2f3u, 0x80a30au, 0x80a30du};
 
@@ -4556,6 +4558,20 @@ static void ActorBridgeFramePollStep(CpuState *cpu, uint32_t entry) {
     Lufia2DecompFrameReturnComplete(1u, bus.progress_mask);
     interp_bridge_pre_opcode_redirect(result.pc);
 }
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_WAIT)
+static bool BattleWaitPc(uint32_t pc) {
+    return pc == 0x85ec94u || pc == 0x85ec96u || pc == 0x85ec98u;
+}
+
+static void ActorBridgeBattleWait(CpuState *cpu, uint32_t pc) {
+    if (!Lufia2NativeWaitTryHook(cpu, pc))
+        ActorBridgeFramePollStep(cpu, pc);
+}
+
+bool Lufia2NativeBattleWaitHookOwned(uint32_t pc, void (*hook)(CpuState *, uint32_t)) {
+    return hook == ActorBridgeBattleWait && BattleWaitPc(pc);
+}
+#endif
 #endif
 #endif
 
@@ -4615,6 +4631,10 @@ bool Lufia2DecompCommandTileHookOwned(
 
 bool Lufia2DecompFramePollHookIsNative(void (*hook)(CpuState *, uint32_t)) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_POLL_RUNS)
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_WAIT)
+    if (hook == ActorBridgeBattleWait)
+        return true;
+#endif
     return hook == ActorBridgeFramePollStep;
 #else
     (void)hook;
@@ -5286,9 +5306,16 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_POLL_RUNS)
     for (unsigned i = 0u; i < sizeof frame_poll_entries / sizeof frame_poll_entries[0];
-         ++i)
-        interp_bridge_set_pre_opcode_hook(frame_poll_entries[i].address,
-                                          ActorBridgeFramePollStep);
+         ++i) {
+        const uint32_t pc = frame_poll_entries[i].address;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_WAIT)
+        if (BattleWaitPc(pc)) {
+            interp_bridge_set_pre_opcode_hook(pc, ActorBridgeBattleWait);
+            continue;
+        }
+#endif
+        interp_bridge_set_pre_opcode_hook(pc, ActorBridgeFramePollStep);
+    }
 #endif
     static const uint32_t entries[] = {0x8293ccu, 0x868b52u, 0x869756u, 0x868b6fu};
     for (unsigned i = 0; i < sizeof entries / sizeof entries[0]; ++i)

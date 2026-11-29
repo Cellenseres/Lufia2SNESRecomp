@@ -1,8 +1,9 @@
-/* Native fade waits at $80:A2F0 and $80:A30A (party recovery). The guest PC,
- * registers and stack fully describe a paused wait, so a saved state resumes
- * here without extra data. Stepped opcodes use the interpreter's own bus and
- * clock accounting. */
+#if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT)
 #include "lufia2/text_print_steps.h"
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_WAIT)
+#include "lufia2/system.h"
+#endif
 #include "decomp_bridge/native_wait.h"
 
 static uint64_t s_native_wait_stats[LUFIA2_NATIVE_WAIT_STAT_COUNT];
@@ -16,28 +17,58 @@ void Lufia2NativeWaitSetSingleStep(bool enabled) {
 enum { s_native_wait_single_step = 0 };
 #endif
 
-static bool NativeFadeWaitPc(uint32_t pc) {
-    switch (pc & 0xffffffu) {
-    case 0x80a2f0u: case 0x80a2f3u: case 0x80a30au: case 0x80a30du:
-        return true;
-    default:
-        return false;
+typedef struct NativeWait {
+    uint32_t first_pc;
+    uint32_t poll_pc;
+    uint16_t address;
+    uint8_t read_bytes;
+    bool counter;
+    Lufia2ExecutionResult (*step)(const Lufia2Memory *, Lufia2CpuState *, uint32_t);
+} NativeWait;
+
+static const NativeWait *NativeWaitAt(uint32_t pc) {
+    static const NativeWait waits[] = {
+#if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT)
+        {0x80a2f0u, 0x80a2f0u, 0x0581u, 3u, false, Lufia2TextRecoveryFadePollStep},
+        {0x80a30au, 0x80a30au, 0x0581u, 3u, false, Lufia2TextRecoveryFadePollStep},
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_WAIT)
+        {0x85ec94u, 0x85ec96u, 0x0040u, 2u, true, Lufia2FrameWaitAdditionalStep},
+#endif
+    };
+    for (unsigned i = 0u; i < sizeof waits / sizeof waits[0]; ++i) {
+        const NativeWait *wait = &waits[i];
+        if (pc == wait->first_pc || pc == wait->poll_pc ||
+            pc == wait->poll_pc + wait->read_bytes)
+            return wait;
     }
+    return NULL;
 }
 
-static bool NativeFadeWaitAdmitted(const CpuState *cpu, uint32_t pc) {
-    return NativeFadeWaitPc(pc) && cpu == &g_cpu && cpu->ram && g_snes &&
-        g_snes->ram == cpu->ram && g_snes->cart && g_snes->cart->type == CART_LOROM &&
-        !cpu->emulation && cpu->m_flag && cpu->PB == 0x80u &&
-        !g_snes->inNmi && !g_snes->inIrq && !s_interp_bus_timing_active &&
-        s_lle_master_deadline && !Lufia2NativeObserversActive();
+static bool NativeWaitAdmitted(const CpuState *cpu, uint32_t pc, const NativeWait *wait) {
+    if (cpu != &g_cpu || !cpu->ram || !g_snes || g_snes->ram != cpu->ram ||
+        !g_snes->cart || g_snes->cart->type != CART_LOROM || cpu->emulation ||
+        !cpu->m_flag || cpu->PB != pc >> 16 || g_snes->inNmi ||
+        g_snes->inIrq || s_interp_bus_timing_active ||
+        !s_lle_master_deadline || Lufia2NativeObserversActive())
+        return false;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_WAIT)
+    if (wait->counter)
+        return !cpu->D && !s_interp_pctrace && !itrace_enabled() &&
+            !g_snes->cart->superfx && !g_snes->cart->cx4 && !g_snes->cart->sa1 &&
+            Lufia2DecompFrameRangeAllows(wait->first_pc,
+                wait->poll_pc + wait->read_bytes + 2u, Lufia2NativeBattleWaitHookOwned);
+#else
+    (void)wait;
+#endif
+    return true;
 }
 
-static uint8_t NativeFadeWaitRead(void *context, uint32_t address) {
+static uint8_t NativeWaitRead(void *context, uint32_t address) {
     return bridge_bus_read(context, address);
 }
 
-static void NativeFadeWaitLoad(const CpuState *cpu, Lufia2CpuState *state) {
+static void NativeWaitLoad(const CpuState *cpu, Lufia2CpuState *state) {
     memset(state, 0, sizeof *state);
     state->accumulator = cpu->A;
     state->x = cpu->X;
@@ -57,8 +88,8 @@ static void NativeFadeWaitLoad(const CpuState *cpu, Lufia2CpuState *state) {
 }
 
 /* Bus order, cycles and post-opcode clock work match one interpreter step. */
-static uint32_t NativeFadeWaitOpcode(CpuState *cpu, uint32_t pc) {
-    const bool load = pc == 0x80a2f0u || pc == 0x80a30au;
+static uint32_t NativeWaitOpcode(CpuState *cpu, uint32_t pc, const NativeWait *wait) {
+    const bool branch = pc == wait->poll_pc + wait->read_bytes;
     const uint32_t bank = pc & 0xff0000u;
     const uint64_t saved_bus_master = s_interp_bus_master;
     const unsigned saved_bus_cycles = s_interp_bus_cycles;
@@ -66,17 +97,19 @@ static uint32_t NativeFadeWaitOpcode(CpuState *cpu, uint32_t pc) {
     s_interp_bus_cycles = 0;
     s_interp_bus_timing_active = 1;
     cpu->coprocessor_master_cycles = cpu->master_cycles;
-    for (unsigned byte = 0u; byte < (load ? 3u : 2u); ++byte)
+    for (unsigned byte = 0u; byte < (branch ? 2u : wait->read_bytes); ++byte)
         (void)bridge_bus_read(cpu, bank | (uint16_t)(pc + byte));
-    const Lufia2Memory memory = {NativeFadeWaitRead, NULL, cpu, NULL, NULL};
+    const Lufia2Memory memory = {NativeWaitRead, NULL, cpu, NULL, NULL};
     Lufia2CpuState state;
-    NativeFadeWaitLoad(cpu, &state);
-    const Lufia2ExecutionResult result = Lufia2TextRecoveryFadePollStep(&memory, &state, pc);
+    NativeWaitLoad(cpu, &state);
+    const Lufia2ExecutionResult result = wait->step(&memory, &state, pc);
     cpu->A = state.accumulator;
+    cpu->_flag_C = state.carry;
     cpu->_flag_N = state.negative;
     cpu->_flag_Z = state.zero;
     cpu_mirrors_to_p(cpu);
-    const unsigned cycles = load ? 4u : (result.pc == pc - 3u ? 3u : 2u);
+    const unsigned cycles = branch ? (result.pc == wait->poll_pc ? 3u : 2u) :
+        wait->read_bytes + 1u;
     s_interp_bus_timing_active = 0;
     const unsigned internal = cycles > s_interp_bus_cycles ? cycles - s_interp_bus_cycles : 0u;
     const uint64_t master = s_interp_bus_master + (uint64_t)internal * 6u;
@@ -89,26 +122,25 @@ static uint32_t NativeFadeWaitOpcode(CpuState *cpu, uint32_t pc) {
     return result.pc;
 }
 
-/* Pairs that reread an unchanged non-zero $0581 cannot change the guest
- * outside the clock, so they are accounted in bulk. The certificate matches
- * the frame-counter poll; chunks end at the original APU flush opcode, and
- * the padding keeps at least one real opcode before the run boundary. */
-static unsigned NativeFadeWaitBulk(CpuState *cpu, uint32_t pc) {
+/* With a stable poll value and no IRQ or HDMA, whole pairs can share clock
+ * accounting. Chunks preserve the APU flush edges, and the padding leaves
+ * real opcodes at the deadline. */
+static unsigned NativeWaitBulk(CpuState *cpu, uint32_t pc, const NativeWait *wait) {
 #if defined(SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && \
     (!defined(SNESRECOMP_REVERSE_DEBUG) || !SNESRECOMP_REVERSE_DEBUG)
-    if (pc != 0x80a2f0u && pc != 0x80a30au)
+    if (pc != wait->poll_pc)
         return 0u;
-    const uint32_t data = (uint32_t)cpu->DB << 16 | 0x0581u;
-    const uint8_t value = cpu->ram[0x0581u];
-    if ((cpu->DB & 0x7fu) >= 0x40u || !value)
+    const uint32_t data = wait->counter ? wait->address : (uint32_t)cpu->DB << 16 | wait->address;
+    const uint8_t value = cpu->ram[wait->address];
+    if (wait->counter ? (uint8_t)cpu->A != value : ((cpu->DB & 0x7fu) >= 0x40u || !value))
         return 0u;
     const BridgeDynamicValue *known =
         &s_bridge_dynamic_values[(data ^ (data >> 8) ^ (data >> 16)) & 63u];
     if (!known->valid || known->address != data || known->value != value)
         return 0u;
     Snes *snes = g_snes;
-    const Cart *cart = snes->cart;
+    Cart *cart = snes->cart;
     if (!snes->apu || !snes->dma || snes->hIrqEnabled || snes->vIrqEnabled ||
         snes->beamMasterLast != cpu->master_cycles || snes->hPos >= 1364u ||
         snes->vPos >= 262u || snesrecomp_beam_hold_active() ||
@@ -116,13 +148,22 @@ static unsigned NativeFadeWaitBulk(CpuState *cpu, uint32_t pc) {
         (snes->autoJoyRead && snes->vPos == 225u && !snes->hPos) ||
         cart->superfx || cart->cx4 || cart->dsp1 || cart->sdd1 || cart->sa1)
         return 0u;
+    if (wait->counter) {
+        const uint32_t offset = ((pc & 0x7f0000u) >> 1) | (pc & 0x7fffu);
+        if (!cart->rom || offset >= cart->romSize || cart->romSize - offset < 4u ||
+            cart->rom[offset] != 0xc5u || cart->rom[offset + 1u] != 0x40u ||
+            cart->rom[offset + 2u] != 0xf0u || cart->rom[offset + 3u] != 0xfcu)
+            return 0u;
+    }
     uint64_t phase, charged;
     snes_refresh_state_get(&phase, &charged);
     if (phase >= 1364u || charged != cpu->master_cycles)
         return 0u;
-    const uint32_t load_master = 3u * cpu_region_speed(pc) + cpu_region_speed(data);
-    const uint32_t branch_master = 2u * cpu_region_speed(pc + 3u) + 6u;
-    const uint32_t pair_master = load_master + branch_master;
+    const unsigned read_cycles = wait->read_bytes + 1u;
+    const uint32_t read_master = wait->read_bytes * cpu_region_speed(pc) + cpu_region_speed(data);
+    const uint32_t branch_pc = pc + wait->read_bytes;
+    const uint32_t branch_master = 2u * cpu_region_speed(branch_pc) + 6u;
+    const uint32_t pair_master = read_master + branch_master;
     const uint32_t padded = pair_master + (40u * pair_master + 1363u) / 1364u;
     const uint64_t room = s_lle_master_deadline - cpu->master_cycles;
     if (room <= 256u + 2u * (uint64_t)padded)
@@ -133,6 +174,11 @@ static unsigned NativeFadeWaitBulk(CpuState *cpu, uint32_t pc) {
     if (s_interp_continuous_read_epoch > UINT64_MAX - pairs)
         return 0u;
     const unsigned opcodes = (unsigned)pairs * 2u;
+    if (wait->counter) {
+        cpu->_flag_C = cpu->_flag_Z = 1u;
+        cpu->_flag_N = 0u;
+        cpu_mirrors_to_p(cpu);
+    }
     unsigned done = 0u;
     while (done < opcodes) {
         unsigned chunk = opcodes - done;
@@ -143,14 +189,19 @@ static unsigned NativeFadeWaitBulk(CpuState *cpu, uint32_t pc) {
             const uint64_t need = threshold > s_apu_pending_master ?
                 threshold - s_apu_pending_master : 0u;
             chunk = Lufia2DecompFramePollEdgeChunk(need, pair_master,
-                (done & 1u) ? branch_master : load_master, chunk);
+                (done & 1u) ? branch_master : read_master, chunk);
         }
-        const unsigned loads = (chunk + ((done & 1u) ? 0u : 1u)) / 2u;
-        const unsigned branches = chunk - loads;
-        s_interp_continuous_read_epoch += loads;
+        const unsigned reads = (chunk + ((done & 1u) ? 0u : 1u)) / 2u;
+        const unsigned branches = chunk - reads;
+        if (wait->counter) {
+            const bool last_compare = (done + chunk) & 1u;
+            cpu->open_bus = last_compare ? value : 0xfcu;
+            cart->cpuBusAddress = last_compare ? data : branch_pc + 1u;
+        }
+        s_interp_continuous_read_epoch += reads;
         g_interp_bridge_steps += chunk;
-        Lufia2DecompNmiAccountCycles(cpu, loads * 4u + branches * 3u,
-            (uint64_t)loads * load_master + (uint64_t)branches * branch_master);
+        Lufia2DecompNmiAccountCycles(cpu, reads * read_cycles + branches * 3u,
+            (uint64_t)reads * read_master + (uint64_t)branches * branch_master);
         done += chunk;
     }
     s_native_wait_stats[LUFIA2_NATIVE_WAIT_OPCODES] += opcodes;
@@ -159,65 +210,83 @@ static unsigned NativeFadeWaitBulk(CpuState *cpu, uint32_t pc) {
 #else
     (void)cpu;
     (void)pc;
+    (void)wait;
     return 0u;
 #endif
 }
 
 /* Runs until the wait ends or the loop's own run boundary is reached. The
  * first opcode of a run is exempt from the IRQ boundary, as in the loop. */
-static uint32_t NativeFadeWaitRun(CpuState *cpu, uint32_t pc, bool first_checked,
-                                  unsigned *opcodes, bool *stopped) {
+static uint32_t NativeWaitRun(CpuState *cpu, uint32_t pc, const NativeWait *wait,
+                              bool first_checked, unsigned *opcodes, unsigned *last_progress,
+                              bool *stopped) {
+    const uint32_t exit = wait->poll_pc + wait->read_bytes + 2u;
     *stopped = false;
-    while (NativeFadeWaitPc(pc)) {
-        if (first_checked || *opcodes) {
-            if (cpu->master_cycles >= s_lle_master_deadline ||
-                (*opcodes && g_snes->inIrq && !cpu->_flag_I)) {
-                *stopped = true;
-                return pc;
-            }
+    for (;;) {
+        if ((first_checked || *opcodes) &&
+            (cpu->master_cycles >= s_lle_master_deadline ||
+             (*opcodes && g_snes->inIrq && !cpu->_flag_I))) {
+            *stopped = true;
+            return pc;
         }
+        if (pc == exit)
+            return pc;
         first_checked = false;
-        const unsigned bulk = s_native_wait_single_step ? 0u : NativeFadeWaitBulk(cpu, pc);
+        const unsigned bulk = s_native_wait_single_step ? 0u : NativeWaitBulk(cpu, pc, wait);
         if (bulk) {
             *opcodes += bulk;
             continue;
         }
-        pc = NativeFadeWaitOpcode(cpu, pc);
+        const uint64_t before = s_interp_dynamic_progress_epoch;
+        pc = NativeWaitOpcode(cpu, pc, wait);
         ++*opcodes;
+        if (s_interp_dynamic_progress_epoch != before) {
+            *last_progress = *opcodes;
+            if (wait->counter)
+                bridge_apu_flush(cpu);
+        }
     }
-    return pc;
 }
 
-void Lufia2NativeFadeWaitHook(CpuState *cpu, uint32_t pc) {
-    if (!NativeFadeWaitAdmitted(cpu, pc) || s_interp_bridge_depth != 1 ||
+bool Lufia2NativeWaitTryHook(CpuState *cpu, uint32_t pc) {
+    const NativeWait *wait = NativeWaitAt(pc);
+    if (!wait || !NativeWaitAdmitted(cpu, pc, wait) || s_interp_bridge_depth != 1 ||
         s_interp_bounce_owner_depth != 0 || !s_frame_return_auto_quiescent ||
         s_frame_return_interrupt_blocked) {
         ++s_native_wait_stats[LUFIA2_NATIVE_WAIT_REFUSED];
-        return;
+        return false;
     }
     ++s_native_wait_stats[LUFIA2_NATIVE_WAIT_HOOK_ENTRIES];
-    unsigned opcodes = 0u;
+    unsigned opcodes = 0u, last_progress = 0u;
     bool stopped;
-    const uint32_t next = NativeFadeWaitRun(cpu, pc, false, &opcodes, &stopped);
+    const uint32_t next = NativeWaitRun(cpu, pc, wait, false, &opcodes, &last_progress, &stopped);
     ++s_native_wait_stats[stopped ? LUFIA2_NATIVE_WAIT_STOPS : LUFIA2_NATIVE_WAIT_COMPLETIONS];
-    Lufia2DecompFrameReturnComplete(opcodes, 0u);
+    Lufia2DecompFrameReturnCompleteSpan(opcodes, last_progress);
     interp_bridge_pre_opcode_redirect(next);
+    return true;
 }
 
-int Lufia2NativeFadeWaitResume(CpuState *cpu, uint32_t pc, uint32_t *next) {
+#if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT)
+void Lufia2NativeFadeWaitHook(CpuState *cpu, uint32_t pc) {
+    Lufia2NativeWaitTryHook(cpu, pc);
+}
+#endif
+
+int Lufia2NativeWaitResume(CpuState *cpu, uint32_t pc, uint32_t *next) {
     *next = pc;
-    if (!NativeFadeWaitPc(pc))
+    const NativeWait *wait = NativeWaitAt(pc);
+    if (!wait)
         return LUFIA2_NATIVE_WAIT_NOT_OWNED;
-    if (!NativeFadeWaitAdmitted(cpu, pc) || s_interp_bridge_depth != 0) {
+    if (!NativeWaitAdmitted(cpu, pc, wait) || s_interp_bridge_depth != 0) {
         ++s_native_wait_stats[LUFIA2_NATIVE_WAIT_REFUSED];
         return LUFIA2_NATIVE_WAIT_NOT_OWNED;
     }
     ++s_native_wait_stats[LUFIA2_NATIVE_WAIT_RESUMES];
     const int saved_apu_driving = g_interp_apu_driving;
     g_interp_apu_driving = 1;
-    unsigned opcodes = 0u;
+    unsigned opcodes = 0u, last_progress = 0u;
     bool stopped;
-    *next = NativeFadeWaitRun(cpu, pc, true, &opcodes, &stopped);
+    *next = NativeWaitRun(cpu, pc, wait, true, &opcodes, &last_progress, &stopped);
     if (stopped) {
         s_lle_resume_pc24 = *next;
         bridge_apu_flush(cpu);
