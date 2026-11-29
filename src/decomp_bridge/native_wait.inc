@@ -1,7 +1,7 @@
 #if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT)
 #include "lufia2/text_print_steps.h"
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_WAIT)
+#if defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
 #include "lufia2/system.h"
 #endif
 #include "decomp_bridge/native_wait.h"
@@ -35,6 +35,9 @@ static const NativeWait *NativeWaitAt(uint32_t pc) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_WAIT)
         {0x85ec94u, 0x85ec96u, 0x0040u, 2u, true, Lufia2FrameWaitAdditionalStep},
 #endif
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAIT)
+        {0x83900cu, 0x83900eu, 0x0040u, 2u, true, Lufia2FrameWaitCounterStep},
+#endif
     };
     for (unsigned i = 0u; i < sizeof waits / sizeof waits[0]; ++i) {
         const NativeWait *wait = &waits[i];
@@ -45,6 +48,13 @@ static const NativeWait *NativeWaitAt(uint32_t pc) {
     return NULL;
 }
 
+#if defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
+bool Lufia2NativeCounterWaitPc(uint32_t pc) {
+    const NativeWait *wait = NativeWaitAt(pc);
+    return wait && wait->counter;
+}
+#endif
+
 static bool NativeWaitAdmitted(const CpuState *cpu, uint32_t pc, const NativeWait *wait) {
     if (cpu != &g_cpu || !cpu->ram || !g_snes || g_snes->ram != cpu->ram ||
         !g_snes->cart || g_snes->cart->type != CART_LOROM || cpu->emulation ||
@@ -52,12 +62,12 @@ static bool NativeWaitAdmitted(const CpuState *cpu, uint32_t pc, const NativeWai
         g_snes->inIrq || s_interp_bus_timing_active ||
         !s_lle_master_deadline || Lufia2NativeObserversActive())
         return false;
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_WAIT)
+#if defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
     if (wait->counter)
         return !cpu->D && !s_interp_pctrace && !itrace_enabled() &&
             !g_snes->cart->superfx && !g_snes->cart->cx4 && !g_snes->cart->sa1 &&
             Lufia2DecompFrameRangeAllows(wait->first_pc,
-                wait->poll_pc + wait->read_bytes + 2u, Lufia2NativeBattleWaitHookOwned);
+                wait->poll_pc + wait->read_bytes + 2u, Lufia2NativeCounterWaitHookOwned);
 #else
     (void)wait;
 #endif
