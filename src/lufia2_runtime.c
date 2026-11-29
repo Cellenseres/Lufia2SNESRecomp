@@ -31,6 +31,9 @@
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
 #include "decomp_bridge/frame_returns.h"
+#if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT)
+#include "decomp_bridge/native_wait.h"
+#endif
 #endif
 
 /* Generated interrupt vectors. */
@@ -412,7 +415,12 @@ static bool Lufia2RunToBoundary(uint32_t entry_pc, uint64_t deadline) {
     s_frame_return_deadline = deadline;
 #endif
     interp_bridge_set_master_deadline(deadline);
-    const int ok = interp_bridge_run_until_quiescent(&g_cpu, entry_pc);
+    int ok = 1;
+#if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT)
+    const int native_wait = Lufia2NativeFadeWaitResume(&g_cpu, entry_pc, &entry_pc);
+    if (native_wait != LUFIA2_NATIVE_WAIT_STOPPED)
+#endif
+        ok = interp_bridge_run_until_quiescent(&g_cpu, entry_pc);
     interp_bridge_set_master_deadline(0);
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
     s_frame_return_deadline = 0;

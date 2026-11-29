@@ -142,6 +142,21 @@ static bool TextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
 static void ActorBridgeTextStep(CpuState *cpu, uint32_t entry);
 #endif
+#if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT)
+#include "decomp_bridge/native_wait.h"
+
+static const uint32_t s_native_fade_wait_pcs[] = {
+    0x80a2f0u, 0x80a2f3u, 0x80a30au, 0x80a30du};
+
+static bool NativeFadeWaitHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    if (hook != Lufia2NativeFadeWaitHook)
+        return false;
+    for (unsigned i = 0u; i < sizeof s_native_fade_wait_pcs / sizeof s_native_fade_wait_pcs[0]; ++i)
+        if (pc == s_native_fade_wait_pcs[i])
+            return true;
+    return false;
+}
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS_ROLL_STEPS)
 static void ActorBridgeBattleStatusRoll(CpuState *cpu, uint32_t entry);
 static bool BattleStatusRollHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
@@ -4666,6 +4681,13 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
         if (Lufia2DecompFrameRangeAllows(timer_entries[i], timer_entries[i] + 1u,
                 EventTimerStepHookOwned))
             interp_bridge_set_pre_opcode_hook(timer_entries[i], ActorBridgeEventTimerStep);
+#endif
+
+#if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT)
+    for (unsigned i = 0u; i < sizeof s_native_fade_wait_pcs / sizeof s_native_fade_wait_pcs[0]; ++i)
+        if (Lufia2DecompFrameRangeAllows(s_native_fade_wait_pcs[i], s_native_fade_wait_pcs[i] + 1u,
+                NativeFadeWaitHookOwned))
+            interp_bridge_set_pre_opcode_hook(s_native_fade_wait_pcs[i], Lufia2NativeFadeWaitHook);
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
