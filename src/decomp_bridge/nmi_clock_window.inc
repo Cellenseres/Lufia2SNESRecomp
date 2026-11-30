@@ -73,7 +73,8 @@ static bool NmiClockWindowWithDeferredHdma(const CpuState *cpu, bool byte_index,
             selects_scroll_dma || runs_screen_fade || resumes_callback_or_display ||
             checks_upload_or_joypad || handles_tilemap_request || first == 0x80869bu ||
             first == 0x808770u || first == 0x8087a7u || first == 0x8087b2u || first == 0x8087f3u;
-        const bool defers_initialization = defer_hdma_init && (first == 0x808664u || first == 0x80869bu);
+        const bool defers_initialization = defer_hdma_init &&
+            (resumes_callback_or_display || first == 0x80869bu);
         if (NmiClockReachesPhaseEdge(g_snes, budget) &&
             (!supports_phase_crossing || !g_snes->hdmaBeamOff ||
              (g_snes->dma->hdmaPendingInit && !defers_initialization) || Lufia2DecompFrameReturnDeadline()))
