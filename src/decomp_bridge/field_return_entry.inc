@@ -192,6 +192,10 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     if (site == 0x83bba1u)
         owns_hook = Lufia2DecompActorSlotPhaseHookOwned;
 #endif
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK)
+    if (site == 0x85ec9au)
+        owns_hook = Lufia2DecompBattleInputHookOwned;
+#endif
     return steps < step_cap && cpu->master_cycles < s_lle_master_deadline &&
         !g_snes->inNmi && !g_snes->inIrq && !g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&
         !cpu->emulation && cpu->S >= 0x1f03u && cpu->S <= 0x1fffu &&
@@ -999,6 +1003,60 @@ static bool BattleEffectReturnHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK)
+static DirectFieldCallFlow RunDirectBattleInputFilter(CpuState *cpu, uint32_t *pc,
+    long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    static const struct {
+        uint32_t pc;
+        uint16_t operand;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+        bool accumulator_8_bit;
+    } body[] = {
+        {0x85ec9au, 0x057cu, 0xadu, 3u, 4u, true},
+        {0x85ec9du, 0x002fu, 0xf0u, 2u, 2u, true},
+        {0x85ec9fu, 0x0047u, 0xa5u, 2u, 3u, true},
+        {0x85eca1u, 0x004bu, 0x25u, 2u, 3u, true},
+        {0x85eca3u, 0x0010u, 0x29u, 2u, 2u, true},
+        {0x85eca5u, 0x0027u, 0xf0u, 2u, 2u, true},
+        {0x85ecceu, 0x0020u, 0xc2u, 2u, 3u, true},
+        {0x85ecd0u, 0x0046u, 0xa5u, 2u, 4u, false},
+        {0x85ecd2u, 0x004au, 0x25u, 2u, 4u, false},
+        {0x85ecd4u, 0x004au, 0x14u, 2u, 7u, false},
+        {0x85ecd6u, 0x00ddu, 0x85u, 2u, 4u, false},
+        {0x85ecd8u, 0x0020u, 0xe2u, 2u, 3u, false},
+    };
+    for (unsigned retired = 0; *pc != 0x85ecdau && retired < sizeof body / sizeof body[0]; ++retired) {
+        unsigned index = 0;
+        while (index < sizeof body / sizeof body[0] && body[index].pc != *pc)
+            ++index;
+        if (index == sizeof body / sizeof body[0])
+            return DIRECT_FIELD_CALL_HANDOFF;
+        const uint32_t site = body[index].pc;
+        const uint8_t opcode = body[index].opcode;
+        const unsigned length = body[index].length;
+        if (cpu->m_flag != body[index].accumulator_8_bit ||
+            !DirectFieldBoundaryReady(cpu, site, length, *steps, step_cap))
+            return DIRECT_FIELD_CALL_HANDOFF;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
+        if (!cart)
+            return DIRECT_FIELD_CALL_HANDOFF;
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (cart->rom[offset + byte] != (uint8_t)(body[index].operand >> (8u * (byte - 1u))))
+                return DIRECT_FIELD_CALL_HANDOFF;
+        const unsigned cycles = body[index].cycles + (opcode == 0xf0u && cpu->_flag_Z);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, cycles,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = (uint32_t)registers.k << 16 | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return DIRECT_FIELD_CALL_FINISHED;
+    }
+    return *pc == 0x85ecdau ? DIRECT_FIELD_CALL_NEXT : DIRECT_FIELD_CALL_HANDOFF;
+}
+
 static bool RunDirectBattleInput(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const long step_cap = interp_step_cap();
@@ -1017,9 +1075,15 @@ static bool RunDirectBattleInput(CpuState *cpu, uint32_t *pc, long *steps,
     const uint32_t after_return = Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) + 1u;
     const bool known_caller = ((after_return >> 16) == 0x81u && (uint16_t)after_return >= 0x8000u) ||
         after_return == 0x85e7bbu || after_return == 0x859665u;
-    if (!known_caller || !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-            Lufia2DecompBattleInputHookOwned))
+    if (!known_caller)
         return false;
+    if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompBattleInputHookOwned)) {
+        const DirectFieldCallFlow flow = RunDirectBattleInputFilter(
+            cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+        if (flow != DIRECT_FIELD_CALL_NEXT)
+            return flow == DIRECT_FIELD_CALL_FINISHED;
+    }
 
     if (*pc != 0x85ecdau || cpu->S != stack || cpu->PB != 0x85u ||
         !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, step_cap))
