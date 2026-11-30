@@ -4415,6 +4415,11 @@ static void ActorBridgeFrameSaveStep(CpuState *cpu, uint32_t entry) {
     Lufia2DecompFrameReturnComplete(1u, bus.progress_mask);
     interp_bridge_pre_opcode_redirect(result.pc);
 }
+
+bool Lufia2DecompMenuWaitSaveHookOwned(
+    uint32_t pc, void (*hook)(CpuState *, uint32_t)) {
+    return pc >= 0x868b48u && pc <= 0x868b4au && hook == ActorBridgeFrameSaveStep;
+}
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_MENU_RECTANGLE_STEPS)

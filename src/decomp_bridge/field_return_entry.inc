@@ -740,7 +740,8 @@ static bool RunDirectFieldWait(CpuState *cpu, uint32_t *pc, long *steps, long st
 #endif
 
 static bool MenuWorldWaitHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
-    return (pc == 0x868b4eu || pc == 0x868b50u || pc == 0x869752u || pc == 0x869754u) &&
+    return (pc == 0x868b4cu || pc == 0x868b4eu || pc == 0x868b50u ||
+        pc == 0x869752u || pc == 0x869754u) &&
         Lufia2DecompFramePollHookIsNative(hook);
 }
 
@@ -757,6 +758,36 @@ static bool SchedulerWaitHasHook(uint32_t pc,
 }
 
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
+#if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+static bool RunDirectMenuWaitSetup(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (cpu != &g_cpu || !g_snes || !cpu->ram || g_snes->ram != cpu->ram ||
+        cpu->PB != 0x86u || cpu->emulation || g_snes->inNmi || g_snes->inIrq ||
+        g_snes->hIrqEnabled || g_snes->vIrqEnabled ||
+        s_interp_bridge_depth != 1 || s_lle_sched_depth != 1 ||
+        s_interp_bounce_owner_depth || s_lle_unwind_active || !s_lle_master_deadline ||
+        itrace_enabled() || s_interp_pctrace || g_interp_bridge_pc_hook ||
+        Lufia2NativeObserversActive())
+        return false;
+
+    static const uint32_t entries[] = {0x868b48u, 0x868b49u, 0x868b4au, 0x868b4cu, 0x868b4eu};
+    for (unsigned i = 0; i + 1u < sizeof entries / sizeof entries[0]; ++i) {
+        if (*pc != entries[i])
+            continue;
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+        bool (*owns)(uint32_t, InterpPreOpcodeHook) = *pc == 0x868b4cu
+            ? MenuWorldWaitHookOwned : Lufia2DecompMenuWaitSaveHookOwned;
+        if (!Lufia2DecompFrameRangeAllows(*pc, entries[i + 1u], owns) ||
+            !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, owns))
+            return false;
+        if (*pc != entries[i + 1u])
+            break;
+    }
+    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+}
+#endif
+
 static bool RunDirectMenuRedraw(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc != 0x828b20u || cpu->PB != 0x82u || cpu->m_flag != 1u ||
@@ -791,6 +822,11 @@ static bool RunDirectMenuRedraw(CpuState *cpu, uint32_t *pc, long *steps,
         const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, calls[i].target,
             calls[i].frame_size, steps, step_cap, write_epoch, dynamic_epoch, result,
             Lufia2DecompRunMenuInputBoundary);
+#if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+        if (flow == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x868b48u)
+            return RunDirectMenuWaitSetup(cpu, pc, steps, step_cap,
+                write_epoch, dynamic_epoch, result);
+#endif
         if (flow != DIRECT_FIELD_CALL_NEXT)
             return flow == DIRECT_FIELD_CALL_FINISHED;
     }
@@ -988,6 +1024,15 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     if (*pc == 0x828b40u || *pc == 0x828b0cu || *pc == 0x828b1cu || *pc == 0x828b20u)
         return RunDirectMenuInputResume(cpu, pc, steps, interp_step_cap(),
             write_epoch, dynamic_epoch, result);
+#endif
+#if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+    if (*pc == 0x868b48u || *pc == 0x868b49u || *pc == 0x868b4au || *pc == 0x868b4cu) {
+        if (RunDirectMenuWaitSetup(cpu, pc, steps, interp_step_cap(),
+                write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc != 0x868b4eu)
+            return false;
+    }
 #endif
     uint32_t poll;
     bool (*owns)(uint32_t, InterpPreOpcodeHook) = MenuWorldWaitHookOwned;
