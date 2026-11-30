@@ -4,9 +4,25 @@ include("${CMAKE_CURRENT_LIST_DIR}/Lufia2NativePatches.cmake")
 
 function(lufia2_compose_native_scheduler text_var)
     set(_text "${${text_var}}")
+    set(_boundary [=[#include "decomp_bridge/scheduler_policy.inc"
+
+static int MissingNativeInstruction(CpuState *cpu, Interp816 *registers) {
+    extern bool g_fail;
+    if (!g_fail)
+        fprintf(stderr, "[lufia2] missing native CPU instruction at $%02X:%04X (M=%u, X=%u)\n",
+                (unsigned)registers->k, (unsigned)registers->pc,
+                (unsigned)registers->mf, (unsigned)registers->xf);
+    g_fail = true;
+    s_interp_bus_timing_active = 0;
+    sync_interp_to_cpu(registers, cpu);
+    bridge_apu_flush(cpu);
+    return 0;
+}
+
+static int RunGuestBoundary(const BoundaryCpuPolicy *policy, CpuState *cpu, uint32_t entry_pc24,]=])
     _lufia2_replace_native_seam(_text
         "static int _interp_run_core(CpuState *cpu, uint32_t entry_pc24,"
-        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/scheduler_policy.inc\"\nstatic int RunGuestBoundary(const BoundaryCpuPolicy *policy, CpuState *cpu, uint32_t entry_pc24,")
+        "${_boundary}")
 
     set(_fetch [=[        uint8_t compiled_opcode;
         const bool has_compiled_opcode = Lufia2FindNativeOpcode(cpu, pc_before, &compiled_opcode);
@@ -14,7 +30,10 @@ function(lufia2_compose_native_scheduler text_var)
         const uint8_t fetched_opcode = bridge_bus_read(cpu, pc_before);
         const uint8_t op = has_compiled_opcode ? compiled_opcode : fetched_opcode;]=])
     _lufia2_replace_native_seam(_text "${_fetch}"
-        "        const uint8_t op = policy->read_opcode(cpu, pc_before);")
+        [=[        const int instruction = policy->read_opcode(cpu, pc_before);
+        if (instruction < 0 && !BoundarySkipsInstruction(&in))
+            return MissingNativeInstruction(cpu, &in);
+        const uint8_t op = instruction < 0 ? 0xeau : (uint8_t)instruction;]=])
     set(_step [=[        if (!_cyc) {
             const uint32_t instruction_pc = (uint32_t)in.k << 16 | in.pc;
             uint8_t instruction;
@@ -22,7 +41,11 @@ function(lufia2_compose_native_scheduler text_var)
                 ? Lufia2RunCompiledInstruction(&in, instruction) : interp816_runOpcode(&in);
         }]=])
     _lufia2_replace_native_seam(_text "${_step}"
-        "        if (!_cyc)\n            _cyc = policy->step(&in);")
+        [=[        if (!_cyc) {
+            _cyc = policy->step(&in);
+            if (_cyc < 0)
+                return MissingNativeInstruction(cpu, &in);
+        }]=])
 
     set(_arguments [=[CpuState *cpu, uint32_t entry_pc24,
                                  uint16_t s_exit, uint32_t *out_landing,

@@ -1,18 +1,29 @@
 #include "native_scheduler.h"
 
 typedef struct BoundaryCpuPolicy {
-    Interp816ReadHandler read_opcode;
+    int (*read_opcode)(void *memory, uint32_t pc);
     int (*step)(Interp816 *registers);
 } BoundaryCpuPolicy;
 
-static const BoundaryCpuPolicy kReferenceBoundaryCpu = {bridge_bus_read, interp816_runOpcode};
+static int ReadReferenceBoundaryOpcode(void *memory, uint32_t pc) {
+    return bridge_bus_read(memory, pc);
+}
 
-static uint8_t ReadCompiledBoundaryOpcode(void *memory, uint32_t pc) {
+static const BoundaryCpuPolicy kReferenceBoundaryCpu = {ReadReferenceBoundaryOpcode, interp816_runOpcode};
+
+static int ReadCompiledBoundaryOpcode(void *memory, uint32_t pc) {
     uint8_t opcode;
     const bool compiled = Lufia2FindNativeOpcode(memory, pc, &opcode);
     /* Preserve the physical fetch for timing and open-bus state. */
-    const uint8_t fetched = bridge_bus_read(memory, pc);
-    return compiled ? opcode : fetched;
+    (void)bridge_bus_read(memory, pc);
+    return compiled ? opcode : -1;
+}
+
+/* Idle and interrupt states return before fetching an instruction. */
+static bool BoundarySkipsInstruction(const Interp816 *registers) {
+    const bool interrupt = registers->nmiWanted || (registers->irqWanted && !registers->i);
+    const bool idle = registers->stopped || (registers->waiting && !registers->irqWanted);
+    return interrupt || idle;
 }
 
 static int StepCompiledBoundary(Interp816 *registers) {
@@ -21,12 +32,9 @@ static int StepCompiledBoundary(Interp816 *registers) {
     if (Lufia2FindNativeOpcode(registers->mem, pc, &opcode))
         return Lufia2RunCompiledInstruction(registers, opcode);
 
-    const bool interrupt = registers->nmiWanted || (registers->irqWanted && !registers->i);
-    const bool idle = registers->stopped || (registers->waiting && !registers->irqWanted);
-    /* Idle and interrupt states return before fetching an instruction. */
-    if (interrupt || idle)
+    if (BoundarySkipsInstruction(registers))
         return Lufia2RunCompiledInstruction(registers, 0u);
-    return kReferenceBoundaryCpu.step(registers);
+    return -1;
 }
 
 static const BoundaryCpuPolicy kCompiledBoundaryCpu = {ReadCompiledBoundaryOpcode, StepCompiledBoundary};
