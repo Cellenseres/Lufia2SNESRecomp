@@ -1044,6 +1044,44 @@ static bool RunDirectFieldWait(CpuState *cpu, uint32_t *pc, long *steps, long st
 }
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_SLOT_CONTINUATION) && \
+    !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool ResumeActorSlotEpilogue(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (cpu->PB != 0x83u || !cpu->m_flag || cpu->x_flag ||
+        cpu->S < 0x1f03u || cpu->S > 0x1ffau)
+        return false;
+    const uint16_t parent_stack = cpu->S + 2u;
+    if (cpu->ram[parent_stack - 1u] != 0xbbu || cpu->ram[parent_stack] != 0xbbu ||
+        Lufia2DecompStackLongReturn(cpu->ram + parent_stack + 1u) != 0x838080u)
+        return false;
+    const long cap = interp_step_cap();
+    const uint32_t site = 0x83bc20u;
+    if (!DirectFieldBoundaryReady(cpu, site, 2u, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x80u, 2u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 3u)
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, site, 0x80u, 3u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+    *pc = 0x830000u | registers.pc;
+    ++*steps;
+    if (*pc != 0x83bc25u || !RunDirectPlayerSlotEpilogue(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch) || *pc != 0x83bc27u ||
+        !RunDirectPlayerSlotEpilogue(cpu, pc, steps, cap, write_epoch, dynamic_epoch))
+        return FinishDirectWait(cpu, *pc, *steps, cap, result);
+    assert(cpu->S == parent_stack && *pc == 0x83bbbcu);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const DirectFieldCallFlow resumed = RunDirectActorSlotCalls(cpu, pc, steps, cap,
+        write_epoch, dynamic_epoch, result);
+    return resumed == DIRECT_FIELD_CALL_FINISHED ||
+        FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+#endif
+
 static bool MenuWorldWaitHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return (pc == 0x868b4cu || pc == 0x868b4eu || pc == 0x868b50u ||
         pc == 0x869752u || pc == 0x869754u) &&
@@ -1641,7 +1679,13 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
     if (getenv("SNESRECOMP_YIELD_STACK_DIAG"))
         return false;
     const long step_cap = interp_step_cap();
-    for (unsigned call = 0; call < sizeof calls / sizeof calls[0]; ++call) {
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+    /* The paired actor call returns to the sixth field service. */
+    const unsigned first_call = *pc == 0x838081u ? 5u : 0u;
+#else
+    const unsigned first_call = 0u;
+#endif
+    for (unsigned call = first_call; call < sizeof calls / sizeof calls[0]; ++call) {
         const uint32_t site = *pc;
         const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc,
             calls[call].target, calls[call].frame_size, steps, step_cap,
@@ -1689,4 +1733,26 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
     return finished;
 #endif
 }
+
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && \
+    !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc == 0x83ab4fu)
+        Lufia2DecompResumeNestedActorRecord(cpu, pc, steps, write_epoch, dynamic_epoch);
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
+    if (*pc == 0x83c0efu)
+        Lufia2DecompResumeFieldPlayerProbe(cpu, pc, steps, write_epoch, dynamic_epoch);
+#endif
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_SLOT_CONTINUATION)
+    if (*pc == 0x83bc20u && ResumeActorSlotEpilogue(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x838081u)
+        return Lufia2DecompRunDirectFieldServices(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+#else
+    (void)result;
+#endif
+    return false;
+}
+#endif
 #endif
