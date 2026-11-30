@@ -982,7 +982,8 @@ static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
 
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS)
 static bool BattleEffectReturnHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
-    return pc == 0x818bcbu && Lufia2DecompEffectFrameHookEnd(pc, hook) != 0u;
+    return (pc == 0x818bcbu || pc == 0x818a76u) &&
+        Lufia2DecompEffectFrameHookEnd(pc, hook) != 0u;
 }
 #endif
 
@@ -1025,8 +1026,13 @@ static bool RunDirectBattleInput(CpuState *cpu, uint32_t *pc, long *steps,
         return true;
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS)
     if (*pc == 0x818bcbu &&
-        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, BattleEffectReturnHookOwned))
-        return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, BattleEffectReturnHookOwned)) {
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+        if (*pc == 0x818a76u &&
+            RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, BattleEffectReturnHookOwned))
+            return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    }
 #endif
     return false;
 }
