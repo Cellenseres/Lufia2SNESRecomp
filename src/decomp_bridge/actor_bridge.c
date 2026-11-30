@@ -142,7 +142,8 @@ static bool TextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
 static void ActorBridgeTextStep(CpuState *cpu, uint32_t entry);
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT) || defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
+#if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT) || defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT) || \
+    defined(LUFIA2_HAVE_NATIVE_SCENE_WAITS)
 #include "decomp_bridge/native_wait.h"
 #endif
 
@@ -4094,7 +4095,29 @@ static bool ActorBridgePollRun(CpuState *cpu, uint32_t entry,
 #if defined(LUFIA2_FIELD_TRANSITION_POLL_API)
 static void ActorBridgeTransitionPoll(CpuState *cpu, uint32_t entry);
 
+#if defined(LUFIA2_HAVE_NATIVE_SCENE_WAITS)
+static const uint32_t scene_wait_pcs[] = {0x8eb2bdu, 0x8eb2c0u, 0x8eb2e6u, 0x8eb2e9u};
+
+static void ActorBridgeSceneWait(CpuState *cpu, uint32_t pc) {
+    if (!Lufia2NativeWaitTryHook(cpu, pc) && (pc == 0x8eb2bdu || pc == 0x8eb2e6u))
+        ActorBridgeTransitionPoll(cpu, pc);
+}
+
+bool Lufia2NativeSceneWaitHookOwned(uint32_t pc, void (*hook)(CpuState *, uint32_t)) {
+    if (hook != ActorBridgeSceneWait)
+        return false;
+    for (unsigned i = 0u; i < sizeof scene_wait_pcs / sizeof scene_wait_pcs[0]; ++i)
+        if (scene_wait_pcs[i] == pc)
+            return true;
+    return false;
+}
+#endif
+
 static bool ActorBridgeTransitionPollOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_SCENE_WAITS)
+    if (Lufia2NativeSceneWaitHookOwned(pc, hook))
+        return true;
+#endif
     return hook == ActorBridgeTransitionPoll &&
         (pc == 0x8385afu || pc == 0x8eb2bdu || pc == 0x8eb2e6u);
 }
@@ -5297,8 +5320,16 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
     (defined(LUFIA2_HAVE_NATIVE_SOUND_POLL_RUNS) || \
      defined(LUFIA2_HAVE_NATIVE_FRAME_POLL_RUNS))
     interp_bridge_set_pre_opcode_hook(0x8385afu, ActorBridgeTransitionPoll);
+#if defined(LUFIA2_HAVE_NATIVE_SCENE_WAITS)
+    for (unsigned i = 0u; i < sizeof scene_wait_pcs / sizeof scene_wait_pcs[0]; ++i) {
+        const uint32_t pc = scene_wait_pcs[i];
+        if (Lufia2DecompFrameRangeAllows(pc, pc + 1u, ActorBridgeTransitionPollOwned))
+            interp_bridge_set_pre_opcode_hook(pc, ActorBridgeSceneWait);
+    }
+#else
     interp_bridge_set_pre_opcode_hook(0x8eb2bdu, ActorBridgeTransitionPoll);
     interp_bridge_set_pre_opcode_hook(0x8eb2e6u, ActorBridgeTransitionPoll);
+#endif
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_POLL_RUNS)
     for (unsigned i = 0u; i < sizeof frame_poll_entries / sizeof frame_poll_entries[0];

@@ -25,6 +25,7 @@ enum {
 bool Lufia2NativeWaitTryHook(CpuState *cpu, uint32_t pc);
 bool Lufia2NativeCounterWaitPc(uint32_t pc);
 bool Lufia2NativeCounterWaitHookOwned(uint32_t pc, void (*hook)(CpuState *, uint32_t));
+bool Lufia2NativeSceneWaitHookOwned(uint32_t pc, void (*hook)(CpuState *, uint32_t));
 void Lufia2NativeFadeWaitHook(CpuState *cpu, uint32_t pc);
 /* Called before a frame run; *next is where ordinary execution continues. */
 int Lufia2NativeWaitResume(CpuState *cpu, uint32_t pc, uint32_t *next);
