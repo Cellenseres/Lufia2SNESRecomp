@@ -5576,10 +5576,7 @@ function(lufia2_add_nmi_continuations target core_root)
                     message(FATAL_ERROR "Missing bridge fetch for native continuations")
                 endif()
                 string(REPLACE "${_fetch}" [=[
-        const bool use_native_dispatch = auto_quiescent && !stop_on_rti && !n_stop &&
-            !trace && !dtrace && !wlog_state_sync && !s_interp_pctrace &&
-            !g_interp_bridge_pc_hook && !Lufia2NativeObserversActive() && g_snes;
-        const uint8_t compiled_opcode = use_native_dispatch ? Lufia2NativeDispatchOpcode(cpu, pc_before) : 0u;
+        const uint8_t compiled_opcode = Lufia2NativeDispatchOpcode(cpu, pc_before);
         /* Keep the fetch on the bus for timing and open-bus state. */
         const uint8_t fetched_opcode = bridge_bus_read(cpu, pc_before);
         const uint8_t op = compiled_opcode ? compiled_opcode : fetched_opcode;

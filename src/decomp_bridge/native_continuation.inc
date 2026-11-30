@@ -7,17 +7,24 @@ static uint8_t Lufia2NativeDispatchOpcode(const CpuState *cpu, uint32_t pc) {
         !cpu->ram || cpu->ram != g_snes->ram)
         return 0u;
 
-    if (pc == 0x83057du || pc == 0x86057du)
-        return cpu->ram[0x057du] == 0x54u ? 0x54u : 0u;
-    if (pc == 0x830580u || pc == 0x860580u)
-        return cpu->ram[0x0580u] == 0x60u ? 0x60u : 0u;
+    uint8_t ram_opcode;
+    switch (pc) {
+    case 0x800067u: case 0x80006cu: ram_opcode = 0x22u; break;
+    case 0x80006bu: case 0x800070u: ram_opcode = 0x60u; break;
+    case 0x83057du: case 0x86057du: ram_opcode = 0x54u; break;
+    case 0x830580u: case 0x860580u: ram_opcode = 0x60u; break;
+    default: ram_opcode = 0u; break;
+    }
+    if (ram_opcode)
+        return cpu->ram[(uint16_t)pc] == ram_opcode ? ram_opcode : 0u;
 
     const unsigned bank = (pc >> 16) & 0x7fu;
     if (!(pc & 0x8000u) || (bank >= 7u && bank != 0xeu))
         return 0u;
     const unsigned address = pc & 0x7fffu;
     const unsigned offset = bank * 0x8000u + address;
-    const uint8_t opcode = native_dispatch_opcodes[bank == 0xeu ? 7u : bank][address];
+    const uint8_t opcode = (pc & 0x7fffffu) == 0x0086bfu
+        ? 0x40u : native_dispatch_opcodes[bank == 0xeu ? 7u : bank][address];
     return opcode && offset < cart->romSize && cart->rom[offset] == opcode ? opcode : 0u;
 }
 
