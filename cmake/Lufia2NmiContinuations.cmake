@@ -5660,9 +5660,16 @@ function(lufia2_add_nmi_continuations target core_root)
         finished = Lufia2DecompRunDirectFieldServices(cpu, &start_pc, &entry_steps,
             &entry_write_epoch, &entry_dynamic_epoch, &_r);
     if (!finished && yield_pc == 0xfffffffeu && !stop_on_rti && !n_stop &&
-        !reset_cap_on_bounce && !out_landing && !out_return_pc && !entry_steps)
+        !reset_cap_on_bounce && !out_landing && !out_return_pc && !entry_steps) {
         finished = Lufia2DecompRunDirectSchedulerWait(cpu, &start_pc, &entry_steps,
             &entry_write_epoch, &entry_dynamic_epoch, &_r);
+#ifdef LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME
+        if (!finished && entry_steps && (entry_pc24 == 0x868b4eu || entry_pc24 == 0x868b50u) &&
+            (start_pc == 0x828b0cu || start_pc == 0x828b1cu))
+            finished = Lufia2DecompRunDirectSchedulerWait(cpu, &start_pc, &entry_steps,
+                &entry_write_epoch, &entry_dynamic_epoch, &_r);
+#endif
+    }
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
