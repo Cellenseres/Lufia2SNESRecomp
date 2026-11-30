@@ -403,6 +403,54 @@ static bool ResumeDirectActorRecord(CpuState *cpu, uint32_t *pc, long *steps,
     return *pc == return_pc && cpu->S == parent_stack;
 }
 
+static int RunActorRecordNearReturn(Interp816 *registers, uint32_t pc, uint8_t opcode) {
+    return Lufia2DecompRunReturn(registers, pc, opcode, false, true, false);
+}
+
+static void RunDirectActorRecordCallerTail(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    static const struct {
+        uint32_t site;
+        uint32_t operand;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+    } tail[] = {
+        {0x83bcc1u, 0x000000u, 0xa9u, 2u, 2u},
+        {0x83bcc3u, 0x7fd0aeu, 0x8fu, 4u, 5u},
+        {0x83bcc7u, 0x000000u, 0x60u, 1u, 6u},
+    };
+    if (*pc != 0x83bcc1u || cpu->PB != 0x83u || !cpu->m_flag || cpu->x_flag ||
+        cpu->S < 0x1f03u || cpu->S > 0x1ffdu || interp_owner_crossed(cpu->S + 2u))
+        return;
+
+    const uint16_t stack = cpu->S;
+    const uint16_t saved = cpu->ram[stack + 1u] | ((uint16_t)cpu->ram[stack + 2u] << 8);
+    if (saved != 0xbc1fu)
+        return;
+    const long cap = interp_step_cap();
+    for (unsigned i = 0; i < sizeof tail / sizeof tail[0]; ++i) {
+        const uint32_t site = tail[i].site;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, tail[i].length, *steps, cap))
+            return;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site,
+            tail[i].opcode, tail[i].length, &offset);
+        if (!cart)
+            return;
+        for (unsigned byte = 1u; byte < tail[i].length; ++byte)
+            if (cart->rom[offset + byte] != (uint8_t)(tail[i].operand >> (8u * (byte - 1u))))
+                return;
+        RunDirectFieldBoundary(cpu, &registers, site, tail[i].opcode, tail[i].cycles,
+            steps, write_epoch, dynamic_epoch, tail[i].opcode == 0x60u
+                ? RunActorRecordNearReturn : Lufia2DecompRunNativeRomControl);
+        *pc = (uint32_t)registers.k << 16 | registers.pc;
+        ++*steps;
+    }
+    assert(*pc == (0x830000u | (saved + 1u)) && cpu->S == stack + 2u);
+}
+
 static void Lufia2DecompResumeNestedActorRecord(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch) {
     if (cpu->S < 0x1f03u || cpu->S > 0x1ffcu)
@@ -419,8 +467,9 @@ static void Lufia2DecompResumeNestedActorRecord(CpuState *cpu, uint32_t *pc, lon
     if (!cart || cart->rom[offset + 1u] != 0x4fu ||
         cart->rom[offset + 2u] != 0xabu || cart->rom[offset + 3u] != 0x83u)
         return;
-    ResumeDirectActorRecord(cpu, pc, steps, interp_step_cap(),
-        write_epoch, dynamic_epoch, parent_stack, return_pc);
+    if (ResumeDirectActorRecord(cpu, pc, steps, interp_step_cap(),
+            write_epoch, dynamic_epoch, parent_stack, return_pc))
+        RunDirectActorRecordCallerTail(cpu, pc, steps, write_epoch, dynamic_epoch);
 }
 
 static bool RunDirectActorSlotPhase(CpuState *cpu, uint32_t *pc, long *steps,
