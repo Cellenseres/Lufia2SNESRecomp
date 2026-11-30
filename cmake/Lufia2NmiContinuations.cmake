@@ -5606,6 +5606,10 @@ function(lufia2_add_nmi_continuations target core_root)
     if (!finished && yield_pc == 0xfffffffeu && !stop_on_rti && !n_stop &&
         !reset_cap_on_bounce && !out_landing && !out_return_pc && entry_pc24 == 0x839012u)
         finished = Lufia2DecompRunDirectFieldReturn(cpu, &start_pc, &entry_steps, &_r);
+#ifdef LUFIA2_HAVE_DIRECT_FIELD_PREPARATION
+    if (!finished && start_pc == 0x838007u && entry_pc24 == 0x839012u && entry_steps)
+        Lufia2DecompRunDirectFieldPreparation(cpu, &start_pc, &entry_steps);
+#endif
 #endif
     if (!finished)
         _r = _interp_run_core(cpu, entry_pc24, start_pc, entry_steps, s_exit, out_landing,
@@ -5716,6 +5720,13 @@ function(lufia2_add_nmi_continuations target core_root)
                 if(_frame_wait_boundaries AND _manifest_calls AND NOT _field_return_seam LESS 0)
                     string(PREPEND _text
                         "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_RETURN 1\nstatic bool Lufia2DecompRunDirectFieldReturn(CpuState *, uint32_t *, long *, int *);\n")
+                    if(_field_frame_decision)
+                        string(PREPEND _text
+                            "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_PREPARATION 1\nstatic void Lufia2DecompRunDirectFieldPreparation(CpuState *, uint32_t *, long *);\n")
+                        if("LUFIA2_HAVE_NATIVE_OPCODE_WINDOW_CONTEXT=1" IN_LIST _definitions)
+                            string(PREPEND _text "#define LUFIA2_DIRECT_FIELD_PREPARATION_OPCODE_WINDOW 1\n")
+                        endif()
+                    endif()
                     string(APPEND _timing_suffix
                         "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_return_entry.inc\"\n")
                 endif()

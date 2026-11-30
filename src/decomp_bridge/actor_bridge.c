@@ -5023,7 +5023,7 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_FRAME_DECISION)
-    if (Lufia2DecompFrameRangeAllows(0x838007u, 0x838008u, FieldFrameHookOwned))
+    if (Lufia2DecompFrameRangeAllows(0x838007u, 0x838008u, Lufia2DecompFieldFrameHookOwned))
         interp_bridge_set_pre_opcode_hook(0x838007u, ActorBridgePrepareFieldFrame);
 #endif
 

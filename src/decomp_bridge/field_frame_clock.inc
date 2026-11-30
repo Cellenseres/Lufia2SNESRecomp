@@ -2,7 +2,7 @@ enum { FIELD_FRAME_MAX_OPCODES = 24u, FIELD_FRAME_CLOCK_RESERVE = 672u };
 
 static void ActorBridgePrepareFieldFrame(CpuState *cpu, uint32_t entry);
 
-static bool FieldFrameHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+bool Lufia2DecompFieldFrameHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return pc == 0x838007u && hook == ActorBridgePrepareFieldFrame;
 }
 

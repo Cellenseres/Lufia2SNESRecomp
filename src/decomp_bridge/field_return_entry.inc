@@ -100,3 +100,54 @@ static bool Lufia2DecompRunDirectFieldReturn(CpuState *cpu, uint32_t *pc, long *
     return true;
 #endif
 }
+
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_PREPARATION)
+static void Lufia2DecompRunDirectFieldPreparation(CpuState *cpu, uint32_t *pc, long *steps) {
+#if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
+    (void)cpu;
+    (void)pc;
+    (void)steps;
+#else
+    const long room = interp_step_cap() - *steps;
+    if (room < 16 || g_snes->inIrq || s_interp_bus_timing_active ||
+        s_pre_opcode_redirect_valid || s_interp_continuous_read_epoch > UINT64_MAX - 16u ||
+        cpu->master_cycles >= s_lle_master_deadline)
+        return;
+    const uint32_t key = *pc & 0x7fffffu;
+    for (unsigned link = s_pre_opcode_hook_heads[key >> 8]; link;
+         link = s_pre_opcode_hook_next[link - 1u]) {
+        const unsigned slot = link - 1u;
+        if (s_pre_opcode_hooks[slot].pc24 != key)
+            continue;
+        const InterpPreOpcodeHook hook = s_pre_opcode_hooks[slot].hook;
+        if (!Lufia2DecompFieldFrameHookOwned(*pc, hook))
+            return;
+        const int blocked = s_frame_return_interrupt_blocked;
+        const unsigned old_budget = s_frame_return_poll_opcode_budget;
+#if defined(LUFIA2_DIRECT_FIELD_PREPARATION_OPCODE_WINDOW)
+        const int old_window = s_native_opcode_window_ready;
+        s_native_opcode_window_ready = 1;
+#endif
+        s_frame_return_interrupt_blocked = 0;
+        s_frame_return_auto_quiescent = 1;
+        s_frame_return_batch_allowed = 1;
+        s_frame_return_poll_opcode_budget = room > LUFIA2_FRAME_POLL_MAX_OPCODES
+            ? LUFIA2_FRAME_POLL_MAX_OPCODES : (unsigned)room;
+        hook(cpu, *pc);
+        s_frame_return_interrupt_blocked = blocked;
+        s_frame_return_poll_opcode_budget = old_budget;
+#if defined(LUFIA2_DIRECT_FIELD_PREPARATION_OPCODE_WINDOW)
+        s_native_opcode_window_ready = old_window;
+#endif
+        if (s_pre_opcode_redirect_valid) {
+            *pc = s_pre_opcode_redirect_pc24;
+            s_pre_opcode_redirect_valid = 0;
+            uint64_t write_epoch, dynamic_epoch;
+            Lufia2DecompFrameReturnContinue(steps, 1, &write_epoch, &dynamic_epoch);
+            ++*steps;
+        }
+        return;
+    }
+#endif
+}
+#endif
