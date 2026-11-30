@@ -756,6 +756,38 @@ static bool SchedulerWaitHasHook(uint32_t pc,
     return false;
 }
 
+static bool RunDirectMenuWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t site = *pc;
+    const bool menu = site == 0x868b52u || site == 0x868b54u;
+    if ((!menu && site != 0x869756u && site != 0x869757u) ||
+        g_interp_bridge_pc_hook || Lufia2NativeObserversActive())
+        return false;
+
+    const uint32_t return_site = menu ? 0x868b54u : 0x869757u;
+    if (*pc != return_site) {
+        if (!Lufia2DecompFrameRangeAllows(site, return_site, Lufia2DecompFrameRestoreHookOwned) ||
+            !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                Lufia2DecompFrameRestoreHookOwned))
+            return false;
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+    }
+    if (*pc != return_site || cpu->S > 0x1ffdu ||
+        !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, step_cap))
+        return false;
+
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned rom_offset;
+    if (!Lufia2DecompPlainRomOpcode(&registers, *pc, 0x60u, 1u, &rom_offset))
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, *pc, 0x60u, 6u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunFrameWaitBoundary);
+    *pc = (uint32_t)registers.k << 16 | registers.pc;
+    ++*steps;
+    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+}
+
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK)
 static bool RunDirectBattleInput(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
@@ -820,8 +852,12 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
         owns = Lufia2DecompBootNmiWaitHookOwned;
         break;
 #endif
-    case 0x868b4eu: case 0x868b50u: poll = 0x868b4eu; break;
-    case 0x869752u: case 0x869754u: poll = 0x869752u; break;
+    case 0x868b4eu: case 0x868b50u: case 0x868b52u: case 0x868b54u:
+        poll = 0x868b4eu;
+        break;
+    case 0x869752u: case 0x869754u: case 0x869756u: case 0x869757u:
+        poll = 0x869752u;
+        break;
     default: return false;
     }
     if (cpu != &g_cpu || !g_snes || !cpu->ram || g_snes->ram != cpu->ram ||
@@ -837,7 +873,8 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     const long step_cap = interp_step_cap();
     while (!FinishDirectWait(cpu, *pc, *steps, step_cap, result)) {
         if (*pc != poll && *pc != poll + 2u)
-            return false;
+            return RunDirectMenuWaitReturn(cpu, pc, steps, step_cap,
+                write_epoch, dynamic_epoch, result);
 #if defined(LUFIA2_HAVE_NATIVE_BOOT_NMI_WAIT) && defined(LUFIA2_HAVE_LOGO_WAIT_BATCH)
         if (*pc == 0x808084u) {
             Interp816 registers = DirectFieldRegisters(cpu, *pc);

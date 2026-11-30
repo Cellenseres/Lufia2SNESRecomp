@@ -3564,6 +3564,11 @@ static void ActorBridgeFrameReturn(CpuState *cpu, uint32_t entry) {
     interp_bridge_pre_opcode_redirect(result.pc);
 }
 
+bool Lufia2DecompFrameRestoreHookOwned(
+    uint32_t pc, void (*hook)(CpuState *, uint32_t)) {
+    return (pc == 0x868b52u || pc == 0x869756u) && hook == ActorBridgeFrameReturn;
+}
+
 #if defined(LUFIA2_HAVE_NATIVE_SELECT_RESUMPTIONS)
 typedef struct ActorBridgeSelectResumeBus {
     CpuState *cpu;
