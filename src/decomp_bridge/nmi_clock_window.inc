@@ -1,4 +1,6 @@
 static inline bool NmiClockReachesPhaseEdge(const Snes *snes, unsigned budget) {
+    if (snes->vPos >= 262u || snes->hPos >= 1364u)
+        return false;
     const unsigned next_line = snes->vPos < 225u ? 225u : 262u;
     return budget >= (uint64_t)(next_line - snes->vPos) * 1364u - snes->hPos;
 }
@@ -33,12 +35,13 @@ static bool NmiClockWindowWithDeferredHdma(const CpuState *cpu, bool byte_index,
     const unsigned upload_channel = 6u;
     const bool prepares_inactive_dma = (first == 0x80870cu || first == 0x80873cu) &&
         !g_snes->dma->channel[upload_channel].hdmaActive;
-    const bool leaves_hdma_unchanged = prepares_inactive_dma ||
+    const bool selects_scroll_dma = first == 0x8087c4u || first == 0x8087cfu ||
+        first == 0x8087dau || first == 0x8087e5u;
+    const bool leaves_hdma_unchanged = prepares_inactive_dma || selects_scroll_dma ||
         first == 0x80864cu || first == 0x808653u || first == 0x80865au ||
         first == 0x808664u || first == 0x8086c1u || first == 0x808706u ||
         first == 0x808736u || first == 0x808765u || first == 0x808770u ||
-        first == 0x8087b2u || first == 0x8087c4u || first == 0x8087cfu ||
-        first == 0x8087dau || first == 0x8087e5u ||
+        first == 0x8087b2u ||
         (first == 0x8087f3u && !cpu->ram[0x81u]) ||
         first == 0x8087fcu || first == 0x808802u || first == 0x80880du ||
         first == 0x808811u || first == 0x80881cu || first == 0x808820u || first == 0x808829u;
@@ -59,8 +62,8 @@ static bool NmiClockWindowWithDeferredHdma(const CpuState *cpu, bool byte_index,
                 ((before_hdma && first != 0x808770u) ||
                  budget >= 1364u - g_snes->hPos + 1024u))))
             return false;
-        const bool supports_phase_crossing = prepares_inactive_dma ||
-            first == 0x8087b2u || first == 0x808770u;
+        const bool supports_phase_crossing = prepares_inactive_dma || selects_scroll_dma ||
+            first == 0x808770u || first == 0x8087a7u || first == 0x8087b2u || first == 0x8087f3u;
         if (NmiClockReachesPhaseEdge(g_snes, budget) &&
             (!supports_phase_crossing || !g_snes->hdmaBeamOff ||
              g_snes->dma->hdmaPendingInit || Lufia2DecompFrameReturnDeadline()))

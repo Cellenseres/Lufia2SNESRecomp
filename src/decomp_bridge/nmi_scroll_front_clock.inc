@@ -28,6 +28,7 @@ static bool NmiScrollFrontHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 
 static void ActorBridgeNmiScrollFront(CpuState *cpu, uint32_t entry) {
     const uint32_t end = NmiScrollFrontHookEnd(entry, ActorBridgeNmiScrollFront);
+    const unsigned budget = 256u;
     const bool setup = entry == 0x8087a7u;
 #if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_FINISH)
     const bool finish = entry == 0x8087f3u;
@@ -40,7 +41,7 @@ static void ActorBridgeNmiScrollFront(CpuState *cpu, uint32_t entry) {
 #endif
     if (!end || entry < 0x800000u || cpu != &g_cpu ||
         (!setup && (cpu->m_flag != 1u || cpu->x_flag)) ||
-        !NmiClockWindowWithDeferredHdma(cpu, cpu->x_flag != 0u, entry, end, 256u, 256u, true,
+        !NmiClockWindowWithDeferredHdma(cpu, cpu->x_flag != 0u, entry, end, budget, budget, true,
             NmiScrollFrontHookOwned, true))
         return;
     const bool writes_hdma = finish && cpu->ram[0x81u];
@@ -80,11 +81,12 @@ static void ActorBridgeNmiScrollFront(CpuState *cpu, uint32_t entry) {
             cpu->ram[0x75u + request] ? 2u : 3u, 0u};
         count = LUFIA2_NMI_DMA_SELECT_OPCODES;
     }
+    const bool fetch_dispatch_opcode = writes_hdma || NmiClockReachesPhaseEdge(g_snes, budget);
     FixedSpanClock clock = {.cpu = cpu, .bank = 0x800000u,
-        .timing = timing, .count = count, .fetch_dispatch_opcode = writes_hdma};
+        .timing = timing, .count = count, .fetch_dispatch_opcode = fetch_dispatch_opcode};
     const Lufia2Memory memory = {
-        writes_hdma ? FixedSpanRead : NmiClockRead,
-        writes_hdma ? FixedSpanWrite : NmiClockWrite, &clock, NULL, NULL};
+        fetch_dispatch_opcode ? FixedSpanRead : NmiClockRead,
+        fetch_dispatch_opcode ? FixedSpanWrite : NmiClockWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
     Lufia2ExecutionResult result;
@@ -100,7 +102,7 @@ static void ActorBridgeNmiScrollFront(CpuState *cpu, uint32_t entry) {
 #endif
         result = setup ? Lufia2NmiPrepareScrollWrites(&memory, &state)
             : Lufia2NmiSelectListedDma(&memory, &state, entry);
-    if (writes_hdma)
+    if (fetch_dispatch_opcode)
         BeginFixedSpanOpcode(&clock);
     else
         NmiClockBeginOpcode(&clock);
