@@ -18,15 +18,25 @@ function(lufia2_prepare_spc_bootstrap sources_var core_root)
         [=[    if (apu_program_take_over(apu)) {
       apu->cpuCyclesLeft = 1;
     } else {
-      const unsigned cycles = RunNativeSpcTransfer(apu);
-      apu->cpuCyclesLeft = cycles ? cycles : spc_runOpcode(apu->spc);
+      apu->cpuCyclesLeft = RunNativeSpcTransfer(apu);
     }]=])
     string(APPEND _text [=[
 
 unsigned Lufia2SpcResumeInstruction(Spc *spc);
 
 static unsigned RunNativeSpcTransfer(Apu *apu) {
-    return s_apu_program ? Lufia2SpcResumeInstruction(apu->spc) : 0u;
+    if (!s_apu_program)
+        return spc_runOpcode(apu->spc);
+    const unsigned cycles = Lufia2SpcResumeInstruction(apu->spc);
+    if (cycles)
+        return cycles;
+
+    fprintf(stderr, "[lufia2] missing native SPC instruction at $%04X\n",
+            (unsigned)apu->spc->pc);
+    extern bool g_fail;
+    g_fail = true;
+    apu->spc->stopped = true;
+    return 1u;
 }
 ]=])
 
