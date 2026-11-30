@@ -359,6 +359,8 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x3a79u:
     case 0x3a93u:
     case 0x3b07u:
+    case 0x3bc2u:
+    case 0x3c0au:
     case 0x3c3eu:
     case 0x3c41u:
     case 0x3c44u:
@@ -526,6 +528,8 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x3afau:
     case 0x3b04u:
     case 0x3b0fu:
+    case 0x3bc5u:
+    case 0x3c0du:
     case 0x3c9au:
     case 0x3dafu:
     case 0x3dc1u:
@@ -1701,6 +1705,8 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x3af0u:
     case 0x3af8u:
     case 0x3b02u:
+    case 0x3bc0u:
+    case 0x3c08u:
     case 0x3c70u:
     case 0x3c8bu:
     case 0x3d58u:
