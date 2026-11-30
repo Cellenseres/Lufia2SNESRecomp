@@ -595,6 +595,82 @@ static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *p
 }
 #endif
 
+#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool RunDirectFieldFrameEnd(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    static const struct {
+        uint16_t site;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+        uint32_t operand;
+    } ending[] = {
+        {0x8092u, 0xadu, 3u, 4u, 0x17acu},
+        {0x8095u, 0xc9u, 2u, 2u, 0xffu},
+        {0x8097u, 0xf0u, 2u, 2u, 0x04u},
+        {0x8099u, 0x22u, 4u, 8u, 0x80953bu},
+        {0x809du, 0xadu, 3u, 4u, 0x099bu},
+        {0x80a0u, 0x10u, 2u, 2u, 0x03u},
+        {0x80a2u, 0x82u, 3u, 4u, 0xff5fu},
+        {0x80a5u, 0xadu, 3u, 4u, 0x057cu},
+        {0x80a8u, 0xf0u, 2u, 2u, 0x04u},
+        {0x80aau, 0x22u, 4u, 8u, 0x8ebb2eu},
+        {0x80aeu, 0xa9u, 2u, 2u, 0x40u},
+        {0x80b0u, 0x20u, 3u, 6u, 0x83867bu},
+        {0x80b3u, 0xf0u, 2u, 2u, 0x15u},
+        {0x80b5u, 0xafu, 4u, 5u, 0x7fd0a1u},
+        {0x80b9u, 0xd0u, 2u, 2u, 0x0fu},
+        {0x80bbu, 0x20u, 3u, 6u, 0x8380cdu},
+        {0x80beu, 0xd0u, 2u, 2u, 0x0au},
+        {0x80c0u, 0xafu, 4u, 5u, 0x7fd0feu},
+        {0x80c4u, 0xd0u, 2u, 2u, 0x04u},
+        {0x80c6u, 0x22u, 4u, 8u, 0x8eb000u},
+        {0x80cau, 0x82u, 3u, 4u, 0xff37u},
+    };
+    if (*pc != 0x838092u)
+        return false;
+
+    for (unsigned index = 0u; index < sizeof ending / sizeof ending[0]; ++index) {
+        const uint32_t site = 0x830000u | ending[index].site;
+        if (site < *pc)
+            continue;
+        if (site != *pc || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+            cpu->m_flag != 1u || cpu->D || cpu->_flag_D)
+            break;
+
+        const uint8_t opcode = ending[index].opcode;
+        const unsigned length = ending[index].length;
+        const uint32_t operand = ending[index].operand;
+        if (opcode == 0x20u || opcode == 0x22u) {
+            const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, operand,
+                length - 1u, steps, step_cap, write_epoch, dynamic_epoch, result,
+                Lufia2DecompRunFieldFrameBoundary);
+            if (flow != DIRECT_FIELD_CALL_NEXT)
+                return flow == DIRECT_FIELD_CALL_FINISHED;
+            continue;
+        }
+        if (!DirectFieldBoundaryReady(cpu, site, length, *steps, step_cap))
+            break;
+
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned rom_offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &rom_offset);
+        if (!cart)
+            break;
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (cart->rom[rom_offset + byte] != (uint8_t)(operand >> (8u * (byte - 1u))))
+                return false;
+        const bool taken = (opcode == 0xf0u && registers.z) ||
+            (opcode == 0xd0u && !registers.z) || (opcode == 0x10u && !registers.n);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, ending[index].cycles + taken,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunFieldFrameBoundary);
+        *pc = (uint32_t)registers.k << 16 | registers.pc;
+        ++*steps;
+    }
+    return false;
+}
+#endif
+
 static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
@@ -650,7 +726,7 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
 #endif
         return flow == DIRECT_FIELD_CALL_FINISHED;
     }
-    return false;
+    return RunDirectFieldFrameEnd(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
 #endif
 }
 #endif
