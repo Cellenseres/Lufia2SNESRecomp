@@ -1,11 +1,16 @@
-static InterpPreOpcodeHook NativeNmiEntryHook(uint32_t pc) {
+#include "decomp_bridge/nmi_owner.h"
+
+static InterpPreOpcodeHook NativeNmiEntryHook(uint32_t pc, bool allow_timed) {
     const uint32_t key = pc & 0x7fffffu;
     for (unsigned link = s_pre_opcode_hook_heads[key >> 8]; link;
          link = s_pre_opcode_hook_next[link - 1u]) {
         const unsigned slot = link - 1u;
         if (s_pre_opcode_hooks[slot].pc24 == key) {
             const InterpPreOpcodeHook hook = s_pre_opcode_hooks[slot].hook;
-            return Lufia2DecompNmiResumeHookOwned(pc, hook) ? hook : NULL;
+            if (Lufia2DecompNmiResumeHookOwned(pc, hook) ||
+                (allow_timed && Lufia2DecompNmiTimedHookEnd(pc, hook)))
+                return hook;
+            return NULL;
         }
     }
     return NULL;
@@ -45,8 +50,8 @@ static long Lufia2DecompRunDirectNmiEntry(CpuState *cpu, uint32_t *pc) {
         !Lufia2DecompFrameRangeAllows(*pc, 0x808649u, Lufia2DecompNmiResumeHookOwned))
         return 0;
 
-    const InterpPreOpcodeHook entry = NativeNmiEntryHook(*pc);
-    const InterpPreOpcodeHook prepare = NativeNmiEntryHook(0x808638u);
+    const InterpPreOpcodeHook entry = NativeNmiEntryHook(*pc, false);
+    const InterpPreOpcodeHook prepare = NativeNmiEntryHook(0x808638u, false);
     if (!entry || !prepare)
         return 0;
 
@@ -198,7 +203,7 @@ static int Lufia2DecompRunDirectNmiUpload(CpuState *cpu, uint32_t *pc, long *ste
 #if defined(LUFIA2_HAVE_DIRECT_NMI_CALLBACKS) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 static bool RunDirectNmiOwnedHook(CpuState *cpu, uint32_t *pc, long *steps) {
-    const InterpPreOpcodeHook hook = NativeNmiEntryHook(*pc);
+    const InterpPreOpcodeHook hook = NativeNmiEntryHook(*pc, true);
     if (!hook)
         return false;
     const int blocked = s_frame_return_interrupt_blocked;
@@ -234,15 +239,17 @@ static bool Lufia2DecompDirectNmiContinuationAvailable(void) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_BOUNDARIES) && !defined(SNES_COSIM) && \
+#if (defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_BOUNDARIES) || \
+     defined(LUFIA2_HAVE_NATIVE_NMI_CHILD_BOUNDARIES)) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
-static bool DirectNmiWramReady(const CpuState *cpu) {
+static bool DirectNmiStackReady(const CpuState *cpu) {
     return g_snes && g_snes->inNmi && !g_snes->inIrq &&
         cpu->ram && cpu->ram == g_snes->ram && !cpu->emulation;
 }
 
+#if defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_BOUNDARIES)
 static uint32_t DirectNmiCallbackTarget(const CpuState *cpu, uint32_t pc) {
-    if (!DirectNmiWramReady(cpu) || cpu->PB != 0x80u)
+    if (!DirectNmiStackReady(cpu) || cpu->PB != 0x80u)
         return 0u;
     const uint8_t *code = cpu->ram + (uint16_t)pc;
     if (code[0] != 0x22u || code[4] != 0x60u)
@@ -256,13 +263,12 @@ static uint32_t DirectNmiCallbackTarget(const CpuState *cpu, uint32_t pc) {
         return 0u;
     }
 }
+#endif
 
-static bool RunDirectNmiCallbackReturn(CpuState *cpu, uint32_t *pc, long *steps) {
-    const uint16_t return_pc = *pc == 0x80006bu ? 0x8653u : 0x865au;
+static bool RunDirectNmiCallbackReturn(CpuState *cpu, uint32_t *pc, long *steps, uint16_t return_pc) {
     const uint16_t stack = cpu->S;
-    if (!DirectNmiWramReady(cpu) || stack < 0x1f02u || stack >= 0x1ffcu ||
-        *steps >= interp_step_cap() || cpu->ram[(uint16_t)*pc] != 0x60u ||
-        !Lufia2DecompFrameRangeQuiet(*pc, *pc + 1u))
+    if (!DirectNmiStackReady(cpu) || stack < 0x1f02u || stack >= 0x1ffcu ||
+        *steps >= interp_step_cap() || !Lufia2DecompFrameRangeQuiet(*pc, *pc + 1u))
         return false;
     const uint16_t stacked_return = cpu->ram[stack + 1u] | (uint16_t)(cpu->ram[stack + 2u] << 8);
     if (stacked_return + 1u != return_pc)
@@ -270,11 +276,20 @@ static bool RunDirectNmiCallbackReturn(CpuState *cpu, uint32_t *pc, long *steps)
 
     Interp816 registers = {0};
     sync_cpu_to_interp(cpu, &registers);
+    /* A paired WRAM callback can leave the callee's bank in CpuState. */
     registers.k = 0x80u;
     registers.pc = (uint16_t)*pc;
     registers.mem = cpu;
     registers.read = bridge_bus_read;
     registers.write = bridge_bus_write;
+    if (*pc >= 0x808000u) {
+        unsigned rom_offset;
+        if (cpu->PB != 0x80u ||
+            !Lufia2DecompPlainRomOpcode(&registers, *pc, 0x60u, 1u, &rom_offset))
+            return false;
+    } else if (cpu->ram[(uint16_t)*pc] != 0x60u) {
+        return false;
+    }
     RunDirectNmiStackOpcode(cpu, &registers, *pc);
     assert(registers.k == 0x80u && registers.pc == return_pc);
     *pc = 0x800000u | return_pc;
@@ -294,6 +309,12 @@ static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *
         const uint32_t site = *pc;
         uint32_t target;
         switch (site) {
+#if defined(LUFIA2_HAVE_NATIVE_SCREEN_FADE_REQUEST)
+        case 0x8086c1u:
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_SCREEN_FADE_STEPS)
+        case 0x8086c6u: case 0x8086dbu: case 0x8086f2u:
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
         case 0x808664u:
 #endif
@@ -312,7 +333,13 @@ static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *
                 return 0;
             break;
         case 0x80006bu: case 0x800070u:
-            if (RunDirectNmiCallbackReturn(cpu, pc, steps))
+            if (RunDirectNmiCallbackReturn(cpu, pc, steps, site == 0x80006bu ? 0x8653u : 0x865au))
+                continue;
+            return 0;
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_NMI_CHILD_BOUNDARIES)
+        case 0x808702u:
+            if (RunDirectNmiCallbackReturn(cpu, pc, steps, 0x8664u))
                 continue;
             return 0;
 #endif
