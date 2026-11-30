@@ -3395,6 +3395,27 @@ static void ActorBridgeTargetMarkerRecords(CpuState *cpu, uint32_t entry);
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_CALLS)
 #include "battle_timer_call_clock.inc"
 #endif
+
+bool Lufia2DecompNmiBattleHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    switch (pc) {
+#if defined(LUFIA2_HAVE_NATIVE_RIPPLE_WORD_STEPS)
+    case 0x85aa61u:
+        return RippleWordRowHookOwned(pc, hook);
+#if defined(LUFIA2_HAVE_NATIVE_RIPPLE_WORD_PHASES)
+    case 0x85aa3du: case 0x85aa74u:
+        return Lufia2DecompRippleWordPhaseHookEnd(pc, hook) != 0u;
+#endif
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_CALLS)
+    case 0x858f1bu: case 0x858f3cu:
+        return BattleTimerCallHookOwned(pc, hook);
+#endif
+    default:
+        (void)hook;
+        return false;
+    }
+}
+
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_NMI_CALLBACKS)
 #include "battle_nmi_callback_clock.inc"
 #endif

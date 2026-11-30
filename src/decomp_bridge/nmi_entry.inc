@@ -8,7 +8,8 @@ static InterpPreOpcodeHook NativeNmiEntryHook(uint32_t pc, bool allow_timed) {
         if (s_pre_opcode_hooks[slot].pc24 == key) {
             const InterpPreOpcodeHook hook = s_pre_opcode_hooks[slot].hook;
             if (Lufia2DecompNmiResumeHookOwned(pc, hook) ||
-                (allow_timed && Lufia2DecompNmiTimedHookEnd(pc, hook)))
+                (allow_timed && (Lufia2DecompNmiTimedHookEnd(pc, hook) ||
+                    Lufia2DecompNmiBattleHookOwned(pc, hook))))
                 return hook;
 #if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_PAIRS) && \
     defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
@@ -265,12 +266,47 @@ static bool Lufia2DecompDirectNmiContinuationAvailable(void) {
 
 #if (defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_BOUNDARIES) || \
      defined(LUFIA2_HAVE_NATIVE_NMI_CHILD_BOUNDARIES) || \
-     defined(LUFIA2_HAVE_NATIVE_NMI_CONTROL_STEPS)) && !defined(SNES_COSIM) && \
+     defined(LUFIA2_HAVE_NATIVE_NMI_CONTROL_STEPS) || \
+     defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS)) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 static bool DirectNmiStackReady(const CpuState *cpu) {
     return g_snes && g_snes->inNmi && !g_snes->inIrq &&
         cpu->ram && cpu->ram == g_snes->ram && !cpu->emulation;
 }
+
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS)
+static bool RunDirectNmiBattleReturn(CpuState *cpu, uint32_t *pc, long *steps) {
+    const uint32_t site = *pc;
+    const uint16_t stack = cpu->S;
+    const bool far = site == 0x858e97u;
+    if (!DirectNmiStackReady(cpu) || cpu->PB != 0x85u || stack < 0x1f02u || stack >= 0x1ffcu ||
+        *steps >= interp_step_cap() || !Lufia2DecompFrameRangeQuiet(site, site + 1u))
+        return false;
+    const uint16_t stacked_return = cpu->ram[stack + 1u] | (uint16_t)(cpu->ram[stack + 2u] << 8);
+    const uint16_t expected = site == 0x85aa7eu ? 0x8f3bu : 0x8e78u;
+    if (far ? (cpu->ram[stack + 3u] != 0x80u ||
+               (stacked_return != 0x006au && stacked_return != 0x006fu))
+            : stacked_return != expected)
+        return false;
+
+    Interp816 registers = {0};
+    sync_cpu_to_interp(cpu, &registers);
+    registers.pc = (uint16_t)site;
+    registers.mem = cpu;
+    registers.read = bridge_bus_read;
+    registers.write = bridge_bus_write;
+    unsigned rom_offset;
+    if (!Lufia2DecompPlainRomOpcode(&registers, site, far ? 0x6bu : 0x60u, 1u, &rom_offset))
+        return false;
+    const uint8_t opcode = BeginDirectNmiOpcode(cpu, site);
+    const unsigned cycles = Lufia2DecompRunFrameRegisterBoundary(&registers, site, opcode);
+    assert(cycles == 6u);
+    FinishDirectNmiOpcode(cpu, &registers, cycles);
+    *pc = (uint32_t)registers.k << 16 | registers.pc;
+    ++*steps;
+    return true;
+}
+#endif
 
 #if defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_BOUNDARIES)
 static uint32_t DirectNmiCallbackTarget(const CpuState *cpu, uint32_t pc) {
@@ -432,6 +468,18 @@ static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *
         const uint32_t site = *pc;
         uint32_t target;
         switch (site) {
+#if defined(LUFIA2_HAVE_NATIVE_RIPPLE_WORD_STEPS)
+        case 0x85aa61u:
+#if defined(LUFIA2_HAVE_NATIVE_RIPPLE_WORD_PHASES)
+        case 0x85aa3du: case 0x85aa74u:
+#endif
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_CALLS)
+        case 0x858f1bu: case 0x858f3cu:
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_NMI_CALLBACKS)
+        case 0x858e79u: case 0x858e7cu: case 0x858e8eu:
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_FRONTS)
         case 0x8087a7u: case 0x8087c4u: case 0x8087cfu: case 0x8087dau: case 0x8087e5u:
 #endif
@@ -476,6 +524,12 @@ static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *
             if (RunDirectNmiOwnedHook(cpu, pc, steps))
                 continue;
             return 0;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS)
+        case 0x858e97u: case 0x858f49u: case 0x85aa7eu:
+            if (RunDirectNmiBattleReturn(cpu, pc, steps))
+                continue;
+            return 0;
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK)
         case 0x808699u:
             return Lufia2DecompRunDirectNmiReturn(cpu, pc, steps);

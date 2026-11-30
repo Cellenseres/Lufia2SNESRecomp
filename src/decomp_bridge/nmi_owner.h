@@ -49,6 +49,8 @@ uint32_t Lufia2DecompNmiTimedHookEnd(uint32_t pc,
 
 bool Lufia2DecompNmiScrollPairHookOwned(uint32_t pc,
     void (*hook)(struct CpuState *, uint32_t));
+bool Lufia2DecompNmiBattleHookOwned(uint32_t pc,
+    void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompNmiHasInterruptOwner(void);
 void Lufia2DecompNmiInstallTickHook(void);
 
