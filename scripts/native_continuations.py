@@ -311,6 +311,22 @@ class Emitter:
         lines += ["}", ""]
         return "\n".join(lines)
 
+    def dispatch_table(self):
+        banks = defaultdict(list)
+        for pc in sorted(self.modes):
+            banks[pc >> 16].append((pc & 0x7fff, self.code.rom.byte(pc)))
+
+        lines = ["static const uint8_t native_dispatch_opcodes[][0x8000u] = {"]
+        for bank in CODE_BANKS:
+            lines.append("    {")
+            entries = banks[bank]
+            for start in range(0, len(entries), 6):
+                group = entries[start:start + 6]
+                lines.append("        " + ", ".join(
+                    f"[0x{address:04x}u] = 0x{opcode:02x}u" for address, opcode in group) + ",")
+            lines.append("    },")
+        return lines + ["};", ""]
+
     def generate(self):
         regions = list(self.regions())
         bodies = [self.region(members) for members in regions]
@@ -326,6 +342,7 @@ class Emitter:
         for members in regions:
             lines.append(f"    {{0x{members[0]:06x}u, 0x{members[-1]:06x}u, Continue{members[0]:06X}}},")
         lines += ["};", ""]
+        lines += self.dispatch_table()
         return "\n".join(lines)
 
 

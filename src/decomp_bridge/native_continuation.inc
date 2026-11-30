@@ -1,3 +1,24 @@
+static uint8_t Lufia2NativeDispatchOpcode(const CpuState *cpu, uint32_t pc) {
+    const Cart *cart = g_snes->cart;
+    if (!cart || !cart->rom || cart->type != CART_LOROM ||
+        cart->superfx || cart->cx4 || cart->dsp1 || cart->sdd1 || cart->sa1 ||
+        !cpu->ram || cpu->ram != g_snes->ram)
+        return 0u;
+
+    if (pc == 0x83057du || pc == 0x86057du)
+        return cpu->ram[0x057du] == 0x54u ? 0x54u : 0u;
+    if (pc == 0x830580u || pc == 0x860580u)
+        return cpu->ram[0x0580u] == 0x60u ? 0x60u : 0u;
+
+    const unsigned bank = (pc >> 16) & 0x7fu;
+    if (!(pc & 0x8000u) || (bank >= 7u && bank != 0xeu))
+        return 0u;
+    const unsigned address = pc & 0x7fffu;
+    const unsigned offset = bank * 0x8000u + address;
+    const uint8_t opcode = native_dispatch_opcodes[bank == 0xeu ? 7u : bank][address];
+    return opcode && offset < cart->romSize && cart->rom[offset] == opcode ? opcode : 0u;
+}
+
 static int Lufia2RunNativeContinuation(Interp816 *registers, CpuState *cpu, uint32_t pc,
     uint64_t dynamic_epoch, uint64_t write_epoch, bool batched, unsigned step_budget, long *step_count) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \
