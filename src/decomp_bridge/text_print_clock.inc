@@ -395,9 +395,9 @@ bool Lufia2DecompDirectFieldTextReady(const CpuState *cpu, bool *body_ready) {
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
     if (cpu != &g_cpu || !cpu->ram || cpu->PB != 0x80u || cpu->emulation ||
         cpu->D || cpu->_flag_D || cpu->m_flag != 1u || !ActorBridgeSystemBank(cpu->DB) ||
-        (cpu->ram[0x099bu] & 0x8au) != 0x80u)
+        !(cpu->ram[0x099bu] & 0x80u))
         return false;
-    *body_ready = FieldTextBodyReady(cpu);
+    *body_ready = !(cpu->ram[0x099bu] & 0x0au) && FieldTextBodyReady(cpu);
     return true;
 #else
     (void)cpu;

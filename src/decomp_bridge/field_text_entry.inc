@@ -58,7 +58,9 @@ static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
     for (unsigned byte = 1u; byte < step->length; ++byte)
         if (cart->rom[offset + byte] != (uint8_t)(step->operand >> (8u * (byte - 1u))))
             return false;
-    const unsigned cycles = step->cycles + (step->site == 0x80b2f0u && !cpu->_flag_Z);
+    const unsigned cycles = step->cycles +
+        ((step->site == 0x809c7eu || step->site == 0x809c83u) && cpu->_flag_Z) +
+        (step->site == 0x80b2f0u && !cpu->_flag_Z);
     RunDirectFieldBoundary(cpu, &registers, step->site, step->opcode, cycles,
         steps, write_epoch, dynamic_epoch, RunDirectTextOpcode);
     *pc = (uint32_t)registers.k << 16 | registers.pc;
@@ -71,7 +73,9 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
     static const DirectFieldTextStep local[] = {
         {0x809c79u, 0x099bu, 0xadu, 3u, 4u},
         {0x809c7cu, 0x000au, 0x29u, 2u, 2u},
-        {0x809c7eu, 0x0032u, 0xf0u, 2u, 3u},
+        {0x809c7eu, 0x0032u, 0xf0u, 2u, 2u},
+        {0x809c80u, 0x1265u, 0xadu, 3u, 4u},
+        {0x809c83u, 0x000au, 0xf0u, 2u, 2u},
         {0x809cb2u, 0x099bu, 0xadu, 3u, 4u},
         {0x809cb5u, 0x0001u, 0x30u, 2u, 3u},
         {0x80bd05u, 0xbd38u, 0x20u, 3u, 6u},
