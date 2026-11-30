@@ -7,15 +7,17 @@ static bool Lufia2FindNativeOpcode(const CpuState *cpu, uint32_t pc, uint8_t *op
         !cpu->ram || cpu->ram != g_snes->ram)
         return false;
 
-    uint8_t ram_opcode;
-    switch (pc) {
-    case 0x800067u: case 0x80006cu: ram_opcode = 0x22u; break;
-    case 0x80006bu: case 0x800070u: ram_opcode = 0x60u; break;
-    case 0x83057du: case 0x86057du: ram_opcode = 0x54u; break;
-    case 0x830580u: case 0x860580u: ram_opcode = 0x60u; break;
-    default: ram_opcode = 0u; break;
-    }
-    if (ram_opcode) {
+    if (!(pc & 0x8000u)) {
+        const unsigned bank = pc >> 16;
+        if (bank > 0xffu || ((bank & 0x40u) && bank != 0x7eu))
+            return false;
+        uint8_t ram_opcode;
+        switch ((uint16_t)pc) {
+        case 0x0067u: case 0x006cu: ram_opcode = 0x22u; break;
+        case 0x006bu: case 0x0070u: case 0x0580u: ram_opcode = 0x60u; break;
+        case 0x057du: ram_opcode = 0x54u; break;
+        default: return false;
+        }
         if (cpu->ram[(uint16_t)pc] != ram_opcode)
             return false;
         *opcode = ram_opcode;
@@ -23,7 +25,7 @@ static bool Lufia2FindNativeOpcode(const CpuState *cpu, uint32_t pc, uint8_t *op
     }
 
     const unsigned bank = (pc >> 16) & 0x7fu;
-    if (!(pc & 0x8000u) || (bank >= 7u && bank != 0xeu))
+    if (bank >= 7u && bank != 0xeu)
         return false;
     const unsigned address = pc & 0x7fffu;
     const unsigned offset = bank * 0x8000u + address;
