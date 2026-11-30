@@ -1,6 +1,8 @@
 include_guard(GLOBAL)
 
 include("${CMAKE_SOURCE_DIR}/lib/snesrecomp-platform/cmake/SnesRecompSourceContract.cmake")
+option(LUFIA2_ENABLE_SPC_REFERENCE "Allow the SPC700 reference interpreter in this build" OFF)
+
 function(lufia2_prepare_spc_bootstrap sources_var core_root)
     set(_sources "${${sources_var}}")
     set(_input "${CMAKE_BINARY_DIR}/generated/apu-program/apu.c")
@@ -28,14 +30,19 @@ function(lufia2_prepare_spc_bootstrap sources_var core_root)
 
 unsigned Lufia2SpcResumeInstruction(Spc *spc);
 
+#if defined(LUFIA2_ENABLE_SPC_REFERENCE)
 static bool s_reference_spc;
+#endif
 
 static void PrepareNativeSpcTransfer(void) {
     if (s_apu_program)
         return;
+#if defined(LUFIA2_ENABLE_SPC_REFERENCE)
     s_reference_spc = Lufia2SpcReferenceRequested();
-    if (!s_reference_spc)
-        Lufia2SpcNativeInstall();
+    if (s_reference_spc)
+        return;
+#endif
+    Lufia2SpcNativeInstall();
 }
 
 static unsigned RunNativeSpcTransfer(Apu *apu) {
@@ -47,8 +54,10 @@ static unsigned RunNativeSpcTransfer(Apu *apu) {
         fprintf(stderr, "[lufia2] missing native SPC instruction at $%04X\n",
                 (unsigned)apu->spc->pc);
     } else {
+#if defined(LUFIA2_ENABLE_SPC_REFERENCE)
         if (s_reference_spc)
             return spc_runOpcode(apu->spc);
+#endif
         if (!g_fail)
             fprintf(stderr, "[lufia2] native SPC driver unavailable\n");
     }
@@ -64,6 +73,12 @@ static unsigned RunNativeSpcTransfer(Apu *apu) {
     get_source_file_property(_includes "${_input}" INCLUDE_DIRECTORIES)
     if(NOT _includes STREQUAL "NOTFOUND")
         set_source_files_properties("${_output}" PROPERTIES INCLUDE_DIRECTORIES "${_includes}")
+    endif()
+    if(LUFIA2_ENABLE_SPC_REFERENCE)
+        set_property(SOURCE "${_output}" "${CMAKE_SOURCE_DIR}/src/lufia2_spc_native.c"
+            APPEND PROPERTY COMPILE_DEFINITIONS LUFIA2_ENABLE_SPC_REFERENCE=1)
+    else()
+        message(STATUS "SPC reference interpreter disabled; LUFIA2_SPC_INTERPRETED needs a reference build")
     endif()
     list(REMOVE_AT _sources ${_index})
     list(INSERT _sources ${_index} "${_output}")

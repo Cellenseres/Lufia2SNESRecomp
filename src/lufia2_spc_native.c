@@ -349,17 +349,23 @@ static uint32_t Idle(void *context, const Apu *apu) {
 static const SnesRecompApuProgram kProgram = {NULL, TakeOver, Active, Run, Cycle,
     Loaded, Idle};
 
+#if defined(LUFIA2_ENABLE_SPC_REFERENCE)
 bool Lufia2SpcReferenceRequested(void) {
     const char *mode = getenv("LUFIA2_SPC_INTERPRETED");
     return mode && mode[0] == '1';
 }
+#endif
 
 bool Lufia2SpcNativeInstall(void) {
 #if defined(LUFIA2_ENABLE_SNES_DSP)
     extern uint32_t Lufia2SpcTransportContract(void);
     if (Lufia2SpcTransportContract() != 0x00010002u) abort();
 #endif
-    if (!s_installed && !Lufia2SpcReferenceRequested()) {
+    if (!s_installed) {
+#if defined(LUFIA2_ENABLE_SPC_REFERENCE)
+        if (Lufia2SpcReferenceRequested())
+            return false;
+#endif
         uint32_t capabilities = SNESRECOMP_APU_IDLE_STABLE_DSP;
 #if defined(LUFIA2_ENABLE_APU_CPU_SPANS)
         /* Callbacks use only APU/ARAM and adapter-owned state. */
