@@ -1,3 +1,8 @@
+static inline bool NmiClockReachesPhaseEdge(const Snes *snes, unsigned budget) {
+    const unsigned next_line = snes->vPos < 225u ? 225u : 262u;
+    return budget >= (uint64_t)(next_line - snes->vPos) * 1364u - snes->hPos;
+}
+
 static bool NmiClockWindowWithDeferredHdma(const CpuState *cpu, bool byte_index, uint32_t first, uint32_t end,
     unsigned budget, unsigned reserve, bool allow_line_crossing,
     bool (*owned)(uint32_t, InterpPreOpcodeHook), bool defer_hdma_init) {
@@ -54,10 +59,9 @@ static bool NmiClockWindowWithDeferredHdma(const CpuState *cpu, bool byte_index,
                 ((before_hdma && first != 0x808770u) ||
                  budget >= 1364u - g_snes->hPos + 1024u))))
             return false;
-        const unsigned next_line = g_snes->vPos < 225u ? 225u : 262u;
-        const uint64_t before_edge =
-            (uint64_t)(next_line - g_snes->vPos) * 1364u - g_snes->hPos;
-        if (budget >= before_edge)
+        if (NmiClockReachesPhaseEdge(g_snes, budget) &&
+            (first != 0x8087b2u || !g_snes->hdmaBeamOff ||
+             g_snes->dma->hdmaPendingInit || Lufia2DecompFrameReturnDeadline()))
             return false;
 #else
         (void)allow_line_crossing;
