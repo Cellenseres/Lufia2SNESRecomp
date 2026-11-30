@@ -1377,7 +1377,15 @@ static bool RunDirectWorldWaitLoop(CpuState *cpu, uint32_t *pc, long *steps,
         steps, write_epoch, dynamic_epoch, Lufia2DecompRunFrameRegisterBoundary);
     *pc = ((uint32_t)registers.k << 16) | registers.pc;
     ++*steps;
-    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+        return true;
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
+    if (*pc == 0x86925cu &&
+        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompFrameDecisionHookOwned)) {
+        return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    }
+#endif
+    return false;
 }
 #endif
 
