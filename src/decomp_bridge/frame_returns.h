@@ -60,6 +60,8 @@ bool Lufia2DecompPlayerStepHookOwned(
     uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompFieldTriggerFrontHookOwned(
     uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
+bool Lufia2DecompFieldRegionHookOwned(
+    uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompFieldFrameHookOwned(
     uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompCommandTileHookOwned(

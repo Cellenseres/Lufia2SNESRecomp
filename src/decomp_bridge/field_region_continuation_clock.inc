@@ -28,7 +28,7 @@ bool Lufia2DecompFieldRegionCanResume(CpuState *cpu, uint32_t entry) {
         !Lufia2DecompFrameReturnCpuReady() ||
         !ActorBridgeSoundWindowSupported(cpu, entry, 0x1ffcu,
             FIELD_REGION_CONTINUATION_RESERVE) ||
-        !Lufia2DecompFrameRangeAllows(0x838265u, 0x83829eu, FieldRegionHookOwned))
+        !Lufia2DecompFrameRangeAllows(0x838265u, 0x83829eu, Lufia2DecompFieldRegionHookOwned))
         return false;
     uint64_t phase, charged;
     snes_refresh_state_get(&phase, &charged);

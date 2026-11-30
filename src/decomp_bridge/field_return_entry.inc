@@ -519,25 +519,67 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
 
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
-static bool RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+static bool RunDirectFieldTriggerExitStep(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    const bool restore_status = *pc == 0x83829eu;
+    const uint8_t opcode = restore_status ? 0x28u : 0x60u;
+    if (!DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, step_cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned rom_offset;
+    if (!Lufia2DecompPlainRomOpcode(&registers, *pc, opcode, 1u, &rom_offset))
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, *pc, opcode, restore_status ? 4u : 6u,
+        steps, write_epoch, dynamic_epoch, restore_status
+            ? Lufia2DecompRunFrameRegisterBoundary : Lufia2DecompRunFrameWaitBoundary);
+    *pc = (uint32_t)registers.k << 16 | registers.pc;
+    ++*steps;
+    return true;
+}
+
+static bool RunDirectFieldTriggerReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, uint16_t parent_stack) {
+    if (cpu->PB != 0x83u || cpu->S != parent_stack - 1u ||
+        !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompFieldRegionHookOwned) ||
+        *pc != 0x83829eu || cpu->S != parent_stack - 1u ||
+        !RunDirectFieldTriggerExitStep(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
+        return false;
+    if (*pc != 0x83829fu || cpu->S != parent_stack ||
+        cpu->ram[parent_stack + 1u] != 0x8eu || cpu->ram[parent_stack + 2u] != 0x80u ||
+        !RunDirectFieldTriggerExitStep(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
+        return false;
+    assert(*pc == 0x83808fu && cpu->S == parent_stack + 2u);
+    return true;
+}
+#endif
+
+static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (cpu->PB != 0x83u || cpu->S < 0x1f20u || cpu->S > 0x1ffdu ||
-        cpu->ram[cpu->S + 1u] != 0x8eu || cpu->ram[cpu->S + 2u] != 0x80u ||
+    const uint16_t parent_stack = cpu->S;
+    if (cpu->PB != 0x83u || parent_stack < 0x1f20u || parent_stack > 0x1ffdu ||
+        cpu->ram[parent_stack + 1u] != 0x8eu || cpu->ram[parent_stack + 2u] != 0x80u ||
         !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
             Lufia2DecompFieldTriggerFrontHookOwned) || *pc != 0x8381cbu)
-        return false;
+        return DIRECT_FIELD_CALL_HANDOFF;
 
     const DirectFieldCallFlow timers = RunDirectFieldCall(cpu, pc, 0x80cbaeu, 3u,
         steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
     if (timers != DIRECT_FIELD_CALL_NEXT)
-        return timers == DIRECT_FIELD_CALL_FINISHED;
+        return timers;
 
     if (cpu->PB == 0x83u && *pc == 0x8381cfu &&
         RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
             Lufia2DecompFieldTriggerFrontHookOwned) && *pc == 0x8381fau)
         RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
             Lufia2DecompFieldTriggerFrontHookOwned);
-    return false;
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+    if (*pc == 0x83823bu && RunDirectFieldTriggerReturn(cpu, pc, steps, step_cap,
+        write_epoch, dynamic_epoch, parent_stack))
+        return DIRECT_FIELD_CALL_NEXT;
+#endif
+    return DIRECT_FIELD_CALL_HANDOFF;
 }
 #endif
 
@@ -586,9 +628,13 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
         }
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT)
-        if (flow == DIRECT_FIELD_CALL_HANDOFF && site == 0x83808cu && *pc == 0x8381c6u)
-            return RunDirectFieldTriggerFront(cpu, pc, steps, step_cap,
-                write_epoch, dynamic_epoch, result);
+        if (flow == DIRECT_FIELD_CALL_HANDOFF && site == 0x83808cu && *pc == 0x8381c6u) {
+            const DirectFieldCallFlow trigger = RunDirectFieldTriggerFront(
+                cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+            if (trigger == DIRECT_FIELD_CALL_NEXT)
+                continue;
+            return trigger == DIRECT_FIELD_CALL_FINISHED;
+        }
 #endif
         return flow == DIRECT_FIELD_CALL_FINISHED;
     }

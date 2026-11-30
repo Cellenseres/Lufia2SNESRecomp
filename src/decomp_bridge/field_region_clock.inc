@@ -2,7 +2,7 @@ enum { FIELD_REGION_MAX_OPCODES = 19u };
 
 static void ActorBridgeFieldRegionPhase(CpuState *cpu, uint32_t entry);
 
-static bool FieldRegionHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+bool Lufia2DecompFieldRegionHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return (pc == 0x83823bu || pc == 0x83826bu || pc == 0x838285u) &&
         hook == ActorBridgeFieldRegionPhase;
 }

@@ -5017,7 +5017,7 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
     static const uint32_t region_phases[] = {0x83823bu, 0x83826bu, 0x838285u};
     for (unsigned i = 0u; i < sizeof region_phases / sizeof *region_phases; ++i) {
         const uint32_t entry = region_phases[i];
-        if (Lufia2DecompFrameRangeAllows(entry, entry + 1u, FieldRegionHookOwned))
+        if (Lufia2DecompFrameRangeAllows(entry, entry + 1u, Lufia2DecompFieldRegionHookOwned))
             interp_bridge_set_pre_opcode_hook(entry, ActorBridgeFieldRegionPhase);
     }
 #endif

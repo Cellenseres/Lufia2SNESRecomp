@@ -59,7 +59,7 @@ typedef struct FieldTriggerClock {
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_PHASES) || defined(LUFIA2_HAVE_NATIVE_FIELD_TRIGGER_FRONTS)
 static bool FieldTriggerWholeHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_PHASES)
-    if (FieldRegionHookOwned(pc, hook))
+    if (Lufia2DecompFieldRegionHookOwned(pc, hook))
         return true;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_TRIGGER_FRONTS)
