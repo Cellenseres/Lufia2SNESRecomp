@@ -19,6 +19,7 @@ typedef struct FixedSpanClock {
     uint64_t fetch_master;
     bool progress;
     const Lufia2DecompRomOpcodeSpan *opcode_span;
+    bool fetch_dispatch_opcode;
 } FixedSpanClock;
 
 static void FinishFixedSpanOpcode(FixedSpanClock *clock) {
@@ -38,9 +39,12 @@ static void FinishFixedSpanOpcode(FixedSpanClock *clock) {
 static inline void FetchFixedSpanOpcode(FixedSpanClock *clock) {
     const FixedSpanOpcode *timing = clock->timing + clock->index;
     const uint32_t pc = clock->bank | timing->pc;
-    if ((clock->opcode_span &&
+    /* Preserve the untimed bus read made by the opcode loop before execution. */
+    if (clock->fetch_dispatch_opcode)
+        (void)Lufia2DecompNmiReadByte(clock->cpu, pc);
+    if (!clock->fetch_dispatch_opcode && ((clock->opcode_span &&
          Lufia2DecompFetchRomOpcodeSpan(clock->cpu, clock->opcode_span, pc, timing->fetched)) ||
-        Lufia2DecompPollFetchOpcode(clock->cpu, pc, timing->fetched)) {
+        Lufia2DecompPollFetchOpcode(clock->cpu, pc, timing->fetched))) {
         clock->fetch_master += (uint64_t)timing->fetched * cpu_region_speed(pc);
     } else
         for (unsigned byte = 0u; byte < timing->fetched; ++byte) {

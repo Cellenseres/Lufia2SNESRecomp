@@ -131,7 +131,7 @@ static bool RippleWordPhaseClockReady(CpuState *cpu, uint32_t entry) {
         g_snes->hIrqEnabled || g_snes->vIrqEnabled || g_snes->hPos >= 1364u ||
         g_snes->beamMasterLast != cpu->master_cycles ||
         g_snes->dma->dmaBusy || g_snes->dma->dmaTimer ||
-        g_snes->dma->hdmaPendingInit || snesrecomp_beam_hold_active() ||
+        (g_snes->dma->hdmaPendingInit && !g_snes->hdmaBeamOff) || snesrecomp_beam_hold_active() ||
         cpu->ram[cpu->S + return_offset] != 0x3bu ||
         cpu->ram[cpu->S + return_offset + 1u] != 0x8fu ||
         !Lufia2DecompFrameRangeAllows(entry, end, RippleWordPhaseHookOwned))
@@ -182,7 +182,8 @@ static void ActorBridgeRippleWordPhaseClock(CpuState *cpu, uint32_t entry) {
     FixedSpanClock clock = {.cpu = cpu, .bank = 0x850000u,
         .timing = preparing ? prepare : finish,
         .count = preparing ? LUFIA2_NMI_RIPPLE_WORD_PREPARE_OPCODES
-                           : LUFIA2_NMI_RIPPLE_WORD_FINISH_OPCODES};
+                           : LUFIA2_NMI_RIPPLE_WORD_FINISH_OPCODES,
+        .fetch_dispatch_opcode = g_snes->dma->hdmaPendingInit != 0u};
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);

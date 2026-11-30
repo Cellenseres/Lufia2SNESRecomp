@@ -28,7 +28,8 @@ static bool BattleNmiCallbackWindow(const CpuState *cpu) {
         !g_snes->inNmi || g_snes->inIrq || g_snes->hIrqEnabled || g_snes->vIrqEnabled ||
         g_snes->hPos >= 1364u || g_snes->vPos >= 262u ||
         g_snes->beamMasterLast != cpu->master_cycles || g_snes->dma->dmaBusy ||
-        g_snes->dma->dmaTimer || g_snes->dma->hdmaPendingInit || snesrecomp_beam_hold_active())
+        g_snes->dma->dmaTimer || (g_snes->dma->hdmaPendingInit && !g_snes->hdmaBeamOff) ||
+        snesrecomp_beam_hold_active())
         return false;
     const Cart *cart = g_snes->cart;
     if (!cart || cart->type != CART_LOROM || !cart->rom || cart->romSize <= 0x28e97u ||
@@ -94,7 +95,8 @@ static void ActorBridgeBattleNmiCallback(CpuState *cpu, uint32_t entry) {
         }
     }
 #undef CALLBACK_OPCODE
-    FixedSpanClock clock = {.cpu = cpu, .bank = 0x850000u, .timing = timing, .count = count};
+    FixedSpanClock clock = {.cpu = cpu, .bank = 0x850000u, .timing = timing, .count = count,
+        .fetch_dispatch_opcode = g_snes->dma->hdmaPendingInit != 0u};
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
