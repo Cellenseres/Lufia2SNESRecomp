@@ -7,7 +7,8 @@ static bool RippleWordRowHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return pc == 0x85aa61u && hook == ActorBridgeRippleWordClock;
 }
 
-static bool RippleWordClockReady(CpuState *cpu, uint32_t entry) {
+static bool RippleWordClockReady(CpuState *cpu, uint32_t entry, bool *fetch_dispatch_opcode) {
+    *fetch_dispatch_opcode = false;
     if (entry != 0x85aa61u || cpu->PB != 0x85u || cpu->emulation ||
         cpu->m_flag || !cpu->x_flag || cpu->X >= 0xa8u || (cpu->X & 1u) ||
         !cpu->Y || cpu->Y > 12u || !cpu->ram || !g_snes ||
@@ -45,8 +46,20 @@ static bool RippleWordClockReady(CpuState *cpu, uint32_t entry) {
         const unsigned next_line = g_snes->vPos < 225u ? 225u : 262u;
         const uint64_t before_edge =
             (uint64_t)(next_line - g_snes->vPos) * 1364u - g_snes->hPos;
-        return budget < before_edge && NmiSpanAvoidsHdma(g_snes, budget, true) &&
-            Lufia2DecompFrameRangeAllows(entry, 0x85aa74u, RippleWordRowHookOwned);
+        const bool reaches_phase_edge = budget >= before_edge;
+        if (reaches_phase_edge) {
+#if defined(LUFIA2_HAVE_BEAM_HOLD_QUERY) || defined(SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY)
+            if (!g_snes->hdmaBeamOff || Lufia2DecompFrameReturnDeadline() || snesrecomp_beam_hold_active())
+                return false;
+#else
+            return false;
+#endif
+        }
+        if (!NmiSpanAvoidsHdma(g_snes, budget, true) ||
+            !Lufia2DecompFrameRangeAllows(entry, 0x85aa74u, RippleWordRowHookOwned))
+            return false;
+        *fetch_dispatch_opcode = reaches_phase_edge;
+        return true;
 #else
         return false;
 #endif
@@ -61,7 +74,8 @@ static bool RippleWordClockReady(CpuState *cpu, uint32_t entry) {
 }
 
 static void ActorBridgeRippleWordClock(CpuState *cpu, uint32_t entry) {
-    if (!RippleWordClockReady(cpu, entry))
+    bool fetch_dispatch_opcode;
+    if (!RippleWordClockReady(cpu, entry, &fetch_dispatch_opcode))
         return;
     FixedSpanOpcode timing[10] = {
         {0xaa61u, 4u, 6u, 2u}, {0xaa65u, 1u, 2u, 0u},
@@ -83,6 +97,7 @@ static void ActorBridgeRippleWordClock(CpuState *cpu, uint32_t entry) {
     clock.bank = 0x850000u;
     clock.timing = timing;
     clock.count = count;
+    clock.fetch_dispatch_opcode = fetch_dispatch_opcode;
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
