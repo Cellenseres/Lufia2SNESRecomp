@@ -687,11 +687,14 @@ static bool RunDirectFieldFrameEnd(CpuState *cpu, uint32_t *pc, long *steps, lon
     if (*pc != 0x838092u)
         return false;
 
+    bool returned_from_sound = false;
     for (unsigned index = 0u; index < sizeof ending / sizeof ending[0]; ++index) {
         const uint32_t site = 0x830000u | ending[index].site;
         if (site < *pc)
             continue;
-        if (site != *pc || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+        /* The sound hook advances the return PC while leaving PB in bank 80. */
+        const bool sound_return = returned_from_sound && site == 0x83809du && cpu->PB == 0x80u;
+        if (site != *pc || (cpu->PB != 0x83u && !sound_return) || cpu->DB != 0x83u ||
             cpu->m_flag != 1u || cpu->D || cpu->_flag_D)
             break;
 
@@ -699,11 +702,13 @@ static bool RunDirectFieldFrameEnd(CpuState *cpu, uint32_t *pc, long *steps, lon
         const unsigned length = ending[index].length;
         const uint32_t operand = ending[index].operand;
         if (opcode == 0x20u || opcode == 0x22u) {
+            const uint16_t caller_stack = cpu->S;
             const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, operand,
                 length - 1u, steps, step_cap, write_epoch, dynamic_epoch, result,
                 Lufia2DecompRunFieldFrameBoundary);
             if (flow != DIRECT_FIELD_CALL_NEXT)
                 return flow == DIRECT_FIELD_CALL_FINISHED;
+            returned_from_sound = site == 0x838099u && *pc == 0x83809du && cpu->S == caller_stack;
             continue;
         }
         if (!DirectFieldBoundaryReady(cpu, site, length, *steps, step_cap))
