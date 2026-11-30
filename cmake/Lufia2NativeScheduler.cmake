@@ -62,7 +62,11 @@ static int RunGuestBoundary(const BoundaryCpuPolicy *policy, CpuState *cpu, uint
         "_r = RunGuestBoundary(policy, cpu, entry_pc24, start_pc, entry_steps,")
 
     set(_entries [=[
-    const BoundaryCpuPolicy *policy = cpu == &g_cpu ? &kCompiledBoundaryCpu : &kReferenceBoundaryCpu;
+    const BoundaryCpuPolicy *policy = &kCompiledBoundaryCpu;
+#if defined(LUFIA2_HAVE_REFERENCE_BOUNDARY_CPU)
+    if (cpu != &g_cpu)
+        policy = &kReferenceBoundaryCpu;
+#endif
     return RunGuestBoundaryWithPolicy(policy, cpu, entry_pc24, s_exit, out_landing,
         out_return_pc, yield_pc, yield_flag_addr, yield_flag_value, reset_cap_on_bounce,
         stop_pcs, n_stop, stop_on_rti);
