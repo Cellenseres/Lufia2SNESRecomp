@@ -63,16 +63,16 @@ static long Lufia2DecompRunDirectNmiEntry(CpuState *cpu, uint32_t *pc) {
 }
 
 #if defined(LUFIA2_HAVE_DIRECT_NMI_UPLOAD)
-static int Lufia2DecompRunDirectNmiUpload(CpuState *cpu, uint32_t *pc, long *steps) {
+static int RunDirectNmiCall(CpuState *cpu, uint32_t *pc, long *steps, uint32_t target) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
     (void)cpu;
     (void)pc;
     (void)steps;
+    (void)target;
     return 0;
 #else
-    const uint32_t site = 0x808649u;
-    const uint32_t target = 0x808703u;
-    const uint32_t return_pc = 0x80864cu;
+    const uint32_t site = *pc;
+    const uint32_t return_pc = site + 3u;
     static int traced = -1;
     if (traced < 0)
         traced = getenv("SNESRECOMP_IBRWATCH") || getenv("SNESRECOMP_CYC_WATCH") ||
@@ -80,10 +80,13 @@ static int Lufia2DecompRunDirectNmiUpload(CpuState *cpu, uint32_t *pc, long *ste
     if (traced || g_interp_bridge_bounce_hook || s_lle_sched_depth || s_lle_unwind_active ||
         cpu->PB != 0x80u || cpu->S < 0x1f02u || cpu->S >= 0x1ffcu ||
         !g_snes->inNmi || g_snes->inIrq ||
-        !Lufia2DecompFrameRangeQuiet(site, return_pc) ||
-        FramePairedCallBlocked(target, true, false, false, interp_step_cap() - *steps) ||
-        lle_bounce_target_excluded(target) || !cpu_dispatch_has_entry(cpu, target) ||
-        cpu_dispatch_inline_arg_bytes(target))
+        !Lufia2DecompFrameRangeQuiet(site, return_pc) || *steps >= interp_step_cap())
+        return 0;
+    const bool compiled = cpu_dispatch_has_entry(cpu, target);
+    if (compiled ? (!FramePairedCallTracks(target) || lle_bounce_target_excluded(target) ||
+                    FramePairedCallBlocked(target, true, false, false, interp_step_cap() - *steps) ||
+                    cpu_dispatch_inline_arg_bytes(target))
+                 : (target != 0x800067u && target != 0x80006cu))
         return 0;
 
     Interp816 registers = {0};
@@ -96,7 +99,7 @@ static int Lufia2DecompRunDirectNmiUpload(CpuState *cpu, uint32_t *pc, long *ste
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x20u, 3u, &rom_offset);
     if (!cart || cart->rom[rom_offset + 1u] != (uint8_t)target ||
         cart->rom[rom_offset + 2u] != (uint8_t)(target >> 8) ||
-        Lufia2DecompNeedsTimedCall(site, target, &registers))
+        (compiled && Lufia2DecompNeedsTimedCall(site, target, &registers)))
         return 0;
 
     /* Preserve the untimed decode read before the timed JSR bus accesses. */
@@ -114,6 +117,12 @@ static int Lufia2DecompRunDirectNmiUpload(CpuState *cpu, uint32_t *pc, long *ste
     ++g_interp_bridge_steps;
     Lufia2DecompNmiAccountCycles(cpu, cycles, s_interp_bus_master + (uint64_t)internal * 6u);
     sync_interp_to_cpu(&registers, cpu);
+    if (!compiled) {
+        tier2_record(site, target, tier2_entry_mx(cpu), TIER2_KIND_CALL_GAP, 1);
+        *pc = target;
+        ++*steps;
+        return 0;
+    }
 
     const int apu_driving = g_interp_apu_driving;
     const int bounce_base = s_interp_bounce_recomp_base;
@@ -162,4 +171,76 @@ static int Lufia2DecompRunDirectNmiUpload(CpuState *cpu, uint32_t *pc, long *ste
     return 1;
 #endif
 }
+
+static int Lufia2DecompRunDirectNmiUpload(CpuState *cpu, uint32_t *pc, long *steps) {
+    return RunDirectNmiCall(cpu, pc, steps, 0x808703u);
+}
+
+#if defined(LUFIA2_HAVE_DIRECT_NMI_CALLBACKS) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool RunDirectNmiCallbackCheck(CpuState *cpu, uint32_t *pc, long *steps) {
+    const InterpPreOpcodeHook hook = NativeNmiEntryHook(*pc);
+    if (!hook)
+        return false;
+    const int blocked = s_frame_return_interrupt_blocked;
+    const int interrupt_owner = s_native_hook_interrupt;
+    s_frame_return_interrupt_blocked = 0;
+    s_native_hook_interrupt = Lufia2DecompNmiHookHasOwner(
+        *pc, 1, 0, interp_step_cap() - *steps);
+    const bool advanced = s_native_hook_interrupt && RunNmiEntryHook(cpu, pc, hook);
+    s_native_hook_interrupt = interrupt_owner;
+    s_frame_return_interrupt_blocked = blocked;
+    if (advanced) {
+        Lufia2DecompFrameReturnContinue(steps, 0, NULL, NULL);
+        ++*steps;
+    }
+    return advanced;
+}
+#endif
+
+#if defined(LUFIA2_HAVE_DIRECT_NMI_CALLBACKS)
+static bool Lufia2DecompDirectNmiCallbacksAvailable(void) {
+#if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
+    return false;
+#else
+    static int observed = -1;
+    if (observed < 0)
+        observed = getenv("SNESRECOMP_INTERP_PCTRACE") || getenv("SNESRECOMP_INTERP_DTRACE") ||
+            getenv("SNESRECOMP_WLOG_STATE") || getenv("SNESRECOMP_CYC_WATCH") ||
+            getenv("SNESRECOMP_IBRWATCH");
+    return !observed && !itrace_enabled() && !g_interp_bridge_pc_hook &&
+        !Lufia2NativeObserversActive() && !s_lle_sched_depth &&
+        s_interp_bridge_depth == 1 && !s_interp_bounce_owner_depth &&
+        !s_pre_opcode_redirect_valid && !s_interp_bus_timing_active;
+#endif
+}
+
+static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *steps) {
+#if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
+    (void)cpu;
+    (void)pc;
+    (void)steps;
+    return 0;
+#else
+    for (;;) {
+        const uint32_t site = *pc;
+        uint32_t target;
+        switch (site) {
+        case 0x80864cu: case 0x808653u: case 0x80865au:
+            if (RunDirectNmiCallbackCheck(cpu, pc, steps))
+                continue;
+            return 0;
+        case 0x808650u: target = 0x800067u; break;
+        case 0x808657u: target = 0x80006cu; break;
+        case 0x80865eu: target = 0x8087a7u; break;
+        case 0x808661u: target = 0x8086c1u; break;
+        default: return 0;
+        }
+        const int done = RunDirectNmiCall(cpu, pc, steps, target);
+        if (done || *pc != site + 3u)
+            return done;
+    }
+#endif
+}
+#endif
 #endif

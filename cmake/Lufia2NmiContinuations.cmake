@@ -5596,6 +5596,10 @@ function(lufia2_add_nmi_continuations target core_root)
         if (entry_steps == 2 && start_pc == 0x808649u)
             _r = Lufia2DecompRunDirectNmiUpload(cpu, &start_pc, &entry_steps);
 #endif
+#ifdef LUFIA2_HAVE_DIRECT_NMI_CALLBACKS
+        if (!_r && start_pc == 0x80864cu && Lufia2DecompDirectNmiCallbacksAvailable())
+            _r = Lufia2DecompRunDirectNmiCallbacks(cpu, &start_pc, &entry_steps);
+#endif
     }
     if (!_r)
         _r = _interp_run_core(cpu, entry_pc24, start_pc, entry_steps, s_exit, out_landing,
@@ -5605,6 +5609,37 @@ function(lufia2_add_nmi_continuations target core_root)
                 if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls)
                     string(PREPEND _text
                         "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_UPLOAD 1\nstatic int Lufia2DecompRunDirectNmiUpload(CpuState *, uint32_t *, long *);\n")
+                endif()
+                if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls AND _nmi_restore_width)
+                    string(PREPEND _text
+                        "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_CALLBACKS 1\nstatic bool Lufia2DecompDirectNmiCallbacksAvailable(void);\nstatic int Lufia2DecompRunDirectNmiCallbacks(CpuState *, uint32_t *, long *);\n")
+                    set(_callback_rts "        if (is_ret && !yield_pc && !stop_on_rti) {")
+                    string(FIND "${_text}" "${_callback_rts}" _position)
+                    if(_position LESS 0)
+                        message(FATAL_ERROR "Missing NMI callback return seam")
+                    endif()
+                    string(REPLACE "${_callback_rts}" [=[
+        if (stop_on_rti && entry_pc24 == 0x00862du && !yield_pc && !n_stop &&
+            op == 0x60u && ((pc_before == 0x8087a6u && in.pc == 0x864cu) ||
+                            (pc_before == 0x80006bu && in.pc == 0x8653u) ||
+                            (pc_before == 0x800070u && in.pc == 0x865au)) &&
+            in.k == 0x80u && !in.waiting && !in.stopped && !in.nmiWanted && !in.irqWanted &&
+            Lufia2DecompDirectNmiCallbacksAvailable()) {
+            uint32_t callback_pc = 0x800000u | in.pc;
+            const uint32_t resume_pc = callback_pc;
+            long callback_steps = steps + 1;
+            sync_interp_to_cpu(&in, cpu);
+            if (Lufia2DecompRunDirectNmiCallbacks(cpu, &callback_pc, &callback_steps))
+                return 1;
+            if (callback_pc != resume_pc) {
+                sync_cpu_to_interp(cpu, &in);
+                in.k = (uint8_t)(callback_pc >> 16);
+                in.pc = (uint16_t)callback_pc;
+                steps = callback_steps - 1;
+            }
+        }
+        if (is_ret && !yield_pc && !stop_on_rti) {
+]=] _text "${_text}")
                 endif()
                 string(APPEND _timing_suffix
                     "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_entry.inc\"\n")
