@@ -12,13 +12,13 @@ static bool NmiRestoreHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return pc == 0x80869bu && hook == ActorBridgeNmiResume;
 }
 
-static bool NmiRestoreSupported(const CpuState *cpu) {
+static bool NmiRestoreSupported(const CpuState *cpu, unsigned *budget) {
     if (!g_snes || !cpu->ram || cpu->ram != g_snes->ram || cpu->m_flag ||
         (cpu->ram[0x520u] && cpu->ram[0x46u] == 0x30u && cpu->ram[0x47u] == 0x30u))
         return false;
-    const unsigned budget = cpu->ram[0x520u]
+    *budget = cpu->ram[0x520u]
         ? NMI_RESTORE_CLOCK_BUDGET : NMI_RESTORE_NO_RESET_BUDGET;
-    return NmiClockWindowWithDeferredHdma(cpu, false, 0x80869bu, 0x8086bfu, budget,
+    return NmiClockWindowWithDeferredHdma(cpu, false, 0x80869bu, 0x8086bfu, *budget,
         NMI_RESTORE_CLOCK_BUDGET, true, NmiRestoreHookOwned, true);
 }
 
@@ -51,7 +51,8 @@ static void NmiRestoreWrite(void *context, uint32_t address, uint8_t value) {
 }
 
 static bool RunNativeNmiRestore(CpuState *cpu) {
-    if (!NmiRestoreSupported(cpu))
+    unsigned budget;
+    if (!NmiRestoreSupported(cpu, &budget))
         return false;
     static const FixedSpanOpcode timing[] = {
         {0x869bu, 2u, 7u, 4u}, {0x869du, 2u, 7u, 4u},
@@ -74,6 +75,7 @@ static bool RunNativeNmiRestore(CpuState *cpu) {
     NmiRestoreClock clock = {0};
     clock.span.cpu = cpu;
     clock.span.bank = 0x800000u;
+    clock.span.fetch_dispatch_opcode = NmiClockReachesPhaseEdge(g_snes, budget);
     const bool reset_allowed = cpu->ram[0x520u] != 0u;
     clock.span.timing = reset_allowed ? reset_enabled : timing;
     clock.span.count = reset_allowed ? sizeof reset_enabled / sizeof reset_enabled[0]

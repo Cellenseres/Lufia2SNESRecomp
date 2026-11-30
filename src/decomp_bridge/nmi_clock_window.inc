@@ -67,12 +67,16 @@ static bool NmiClockWindowWithDeferredHdma(const CpuState *cpu, bool byte_index,
             return false;
         const bool runs_screen_fade = first == 0x8086c1u || first == 0x8086c6u ||
             first == 0x8086dbu || first == 0x8086f2u;
-        const bool supports_phase_crossing = prepares_inactive_dma || selects_scroll_dma || runs_screen_fade ||
-            resumes_callback_or_display || checks_upload_or_joypad || handles_tilemap_request ||
+        const bool prepares_listed_dma = first == 0x8087c8u || first == 0x8087d3u ||
+            first == 0x8087deu || first == 0x8087e9u;
+        const bool supports_phase_crossing = prepares_inactive_dma || prepares_listed_dma ||
+            selects_scroll_dma || runs_screen_fade || resumes_callback_or_display ||
+            checks_upload_or_joypad || handles_tilemap_request || first == 0x80869bu ||
             first == 0x808770u || first == 0x8087a7u || first == 0x8087b2u || first == 0x8087f3u;
+        const bool defers_initialization = defer_hdma_init && (first == 0x808664u || first == 0x80869bu);
         if (NmiClockReachesPhaseEdge(g_snes, budget) &&
             (!supports_phase_crossing || !g_snes->hdmaBeamOff ||
-             g_snes->dma->hdmaPendingInit || Lufia2DecompFrameReturnDeadline()))
+             (g_snes->dma->hdmaPendingInit && !defers_initialization) || Lufia2DecompFrameReturnDeadline()))
             return false;
 #else
         (void)allow_line_crossing;

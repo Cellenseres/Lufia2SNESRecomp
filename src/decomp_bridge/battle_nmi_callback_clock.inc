@@ -15,15 +15,16 @@ static bool BattleNmiCallbackHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return BattleNmiCallbackHookEnd(pc, hook) != 0u;
 }
 
-static bool BattleNmiCallbackWindow(const CpuState *cpu) {
+static bool BattleNmiCallbackWindow(const CpuState *cpu, bool *fetch_dispatch_opcode) {
 #if defined(LUFIA2_HAVE_BEAM_HOLD_QUERY) || defined(SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY)
+    const unsigned budget = 512u;
     if (cpu != &g_cpu || !Lufia2DecompFrameReturnCpuReady() ||
         !Lufia2DecompNmiHasInterruptOwner() || cpu->emulation || cpu->D || cpu->_flag_D ||
         cpu->PB != 0x85u || cpu->DB != 0x85u || cpu->m_flag != 1u || cpu->x_flag ||
         cpu->S < 0x1f02u || cpu->S > 0x1ff3u ||
         (cpu->host_return_valid && cpu->host_return_valid != 2u && cpu->host_return_valid != 3u) ||
         cpu->master_cycles != cpu->coprocessor_master_cycles ||
-        cpu->master_cycles > UINT64_MAX - 512u || !g_snes || !g_snes->dma ||
+        cpu->master_cycles > UINT64_MAX - budget || !g_snes || !g_snes->dma ||
         !g_snes->apu || !cpu->ram || cpu->ram != g_snes->ram ||
         !g_snes->inNmi || g_snes->inIrq || g_snes->hIrqEnabled || g_snes->vIrqEnabled ||
         g_snes->hPos >= 1364u || g_snes->vPos >= 262u ||
@@ -39,24 +40,30 @@ static bool BattleNmiCallbackWindow(const CpuState *cpu) {
         if (g_snes->dma->channel[i].dmaActive)
             return false;
     const uint64_t deadline = Lufia2DecompFrameReturnDeadline();
-    if (deadline && (deadline <= cpu->master_cycles || deadline - cpu->master_cycles < 512u))
+    if (deadline && (deadline <= cpu->master_cycles || deadline - cpu->master_cycles < budget))
         return false;
     uint64_t phase, current;
     snes_refresh_state_get(&phase, &current);
     const unsigned edge = g_snes->vPos < 225u ? 225u : 262u;
-    return phase < 1364u && (!current || current == cpu->master_cycles) &&
-        512u < (uint64_t)(edge - g_snes->vPos) * 1364u - g_snes->hPos &&
-        NmiSpanAvoidsHdma(g_snes, 512u, true) &&
-        Lufia2DecompFrameRangeAllows(0x858e79u, 0x858e97u, BattleNmiCallbackHookOwned);
+    const bool reaches_phase_edge = budget >= (uint64_t)(edge - g_snes->vPos) * 1364u - g_snes->hPos;
+    if (phase >= 1364u || (current && current != cpu->master_cycles) ||
+        (reaches_phase_edge && (!g_snes->hdmaBeamOff || deadline)) ||
+        !NmiSpanAvoidsHdma(g_snes, budget, true) ||
+        !Lufia2DecompFrameRangeAllows(0x858e79u, 0x858e97u, BattleNmiCallbackHookOwned))
+        return false;
+    *fetch_dispatch_opcode = reaches_phase_edge || g_snes->dma->hdmaPendingInit != 0u;
+    return true;
 #else
     (void)cpu;
+    (void)fetch_dispatch_opcode;
     return false;
 #endif
 }
 
 static void ActorBridgeBattleNmiCallback(CpuState *cpu, uint32_t entry) {
+    bool fetch_dispatch_opcode;
     if (!BattleNmiCallbackHookEnd(entry, ActorBridgeBattleNmiCallback) ||
-        !BattleNmiCallbackWindow(cpu))
+        !BattleNmiCallbackWindow(cpu, &fetch_dispatch_opcode))
         return;
     FixedSpanOpcode timing[LUFIA2_NMI_BATTLE_CALLBACK_OPCODES];
     unsigned count = 0u;
@@ -96,7 +103,7 @@ static void ActorBridgeBattleNmiCallback(CpuState *cpu, uint32_t entry) {
     }
 #undef CALLBACK_OPCODE
     FixedSpanClock clock = {.cpu = cpu, .bank = 0x850000u, .timing = timing, .count = count,
-        .fetch_dispatch_opcode = g_snes->dma->hdmaPendingInit != 0u};
+        .fetch_dispatch_opcode = fetch_dispatch_opcode};
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
