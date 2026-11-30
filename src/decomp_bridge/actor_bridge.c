@@ -4360,6 +4360,10 @@ static void ActorBridgePrepareCursorPoll(CpuState *cpu, uint32_t entry) {
     Lufia2DecompFrameReturnComplete(bus.count, bus.progress_mask);
     interp_bridge_pre_opcode_redirect(result.pc);
 }
+bool Lufia2DecompCursorPollHookOwned(
+    uint32_t pc, void (*hook)(CpuState *, uint32_t)) {
+    return pc == 0x828b0cu && hook == ActorBridgePrepareCursorPoll;
+}
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_SAVE_STEPS)
