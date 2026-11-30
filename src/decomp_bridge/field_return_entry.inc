@@ -669,7 +669,93 @@ static bool RunDirectFieldFrameEnd(CpuState *cpu, uint32_t *pc, long *steps, lon
     }
     return false;
 }
+
+static bool FinishDirectWait(CpuState *cpu, uint32_t pc, long steps, long step_cap, int *result) {
+    if (steps >= step_cap || !s_lle_master_deadline || cpu->master_cycles < s_lle_master_deadline)
+        return false;
+
+    s_lle_resume_pc24 = pc;
+    cpu_mirrors_to_p(cpu);
+    bridge_apu_flush(cpu);
+    *result = 1;
+    return true;
+}
+
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+static bool RunDirectFieldWait(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t caller_stack = cpu->S;
+    const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x83900cu, 2u,
+        steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFieldFrameBoundary);
+    if (flow != DIRECT_FIELD_CALL_HANDOFF)
+        return flow == DIRECT_FIELD_CALL_FINISHED;
+
+    if ((*pc != 0x83900cu && *pc != 0x83900eu) || cpu->PB != 0x83u ||
+        cpu->S != caller_stack - 2u ||
+        cpu->ram[caller_stack - 1u] != 0x06u || cpu->ram[caller_stack] != 0x80u)
+        return false;
+    if (cpu->master_cycles < s_lle_master_deadline)
+        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2NativeCounterWaitHookOwned);
+    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+}
 #endif
+
+static bool MenuWorldWaitHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return (pc == 0x868b4eu || pc == 0x868b50u || pc == 0x869752u || pc == 0x869754u) &&
+        Lufia2DecompFramePollHookIsNative(hook);
+}
+
+static bool MenuWorldWaitHasHook(uint32_t pc) {
+    const uint32_t key = pc & 0x7fffffu;
+    for (unsigned link = s_pre_opcode_hook_heads[key >> 8]; link;
+         link = s_pre_opcode_hook_next[link - 1u]) {
+        const unsigned slot = link - 1u;
+        if (s_pre_opcode_hooks[slot].pc24 == key)
+            return MenuWorldWaitHookOwned(pc, s_pre_opcode_hooks[slot].hook);
+    }
+    return false;
+}
+
+#endif
+
+static bool Lufia2DecompRunDirectMenuWorldWait(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+#if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
+    (void)cpu;
+    (void)pc;
+    (void)steps;
+    (void)write_epoch;
+    (void)dynamic_epoch;
+    (void)result;
+    return false;
+#else
+    uint32_t poll;
+    switch (*pc) {
+    case 0x868b4eu: case 0x868b50u: poll = 0x868b4eu; break;
+    case 0x869752u: case 0x869754u: poll = 0x869752u; break;
+    default: return false;
+    }
+    if (cpu != &g_cpu || !g_snes || !cpu->ram || g_snes->ram != cpu->ram ||
+        cpu->PB != 0x86u || cpu->emulation || g_snes->inNmi || g_snes->inIrq ||
+        g_snes->hIrqEnabled || g_snes->vIrqEnabled ||
+        s_interp_bridge_depth != 1 || s_lle_sched_depth != 1 ||
+        s_interp_bounce_owner_depth || s_lle_unwind_active || s_pre_opcode_redirect_valid ||
+        !s_lle_master_deadline || itrace_enabled() || s_interp_pctrace ||
+        !MenuWorldWaitHasHook(poll) || !MenuWorldWaitHasHook(poll + 2u) ||
+        !Lufia2DecompFrameRangeAllows(poll, poll + 4u, MenuWorldWaitHookOwned))
+        return false;
+
+    const long step_cap = interp_step_cap();
+    while (!FinishDirectWait(cpu, *pc, *steps, step_cap, result)) {
+        if (*pc != poll && *pc != poll + 2u)
+            return false;
+        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, MenuWorldWaitHookOwned))
+            return false;
+    }
+    return true;
+#endif
+}
 
 static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
@@ -726,7 +812,13 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
 #endif
         return flow == DIRECT_FIELD_CALL_FINISHED;
     }
-    return RunDirectFieldFrameEnd(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+    const bool finished = RunDirectFieldFrameEnd(cpu, pc, steps, step_cap,
+        write_epoch, dynamic_epoch, result);
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+    if (!finished && *pc == 0x838004u)
+        return RunDirectFieldWait(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+#endif
+    return finished;
 #endif
 }
 #endif

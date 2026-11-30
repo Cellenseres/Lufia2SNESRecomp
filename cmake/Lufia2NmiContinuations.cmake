@@ -5621,6 +5621,10 @@ function(lufia2_add_nmi_continuations target core_root)
     if (!finished && entry_pc24 == 0x839012u && entry_steps && start_pc == 0x838070u)
         finished = Lufia2DecompRunDirectFieldServices(cpu, &start_pc, &entry_steps,
             &entry_write_epoch, &entry_dynamic_epoch, &_r);
+    if (!finished && yield_pc == 0xfffffffeu && !stop_on_rti && !n_stop &&
+        !reset_cap_on_bounce && !out_landing && !out_return_pc && !entry_steps)
+        finished = Lufia2DecompRunDirectMenuWorldWait(cpu, &start_pc, &entry_steps,
+            &entry_write_epoch, &entry_dynamic_epoch, &_r);
 #endif
     if (!finished)
         _r = _interp_run_core(cpu, entry_pc24, start_pc, entry_steps,
@@ -5737,7 +5741,7 @@ function(lufia2_add_nmi_continuations target core_root)
                             "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_PREPARATION 1\nstatic void Lufia2DecompRunDirectFieldPreparation(CpuState *, uint32_t *, long *);\n")
                         if(_field_frame_boundaries)
                             string(PREPEND _text
-                                "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_SERVICES 1\nstatic bool Lufia2DecompRunDirectFieldServices(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);\n")
+                                "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_SERVICES 1\nstatic bool Lufia2DecompRunDirectFieldServices(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);\nstatic bool Lufia2DecompRunDirectMenuWorldWait(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);\n")
                             if(_field_trigger_fronts AND _frame_register_boundaries AND _field_control_steps)
                                 string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT 1\n")
                                 if(_field_region_phases AND _frame_exit_steps)
