@@ -5041,7 +5041,7 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
         0x83bba5u, 0x83bbd1u};
     for (unsigned i = 0u; i < sizeof actor_phases / sizeof *actor_phases; ++i) {
         const uint32_t entry = actor_phases[i];
-        if (Lufia2DecompFrameRangeAllows(entry, entry + 1u, ActorSlotPhaseHookOwned))
+        if (Lufia2DecompFrameRangeAllows(entry, entry + 1u, Lufia2DecompActorSlotPhaseHookOwned))
             interp_bridge_set_pre_opcode_hook(entry, ActorBridgeActorSlotPhase);
     }
 #endif

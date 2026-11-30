@@ -54,6 +54,8 @@ static inline bool Lufia2DecompFramePollIsCounterPair(uint32_t entry) {
 
 
 void Lufia2DecompInstallFrameReturnHooks(void);
+bool Lufia2DecompActorSlotPhaseHookOwned(
+    uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompFieldFrameHookOwned(
     uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompCommandTileHookOwned(

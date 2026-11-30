@@ -3,7 +3,7 @@ enum { ACTOR_SLOT_CHILD_RETURN_CLOCK_RESERVE = 192u };
 
 static void ActorBridgeActorSlotPhase(CpuState *cpu, uint32_t entry);
 
-static bool ActorSlotPhaseHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+bool Lufia2DecompActorSlotPhaseHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return (
 #if defined(LUFIA2_HAVE_NATIVE_ACTOR_SLOT_BOUNDARIES)
         pc == 0x83bb93u || pc == 0x83bbdau ||
@@ -308,7 +308,7 @@ static void ActorBridgeActorSlotPhase(CpuState *cpu, uint32_t entry) {
     unsigned budget;
 #if defined(LUFIA2_HAVE_NATIVE_ACTOR_SLOT_CHILD_RETURN)
     if (entry == 0x83bbcfu || entry == 0x83bba5u) {
-        if (!Lufia2DecompFrameRangeAllows(entry, end, ActorSlotPhaseHookOwned))
+        if (!Lufia2DecompFrameRangeAllows(entry, end, Lufia2DecompActorSlotPhaseHookOwned))
             return;
         budget = Lufia2DecompFrameOwnedSpanBudget(entry, end, ActorBridgeActorSlotPhase);
     } else

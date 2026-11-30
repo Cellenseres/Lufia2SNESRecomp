@@ -102,17 +102,15 @@ static bool Lufia2DecompRunDirectFieldReturn(CpuState *cpu, uint32_t *pc, long *
 }
 
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_PREPARATION)
-static void Lufia2DecompRunDirectFieldPreparation(CpuState *cpu, uint32_t *pc, long *steps) {
-#if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
-    (void)cpu;
-    (void)pc;
-    (void)steps;
-#else
+#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool RunDirectFieldHook(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch,
+    bool (*owns)(uint32_t, InterpPreOpcodeHook)) {
     const long room = interp_step_cap() - *steps;
-    if (room < 16 || g_snes->inIrq || s_interp_bus_timing_active ||
+    if (*steps < 0 || room < 16 || g_snes->inIrq || s_interp_bus_timing_active ||
         s_pre_opcode_redirect_valid || s_interp_continuous_read_epoch > UINT64_MAX - 16u ||
         cpu->master_cycles >= s_lle_master_deadline)
-        return;
+        return false;
     const uint32_t key = *pc & 0x7fffffu;
     for (unsigned link = s_pre_opcode_hook_heads[key >> 8]; link;
          link = s_pre_opcode_hook_next[link - 1u]) {
@@ -120,8 +118,8 @@ static void Lufia2DecompRunDirectFieldPreparation(CpuState *cpu, uint32_t *pc, l
         if (s_pre_opcode_hooks[slot].pc24 != key)
             continue;
         const InterpPreOpcodeHook hook = s_pre_opcode_hooks[slot].hook;
-        if (!Lufia2DecompFieldFrameHookOwned(*pc, hook))
-            return;
+        if (!owns(*pc, hook))
+            return false;
         const int blocked = s_frame_return_interrupt_blocked;
         const unsigned old_budget = s_frame_return_poll_opcode_budget;
 #if defined(LUFIA2_DIRECT_FIELD_PREPARATION_OPCODE_WINDOW)
@@ -139,16 +137,42 @@ static void Lufia2DecompRunDirectFieldPreparation(CpuState *cpu, uint32_t *pc, l
 #if defined(LUFIA2_DIRECT_FIELD_PREPARATION_OPCODE_WINDOW)
         s_native_opcode_window_ready = old_window;
 #endif
-        if (s_pre_opcode_redirect_valid) {
-            *pc = s_pre_opcode_redirect_pc24;
-            s_pre_opcode_redirect_valid = 0;
-            uint64_t write_epoch, dynamic_epoch;
-            Lufia2DecompFrameReturnContinue(steps, 1, &write_epoch, &dynamic_epoch);
-            ++*steps;
-        }
-        return;
+        if (!s_pre_opcode_redirect_valid)
+            return false;
+        *pc = s_pre_opcode_redirect_pc24;
+        s_pre_opcode_redirect_valid = 0;
+        Lufia2DecompFrameReturnContinue(steps, 1, write_epoch, dynamic_epoch);
+        ++*steps;
+        return true;
     }
+    return false;
+}
 #endif
+
+static void Lufia2DecompRunDirectFieldPreparation(CpuState *cpu, uint32_t *pc, long *steps) {
+#if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
+    (void)cpu;
+    (void)pc;
+    (void)steps;
+#else
+    uint64_t write_epoch, dynamic_epoch;
+    RunDirectFieldHook(cpu, pc, steps, &write_epoch, &dynamic_epoch,
+        Lufia2DecompFieldFrameHookOwned);
+#endif
+}
+#endif
+
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_ENTRY) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static void RunDirectActorSlotEntry(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    if (cpu->PB != 0x83u || g_snes->inNmi ||
+        !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompActorSlotPhaseHookOwned))
+        return;
+    if (*pc == 0x83bba1u)
+        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompActorSlotPhaseHookOwned);
 }
 #endif
 
@@ -274,8 +298,13 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
                 *pc = s_lle_unwind_pc24;
                 s_lle_unwind_active = 0;
                 s_lle_unwind_owner_depth = 0;
-                if (!s_lle_unwind_is_deadline)
+                if (!s_lle_unwind_is_deadline) {
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_ENTRY)
+                    if (site == 0x83807du && *pc == 0x83bb93u)
+                        RunDirectActorSlotEntry(cpu, pc, steps, write_epoch, dynamic_epoch);
+#endif
                     return false;
+                }
                 s_lle_unwind_is_deadline = 0;
                 s_lle_resume_pc24 = *pc;
                 bridge_apu_flush(cpu);
