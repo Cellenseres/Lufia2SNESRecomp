@@ -34,7 +34,7 @@ static int RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opco
 
 typedef struct DirectFieldTextStep {
     uint32_t site;
-    uint16_t operand;
+    uint32_t operand;
     uint8_t opcode;
     uint8_t length;
     uint8_t cycles;
@@ -47,6 +47,10 @@ static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
     if (step->site >= 0x809e54u && step->site <= 0x809e64u &&
         (!cpu->m_flag || cpu->x_flag ||
          !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x1254u)))
+        return false;
+    if (step->site >= 0x809e66u && step->site <= 0x809e77u &&
+        (cpu->m_flag || cpu->x_flag || cpu->_flag_D ||
+         !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x09b8u)))
         return false;
     if (step->site >= 0x809d51u && step->site <= 0x809d66u) {
         const bool word = step->site >= 0x809d5bu && step->site <= 0x809d61u;
@@ -67,6 +71,11 @@ static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
         &registers, step->site, step->opcode, step->length, &offset);
     if (!cart)
         return false;
+    if (step->site == 0x809e6bu) {
+        const uint32_t address = step->operand + cpu->X;
+        if (!Lufia2DecompIsLoRomDataByte(cart, address) || !Lufia2DecompIsLoRomDataByte(cart, address + 1u))
+            return false;
+    }
     for (unsigned byte = 1u; byte < step->length; ++byte)
         if (cart->rom[offset + byte] != (uint8_t)(step->operand >> (8u * (byte - 1u))))
             return false;
@@ -106,6 +115,15 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         {0x809e5eu, 0x09b9u, 0xadu, 3u, 4u},
         {0x809e61u, 0x1254u, 0x8du, 3u, 4u},
         {0x809e64u, 0x0020u, 0xc2u, 2u, 3u},
+        {0x809e66u, 0x09afu, 0xadu, 3u, 5u},
+        {0x809e69u, 0u, 0x0au, 1u, 2u},
+        {0x809e6au, 0u, 0xaau, 1u, 2u},
+        {0x809e6bu, 0x008eea00u, 0xbfu, 4u, 6u},
+        {0x809e6fu, 0u, 0x18u, 1u, 2u},
+        {0x809e70u, 0xea00u, 0x69u, 3u, 3u},
+        {0x809e73u, 0x09b7u, 0x8du, 3u, 5u},
+        {0x809e76u, 0u, 0xa8u, 1u, 2u},
+        {0x809e77u, 0x20u, 0xe2u, 2u, 3u},
         {0x809d31u, 0x0000u, 0x7bu, 1u, 2u},
         {0x809d3bu, 0xca14u, 0x7cu, 3u, 6u},
         {0x809d4cu, 0x1254u, 0xadu, 3u, 4u},
