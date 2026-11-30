@@ -188,7 +188,7 @@ typedef enum DirectFieldCallFlow {
 static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
     bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
-    if (site == 0x80cbaeu)
+    if (site == 0x80cbaeu || site == 0x80cbbdu)
         owns_hook = Lufia2DecompEventTimerStepHookOwned;
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
     if (site == 0x83bba1u)
@@ -2036,6 +2036,59 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
 
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && \
     !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT)
+static bool RunDirectEventTimerLoad(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x80cbbdu || cpu->PB != 0x80u || !cpu->m_flag || cpu->x_flag ||
+        cpu->X >= 8u || !DirectFieldBoundaryReady(cpu, *pc, 4u, *steps, step_cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0xbfu, 4u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0x8cu ||
+        cart->rom[offset + 2u] != 0xd1u || cart->rom[offset + 3u] != 0x7fu)
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, *pc, 0xbfu, 5u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+        return true;
+    if (*pc != 0x80cbc1u || !DirectFieldBoundaryReady(cpu, *pc, 2u, *steps, step_cap))
+        return false;
+    registers = DirectFieldRegisters(cpu, *pc);
+    cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0x10u, 2u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0x2du)
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, *pc, 0x10u, 2u + !cpu->_flag_N,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+}
+
+static bool RunDirectEventTimerBody(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    for (unsigned phase = 0u; phase < 12u; ++phase) {
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+        const uint32_t site = *pc;
+        if (site != 0x80cbbdu && site != 0x80cbf6u && site != 0x80cbf9u && site != 0x80cc09u)
+            return false;
+        const uint64_t clock = cpu->master_cycles;
+        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEventTimerStepHookOwned) &&
+            site == 0x80cbbdu &&
+            RunDirectEventTimerLoad(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result)) {
+            return true;
+        }
+        if (cpu->master_cycles == clock)
+            return false;
+    }
+    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+}
+
+#endif
+
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc == 0x83ab4fu)
@@ -2086,7 +2139,7 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEventTimerStepHookOwned))
             RunDirectEventTimerPrefix(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
         if (*pc != 0x80cbaeu)
-            return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+            return RunDirectEventTimerBody(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
     }
 #endif
     return false;
