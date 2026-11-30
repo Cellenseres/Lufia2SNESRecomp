@@ -10,7 +10,9 @@ enum {
     FIELD_TICK_PROMPT_BUTTONS_HELD = 0x46u,
     FIELD_TICK_PROMPT_BUTTONS_PRESSED = 0x4au,
     FIELD_TICK_PROMPT_BUTTON_MASK = 0xa0u,
-    FIELD_TICK_BUTTON_CLOCK_RESERVE = 448u
+    FIELD_TICK_BUTTON_CLOCK_RESERVE = 448u,
+    FIELD_TICK_PRINT_DELAY = 0x1d0ffu,
+    FIELD_TICK_PRINT_DELAY_CLOCK_RESERVE = 368u
 };
 
 static const FixedSpanOpcode field_tick_effect_call[] = {
@@ -52,6 +54,15 @@ static const FixedSpanOpcode field_tick_prompt_held[] = {
     {0xc824u, 1u, 6u, 2u}, {0x9c94u, 2u, 3u, 0u}
 };
 
+static const FixedSpanOpcode field_tick_print_delay[] = {
+    {0x9c79u, 3u, 4u, 1u}, {0x9c7cu, 2u, 2u, 0u},
+    {0x9c7eu, 2u, 3u, 0u}, {0x9cb2u, 3u, 4u, 1u},
+    {0x9cb5u, 2u, 3u, 0u}, {0x9cb8u, 4u, 5u, 1u},
+    {0x9cbcu, 2u, 2u, 0u}, {0x9cbeu, 2u, 2u, 0u},
+    {0x9cc0u, 2u, 2u, 0u}, {0x9cc2u, 1u, 2u, 0u},
+    {0x9cc3u, 4u, 5u, 1u}
+};
+
 _Static_assert(sizeof field_tick_effect_call / sizeof *field_tick_effect_call +
     sizeof field_tick_timer_call / sizeof *field_tick_timer_call +
     sizeof field_tick_prompt_held / sizeof *field_tick_prompt_held + 1u ==
@@ -61,11 +72,16 @@ _Static_assert(sizeof field_tick_effect_call / sizeof *field_tick_effect_call +
 typedef struct FieldTickClock {
     FixedSpanClock span;
     ActorPushedCall call;
+    uint32_t return_pc;
     uint8_t data_bank;
     uint8_t index_width;
 } FieldTickClock;
 
-static bool FieldTickClockSupported(const CpuState *cpu, unsigned reserve) {
+static bool FieldTickTextHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return pc == 0x809cb8u && TextStepHookOwned(pc, hook);
+}
+
+static bool FieldTickClockSupported(const CpuState *cpu, unsigned reserve, uint32_t end) {
     if (cpu != &g_cpu || !cpu->ram || cpu->emulation || cpu->D || cpu->_flag_D ||
         cpu->PB != 0x80u || !ActorBridgeSystemBank(cpu->DB) ||
         cpu->m_flag != 1u || cpu->x_flag > 1u ||
@@ -78,8 +94,8 @@ static bool FieldTickClockSupported(const CpuState *cpu, unsigned reserve) {
         !g_snes->apu || (!g_snes->hdmaBeamOff && ActorBridgeHdmaMayTransfer()) ||
         g_snes->dma->hdmaPendingInit ||
         g_snes->vPos >= 262u || !g_snes->cart || !g_snes->cart->rom ||
-        g_snes->cart->type != CART_LOROM || g_snes->cart->romSize < 0x1cb8u ||
-        !Lufia2DecompFrameRangeQuiet(0x809c72u, 0x809cb8u))
+        g_snes->cart->type != CART_LOROM || g_snes->cart->romSize < (end & 0xffffu) - 0x8000u ||
+        !Lufia2DecompFrameRangeAllows(0x809c72u, end, FieldTickTextHookOwned))
         return false;
     const unsigned end_line = g_snes->vPos < 225u ? 225u : 262u;
     if ((end_line - g_snes->vPos) * 1364u - g_snes->hPos < reserve)
@@ -99,6 +115,7 @@ static bool PrepareFieldTickClock(FieldTickClock *clock, uint32_t landing) {
     clock->span.bank = 0x800000u;
     unsigned reserve = FIELD_TICK_CLOCK_RESERVE;
     bool checks_button = false;
+    clock->return_pc = 0x809cb7u;
     if (landing == 0x809c72u) {
         /* Only JSL $83:8073 with inactive child services is certified here. */
         if (cpu->host_return_valid != 3u ||
@@ -142,12 +159,18 @@ static bool PrepareFieldTickClock(FieldTickClock *clock, uint32_t landing) {
                 checks_button = true;
             }
         } else {
-            return false;
+            const uint8_t print_delay = cpu->ram[FIELD_TICK_PRINT_DELAY];
+            if (!print_delay || print_delay >= 3u)
+                return false;
+            clock->span.timing = field_tick_print_delay;
+            clock->span.count = sizeof field_tick_print_delay / sizeof *field_tick_print_delay;
+            clock->return_pc = 0x809cc7u;
+            reserve = FIELD_TICK_PRINT_DELAY_CLOCK_RESERVE;
         }
     } else {
         return false;
     }
-    return FieldTickClockSupported(cpu, reserve) &&
+    return FieldTickClockSupported(cpu, reserve, clock->return_pc + 1u) &&
         (!checks_button || (g_snes->cart->romSize >= 0x4825u &&
             Lufia2DecompFrameRangeQuiet(0x80c81eu, 0x80c825u)));
 }
@@ -192,7 +215,7 @@ static RecompReturn ActorBridgeTimedFieldTick(CpuState *cpu) {
     if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
         return (RecompReturn)((int)clock.call.unwound - 1);
     BeginFixedSpanOpcode(&clock.span);
-    assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x809cb7u);
+    assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == clock.return_pc);
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
     ActorBridgeStore(cpu, &state);
     bool return_progress = false;
