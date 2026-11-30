@@ -151,3 +151,146 @@ static void Lufia2DecompRunDirectFieldPreparation(CpuState *cpu, uint32_t *pc, l
 #endif
 }
 #endif
+
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_SERVICES)
+static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+#if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
+    (void)cpu;
+    (void)pc;
+    (void)steps;
+    (void)write_epoch;
+    (void)dynamic_epoch;
+    (void)result;
+    return false;
+#else
+    static const struct {
+        uint32_t target;
+        uint8_t frame_size;
+    } calls[] = {
+        {0x83aeb5u, 2u}, {0x809c72u, 3u}, {0x8383a0u, 2u}, {0x838682u, 2u},
+        {0x83bb93u, 3u},
+    };
+    if (getenv("SNESRECOMP_YIELD_STACK_DIAG"))
+        return false;
+    const long step_cap = interp_step_cap();
+    uint32_t site = 0x838070u;
+    for (unsigned call = 0; call < sizeof calls / sizeof calls[0]; ++call) {
+        const uint32_t target = calls[call].target;
+        const uint8_t frame_size = calls[call].frame_size;
+        const uint8_t opcode = frame_size == 2u ? 0x20u : 0x22u;
+        const unsigned length = frame_size + 1u;
+        const uint32_t return_pc = site + length;
+        if (*steps >= step_cap || cpu->master_cycles >= s_lle_master_deadline ||
+            g_snes->inNmi || g_snes->inIrq || g_snes->hIrqEnabled || g_snes->vIrqEnabled ||
+            cpu->emulation || cpu->S < 0x1f03u || cpu->S > 0x1fffu ||
+            g_interp_bridge_bounce_hook || s_interp_bus_timing_active ||
+            s_pre_opcode_redirect_valid || s_lle_unwind_active || s_frame_paired_call.cpu ||
+            !Lufia2DecompFrameRangeQuiet(site, return_pc) ||
+            lle_bounce_target_excluded(target) || !cpu_dispatch_has_entry(cpu, target) ||
+            cpu_dispatch_inline_arg_bytes(target))
+            break;
+
+        Interp816 registers = {0};
+        sync_cpu_to_interp(cpu, &registers);
+        registers.mem = cpu;
+        registers.read = bridge_bus_read;
+        registers.write = bridge_bus_write;
+        registers.read_word = bridge_bus_read_word;
+        registers.k = (uint8_t)(site >> 16);
+        registers.pc = (uint16_t)site;
+        unsigned rom_offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &rom_offset);
+        if (!cart || cart->rom[rom_offset + 1u] != (uint8_t)target ||
+            cart->rom[rom_offset + 2u] != (uint8_t)(target >> 8) ||
+            (frame_size == 3u && cart->rom[rom_offset + 3u] != (uint8_t)(target >> 16)))
+            break;
+
+        Interp816 called = registers;
+        called.sp -= frame_size;
+        called.k = (uint8_t)(target >> 16);
+        called.pc = (uint16_t)target;
+        if (Lufia2DecompNeedsTimedCall(site, target, &called))
+            break;
+
+        /* The loop normally performs an untimed read before the timed call. */
+        (void)bridge_bus_read(cpu, site);
+        ITraceRecentEnt *recent = &g_itrace_recent[g_itrace_recent_n++ & (ITRACE_RECENT_LEN - 1)];
+        *recent = (ITraceRecentEnt){.pc = site, .frame = snes_frame_counter, .sp = cpu->S, .op = opcode};
+        s_interp_bus_master = 0u;
+        s_interp_bus_cycles = 0u;
+        s_interp_bus_timing_active = 1;
+        cpu->coprocessor_master_cycles = cpu->master_cycles;
+        const unsigned cycles = Lufia2DecompRunFieldFrameBoundary(&registers, site, opcode);
+        s_interp_bus_timing_active = 0;
+        assert(cycles == (frame_size == 2u ? 6u : 8u) && registers.k == called.k &&
+            registers.pc == called.pc && registers.sp == called.sp);
+        const unsigned internal = cycles > s_interp_bus_cycles ? cycles - s_interp_bus_cycles : 0u;
+        ++g_interp_bridge_steps;
+        Lufia2DecompNmiAccountCycles(cpu, cycles, s_interp_bus_master + (uint64_t)internal * 6u);
+        if (*write_epoch != g_interp_bridge_write_epoch || *dynamic_epoch != s_interp_dynamic_progress_epoch) {
+            *write_epoch = g_interp_bridge_write_epoch;
+            *dynamic_epoch = s_interp_dynamic_progress_epoch;
+            bridge_apu_flush(cpu);
+            *steps = 0;
+        }
+        sync_interp_to_cpu(&registers, cpu);
+
+        if (s_apu_pending_master >= bridge_bounce_flush_thresh())
+            bridge_apu_flush(cpu);
+        const int apu_driving = g_interp_apu_driving;
+        const int bounce_base = s_interp_bounce_recomp_base;
+        const int auto_quiescent = s_frame_return_auto_quiescent;
+        const FramePairedCallContext previous = s_frame_paired_call;
+        const uint32_t previous_return = s_frame_paired_return_pc;
+        const bool tracked = FramePairedCallTracks(target);
+        g_interp_apu_driving = 0;
+        s_interp_bounce_recomp_base = g_recomp_stack_top;
+        s_interp_bounce_owner_depth = s_interp_bridge_depth;
+        ++g_interp_bridge_bounces;
+        if (tracked) {
+            s_frame_return_auto_quiescent = 1;
+            s_frame_paired_call = (FramePairedCallContext){cpu, target & 0x7fffffu,
+                FramePairedCallBlocked(target, false, true, false, step_cap - *steps),
+                steps, write_epoch, dynamic_epoch};
+            s_frame_paired_return_pc = return_pc;
+        }
+        s_lle_next_unwind_is_deadline = 0;
+        const RecompReturn returned = cpu_dispatch_pc_paired(cpu, target, frame_size);
+        if (tracked) {
+            s_frame_paired_call = previous;
+            s_frame_paired_return_pc = previous_return;
+            s_frame_return_auto_quiescent = auto_quiescent;
+        }
+        s_interp_bounce_owner_depth = 0;
+        s_interp_bounce_recomp_base = bounce_base;
+        g_interp_apu_driving = apu_driving;
+        ++*steps;
+        if (returned != RECOMP_RETURN_NORMAL) {
+            if (s_lle_unwind_active) {
+                *result = 1;
+                if (s_lle_unwind_owner_depth != s_interp_bridge_depth)
+                    return true;
+                *pc = s_lle_unwind_pc24;
+                s_lle_unwind_active = 0;
+                s_lle_unwind_owner_depth = 0;
+                if (!s_lle_unwind_is_deadline)
+                    return false;
+                s_lle_unwind_is_deadline = 0;
+                s_lle_resume_pc24 = *pc;
+                bridge_apu_flush(cpu);
+                return true;
+            }
+            if (returned != RECOMP_RETURN_SKIP_1 || interp_owner_crossed(cpu->S)) {
+                *result = 0;
+                bridge_apu_flush(cpu);
+                return true;
+            }
+        }
+        *pc = return_pc;
+        site = return_pc;
+    }
+    return false;
+#endif
+}
+#endif

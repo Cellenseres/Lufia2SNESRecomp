@@ -5571,20 +5571,24 @@ function(lufia2_add_nmi_continuations target core_root)
                 set(_nmi_first_pc "    in.k  = (uint8)((entry_pc24 >> 16) & 0xFF);\n    in.pc = (uint16)(entry_pc24 & 0xFFFF);")
                 set(_nmi_steps "    const long step_cap = interp_step_cap();\n    long steps = 0;")
                 set(_nmi_core_call "    int _r = _interp_run_core(cpu, entry_pc24, s_exit, out_landing,")
-                foreach(_required IN ITEMS "${_nmi_core_args}" "${_nmi_first_pc}" "${_nmi_steps}" "${_nmi_core_call}")
+                set(_nmi_progress "    uint64_t progress_write_epoch=g_interp_bridge_write_epoch;\n    uint64_t progress_dynamic_epoch=s_interp_dynamic_progress_epoch;")
+                foreach(_required IN ITEMS "${_nmi_progress}" "${_nmi_core_args}" "${_nmi_first_pc}" "${_nmi_steps}" "${_nmi_core_call}")
                     string(FIND "${_text}" "${_required}" _position)
                     if(_position LESS 0)
                         message(FATAL_ERROR "Missing interpreter entry seam for direct NMI prologue")
                     endif()
                 endforeach()
                 string(REPLACE "${_nmi_core_args}"
-                    "${_nmi_core_args}\n                                 uint32_t start_pc, long entry_steps,"
+                    "${_nmi_core_args}\n                                 uint32_t start_pc, long entry_steps,\n                                 uint64_t entry_write_epoch, uint64_t entry_dynamic_epoch,"
                     _text "${_text}")
                 string(REPLACE "${_nmi_first_pc}"
                     "    in.k  = (uint8)((start_pc >> 16) & 0xFF);\n    in.pc = (uint16)(start_pc & 0xFFFF);"
                     _text "${_text}")
                 string(REPLACE "${_nmi_steps}"
                     "    const long step_cap = interp_step_cap();\n    long steps = entry_steps;"
+                    _text "${_text}")
+                string(REPLACE "${_nmi_progress}"
+                    "    uint64_t progress_write_epoch = entry_write_epoch;\n    uint64_t progress_dynamic_epoch = entry_dynamic_epoch;"
                     _text "${_text}")
                 string(REPLACE "${_nmi_core_call}" [=[
     uint32_t start_pc = entry_pc24;
@@ -5611,8 +5615,16 @@ function(lufia2_add_nmi_continuations target core_root)
         Lufia2DecompRunDirectFieldPreparation(cpu, &start_pc, &entry_steps);
 #endif
 #endif
+    uint64_t entry_write_epoch = g_interp_bridge_write_epoch;
+    uint64_t entry_dynamic_epoch = s_interp_dynamic_progress_epoch;
+#ifdef LUFIA2_HAVE_DIRECT_FIELD_SERVICES
+    if (!finished && entry_pc24 == 0x839012u && entry_steps && start_pc == 0x838070u)
+        finished = Lufia2DecompRunDirectFieldServices(cpu, &start_pc, &entry_steps,
+            &entry_write_epoch, &entry_dynamic_epoch, &_r);
+#endif
     if (!finished)
-        _r = _interp_run_core(cpu, entry_pc24, start_pc, entry_steps, s_exit, out_landing,
+        _r = _interp_run_core(cpu, entry_pc24, start_pc, entry_steps,
+            entry_write_epoch, entry_dynamic_epoch, s_exit, out_landing,
 ]=] _text "${_text}")
                 string(PREPEND _text
                     "#include <stdint.h>\n#include \"decomp_bridge/nmi_resume.h\"\nstatic long Lufia2DecompRunDirectNmiEntry(CpuState *, uint32_t *);\n")
@@ -5723,6 +5735,10 @@ function(lufia2_add_nmi_continuations target core_root)
                     if(_field_frame_decision)
                         string(PREPEND _text
                             "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_PREPARATION 1\nstatic void Lufia2DecompRunDirectFieldPreparation(CpuState *, uint32_t *, long *);\n")
+                        if(_field_frame_boundaries)
+                            string(PREPEND _text
+                                "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_SERVICES 1\nstatic bool Lufia2DecompRunDirectFieldServices(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);\n")
+                        endif()
                         if("LUFIA2_HAVE_NATIVE_OPCODE_WINDOW_CONTEXT=1" IN_LIST _definitions)
                             string(PREPEND _text "#define LUFIA2_DIRECT_FIELD_PREPARATION_OPCODE_WINDOW 1\n")
                         endif()
