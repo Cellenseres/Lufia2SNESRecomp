@@ -5601,7 +5601,13 @@ function(lufia2_add_nmi_continuations target core_root)
             _r = Lufia2DecompRunDirectNmiCallbacks(cpu, &start_pc, &entry_steps);
 #endif
     }
-    if (!_r)
+    bool finished = _r != 0;
+#ifdef LUFIA2_HAVE_DIRECT_FIELD_RETURN
+    if (!finished && yield_pc == 0xfffffffeu && !stop_on_rti && !n_stop &&
+        !reset_cap_on_bounce && !out_landing && !out_return_pc && entry_pc24 == 0x839012u)
+        finished = Lufia2DecompRunDirectFieldReturn(cpu, &start_pc, &entry_steps, &_r);
+#endif
+    if (!finished)
         _r = _interp_run_core(cpu, entry_pc24, start_pc, entry_steps, s_exit, out_landing,
 ]=] _text "${_text}")
                 string(PREPEND _text
@@ -5706,6 +5712,13 @@ function(lufia2_add_nmi_continuations target core_root)
                 endif()
                 string(APPEND _timing_suffix
                     "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_entry.inc\"\n")
+                string(FIND "${_text}" "Lufia2FieldResumeReturn(&in, pc_before)" _field_return_seam)
+                if(_frame_wait_boundaries AND _manifest_calls AND NOT _field_return_seam LESS 0)
+                    string(PREPEND _text
+                        "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_RETURN 1\nstatic bool Lufia2DecompRunDirectFieldReturn(CpuState *, uint32_t *, long *, int *);\n")
+                    string(APPEND _timing_suffix
+                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_return_entry.inc\"\n")
+                endif()
             endif()
             if("LUFIA2_HAVE_NATIVE_RESET_ENTRY=1" IN_LIST _definitions)
                 set(_interrupt_return "        if (stop_on_rti && op == 0x40) {")
