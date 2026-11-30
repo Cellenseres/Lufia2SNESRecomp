@@ -59,8 +59,10 @@ static bool NmiClockWindowWithDeferredHdma(const CpuState *cpu, bool byte_index,
                 ((before_hdma && first != 0x808770u) ||
                  budget >= 1364u - g_snes->hPos + 1024u))))
             return false;
+        const bool supports_phase_crossing = prepares_inactive_dma ||
+            first == 0x8087b2u || first == 0x808770u;
         if (NmiClockReachesPhaseEdge(g_snes, budget) &&
-            ((first != 0x8087b2u && first != 0x808770u) || !g_snes->hdmaBeamOff ||
+            (!supports_phase_crossing || !g_snes->hdmaBeamOff ||
              g_snes->dma->hdmaPendingInit || Lufia2DecompFrameReturnDeadline()))
             return false;
 #else
