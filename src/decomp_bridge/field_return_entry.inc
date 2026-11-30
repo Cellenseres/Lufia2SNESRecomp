@@ -340,49 +340,70 @@ static bool RunDirectActorSlotBranch(CpuState *cpu, uint32_t *pc, long *steps, l
     return true;
 }
 
-static bool RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
+static bool RunDirectActorSlotReturn(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    if (!DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, step_cap) ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x838080u)
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned rom_offset;
+    if (!Lufia2DecompPlainRomOpcode(&registers, *pc, 0x6bu, 1u, &rom_offset))
+        return false;
+    const uint16_t actor_stack = cpu->S;
+    RunDirectFieldBoundary(cpu, &registers, *pc, 0x6bu, 6u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunActorSlotCall);
+    *pc = (uint32_t)registers.k << 16 | registers.pc;
+    assert(*pc == 0x838081u && cpu->S == actor_stack + 3u);
+    ++*steps;
+    return true;
+}
+
+static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t parent_stack = cpu->S;
     if (parent_stack < 0x1f03u || parent_stack > 0x1ffcu ||
         Lufia2DecompStackLongReturn(cpu->ram + parent_stack + 1u) != 0x838080u)
-        return false;
+        return DIRECT_FIELD_CALL_HANDOFF;
     unsigned previous_slot = UINT32_MAX;
     for (unsigned boundary = 0; boundary < 7u * 40u + 2u; ++boundary) {
         if (cpu->S != parent_stack || cpu->PB != 0x83u)
-            return false;
+            return DIRECT_FIELD_CALL_HANDOFF;
         uint32_t target;
         switch (*pc) {
         case 0x83bba1u:
             /* A repeated traversal boundary must have advanced the slot. */
             if (previous_slot != UINT32_MAX && cpu->ram[0xa7u] <= previous_slot)
-                return false;
+                return DIRECT_FIELD_CALL_HANDOFF;
             previous_slot = cpu->ram[0xa7u];
             if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
                 Lufia2DecompActorSlotPhaseHookOwned))
-                return false;
+                return DIRECT_FIELD_CALL_HANDOFF;
             continue;
         case 0x83bbcfu:
         case 0x83bbd1u:
         case 0x83bbdau:
             if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
                 Lufia2DecompActorSlotPhaseHookOwned))
-                return false;
+                return DIRECT_FIELD_CALL_HANDOFF;
             continue;
         case 0x83bbbcu:
             if (!RunDirectActorSlotBranch(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
-                return false;
+                return DIRECT_FIELD_CALL_HANDOFF;
             continue;
+        case 0x83bbf2u:
+            return RunDirectActorSlotReturn(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch)
+                ? DIRECT_FIELD_CALL_NEXT : DIRECT_FIELD_CALL_HANDOFF;
         case 0x83bbb9u: target = 0x83bbf3u; break;
         case 0x83bbc9u: target = 0x83c7f8u; break;
         case 0x83bbccu: target = 0x83d508u; break;
-        default: return false;
+        default: return DIRECT_FIELD_CALL_HANDOFF;
         }
         const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, target, 2u,
             steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunActorSlotCall);
         if (flow != DIRECT_FIELD_CALL_NEXT)
-            return flow == DIRECT_FIELD_CALL_FINISHED;
+            return flow;
     }
-    return false;
+    return DIRECT_FIELD_CALL_HANDOFF;
 }
 #endif
 
@@ -403,6 +424,10 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
     } calls[] = {
         {0x83aeb5u, 2u}, {0x809c72u, 3u}, {0x8383a0u, 2u}, {0x838682u, 2u},
         {0x83bb93u, 3u},
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+        {0x83e03eu, 2u}, {0x8ebd77u, 3u}, {0x83a21au, 3u}, {0x8381c6u, 2u},
+        {0x838103u, 2u},
+#endif
     };
     if (getenv("SNESRECOMP_YIELD_STACK_DIAG"))
         return false;
@@ -418,7 +443,11 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
         if (flow == DIRECT_FIELD_CALL_HANDOFF && site == 0x83807du && *pc == 0x83bb93u) {
             RunDirectActorSlotEntry(cpu, pc, steps, write_epoch, dynamic_epoch);
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
-            return RunDirectActorSlotCalls(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+            const DirectFieldCallFlow actor = RunDirectActorSlotCalls(
+                cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+            if (actor == DIRECT_FIELD_CALL_NEXT)
+                continue;
+            return actor == DIRECT_FIELD_CALL_FINISHED;
 #endif
         }
 #endif
