@@ -1375,8 +1375,13 @@ static bool RunDirectBattleEffectSlotCursor(CpuState *cpu, uint32_t *pc, long *s
         cpu->DB != 0x7eu || cpu->D || cpu->_flag_D || g_interp_bridge_pc_hook)
         return false;
     const long step_cap = interp_step_cap();
-    if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEffectSlotHookOwned))
-        return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEffectSlotHookOwned)) {
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+        if (*pc != entry || !cpu->m_flag || cpu->x_flag ||
+            cpu->DB != 0x7eu || cpu->D || cpu->_flag_D)
+            return false;
+    }
 
     unsigned offset;
     Interp816 registers = DirectFieldRegisters(cpu, entry);
