@@ -538,20 +538,32 @@ static bool RunDirectFieldTriggerExitStep(CpuState *cpu, uint32_t *pc, long *ste
     return true;
 }
 
-static bool RunDirectFieldTriggerReturn(CpuState *cpu, uint32_t *pc, long *steps,
-    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, uint16_t parent_stack) {
+static DirectFieldCallFlow RunDirectFieldTriggerReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, uint16_t parent_stack,
+    int *result) {
     if (cpu->PB != 0x83u || cpu->S != parent_stack - 1u ||
         !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-            Lufia2DecompFieldRegionHookOwned) ||
-        *pc != 0x83829eu || cpu->S != parent_stack - 1u ||
+            Lufia2DecompFieldRegionHookOwned))
+        return DIRECT_FIELD_CALL_HANDOFF;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME)
+    if (Lufia2DecompFieldRegionEntry(*pc)) {
+        const FieldRegionOwnerFlow region = RunNativeFieldRegionOwner(cpu, pc, steps,
+            step_cap, write_epoch, dynamic_epoch, false, false, result);
+        if (region == FIELD_REGION_OWNER_FINISHED)
+            return DIRECT_FIELD_CALL_FINISHED;
+    }
+#else
+    (void)result;
+#endif
+    if (*pc != 0x83829eu || cpu->S != parent_stack - 1u ||
         !RunDirectFieldTriggerExitStep(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
-        return false;
+        return DIRECT_FIELD_CALL_HANDOFF;
     if (*pc != 0x83829fu || cpu->S != parent_stack ||
         cpu->ram[parent_stack + 1u] != 0x8eu || cpu->ram[parent_stack + 2u] != 0x80u ||
         !RunDirectFieldTriggerExitStep(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
-        return false;
+        return DIRECT_FIELD_CALL_HANDOFF;
     assert(*pc == 0x83808fu && cpu->S == parent_stack + 2u);
-    return true;
+    return DIRECT_FIELD_CALL_NEXT;
 }
 #endif
 
@@ -575,9 +587,9 @@ static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *p
         RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
             Lufia2DecompFieldTriggerFrontHookOwned);
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
-    if (*pc == 0x83823bu && RunDirectFieldTriggerReturn(cpu, pc, steps, step_cap,
-        write_epoch, dynamic_epoch, parent_stack))
-        return DIRECT_FIELD_CALL_NEXT;
+    if (*pc == 0x83823bu)
+        return RunDirectFieldTriggerReturn(cpu, pc, steps, step_cap,
+            write_epoch, dynamic_epoch, parent_stack, result);
 #endif
     return DIRECT_FIELD_CALL_HANDOFF;
 }
