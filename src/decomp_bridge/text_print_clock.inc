@@ -362,3 +362,23 @@ static void ActorBridgeTextStep(CpuState *cpu, uint32_t entry) {
     Lufia2DecompFrameReturnComplete(count, clock.span.progress_mask);
     interp_bridge_pre_opcode_redirect(result.pc);
 }
+
+bool Lufia2DecompTextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return TextStepHookOwned(pc, hook);
+}
+
+bool Lufia2DecompDirectTextPlainGlyph(const CpuState *cpu) {
+#if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
+    if (cpu != &g_cpu || !cpu->ram || cpu->PB != 0x80u || cpu->emulation ||
+        cpu->D || cpu->_flag_D || cpu->m_flag != 1u || !ActorBridgeSystemBank(cpu->DB) ||
+        (cpu->ram[0x099bu] & 0x8bu) != 0x81u || cpu->ram[0x1259u] || cpu->ram[0x1d0ffu])
+        return false;
+    const uint16_t pointer = cpu->ram[0x09b7u] | (uint16_t)cpu->ram[0x09b8u] << 8;
+    uint8_t next_byte;
+    return pointer >= 0x8000u && TextGuestByte(cpu, cpu->ram[0x09b9u], pointer, &next_byte) &&
+        next_byte >= 0x10u && next_byte < 0x80u;
+#else
+    (void)cpu;
+    return false;
+#endif
+}

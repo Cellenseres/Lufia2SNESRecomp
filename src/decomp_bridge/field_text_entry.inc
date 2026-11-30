@@ -1,0 +1,116 @@
+bool Lufia2DecompDirectTextPlainGlyph(const CpuState *cpu);
+bool Lufia2DecompTextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+
+static int RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    switch (site) {
+    case 0x80bcf2u:
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c56eu, false);
+    case 0x80bcffu:
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c0b7u, false);
+    case 0x80bd05u:
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80bd38u, false);
+    case 0x80bd38u:
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c7c2u, true);
+    case 0x80bd31u:
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x848766u, true);
+    case 0x80bd6bu:
+    case 0x809db2u:
+        return Lufia2DecompRunReturn(registers, site, opcode,
+            site == 0x809db2u, registers->mf, registers->xf);
+    default:
+        return Lufia2DecompRunNativeRomControl(registers, site, opcode);
+    }
+}
+
+typedef struct DirectFieldTextStep {
+    uint32_t site;
+    uint16_t operand;
+    uint8_t opcode;
+    uint8_t length;
+    uint8_t cycles;
+} DirectFieldTextStep;
+
+static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
+    uint32_t *pc, long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    if (!DirectFieldBoundaryReady(cpu, step->site, step->length, *steps, step_cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, step->site);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(
+        &registers, step->site, step->opcode, step->length, &offset);
+    if (!cart)
+        return false;
+    for (unsigned byte = 1u; byte < step->length; ++byte)
+        if (cart->rom[offset + byte] != (uint8_t)(step->operand >> (8u * (byte - 1u))))
+            return false;
+    RunDirectFieldBoundary(cpu, &registers, step->site, step->opcode, step->cycles,
+        steps, write_epoch, dynamic_epoch, RunDirectTextOpcode);
+    *pc = (uint32_t)registers.k << 16 | registers.pc;
+    ++*steps;
+    return true;
+}
+
+static DirectFieldCallFlow RunDirectFieldTextGlyph(CpuState *cpu, uint32_t *pc,
+    long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    static const DirectFieldTextStep local[] = {
+        {0x809c79u, 0x099bu, 0xadu, 3u, 4u},
+        {0x809c7cu, 0x000au, 0x29u, 2u, 2u},
+        {0x809c7eu, 0x0032u, 0xf0u, 2u, 3u},
+        {0x809cb2u, 0x099bu, 0xadu, 3u, 4u},
+        {0x809cb5u, 0x0001u, 0x30u, 2u, 3u},
+        {0x80bd05u, 0xbd38u, 0x20u, 3u, 6u},
+        {0x80bd6bu, 0x0000u, 0x60u, 1u, 6u},
+        {0x80bd35u, 0xe078u, 0x82u, 3u, 4u},
+        {0x809db0u, 0x0000u, 0x28u, 1u, 4u},
+        {0x809db1u, 0x0000u, 0xabu, 1u, 4u},
+        {0x809db2u, 0x0000u, 0x6bu, 1u, 6u},
+    };
+    static const struct {
+        uint32_t site;
+        uint32_t target;
+        uint8_t frame_size;
+    } calls[] = {
+        {0x80bcf2u, 0x80c56eu, 2u}, {0x80bcffu, 0x80c0b7u, 2u},
+        {0x80bd38u, 0x80c7c2u, 3u}, {0x80bd31u, 0x848766u, 3u}
+    };
+
+    if (!cpu->ram || cpu->S < 0x1f08u || cpu->S > 0x1ffcu ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x838076u ||
+        !Lufia2DecompDirectTextPlainGlyph(cpu))
+        return DIRECT_FIELD_CALL_HANDOFF;
+    const uint16_t field_stack = cpu->S;
+
+    for (;;) {
+        if (*pc == 0x838077u)
+            return DIRECT_FIELD_CALL_NEXT;
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return DIRECT_FIELD_CALL_FINISHED;
+        if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompTextStepHookOwned))
+            continue;
+
+        unsigned call = 0;
+        for (; call < sizeof calls / sizeof calls[0] && calls[call].site != *pc; ++call) {}
+        if (call < sizeof calls / sizeof calls[0]) {
+            const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc,
+                calls[call].target, calls[call].frame_size, steps, step_cap,
+                write_epoch, dynamic_epoch, result, RunDirectTextOpcode);
+            if (flow == DIRECT_FIELD_CALL_NEXT)
+                continue;
+            return flow;
+        }
+
+        unsigned step = 0;
+        for (; step < sizeof local / sizeof local[0] && local[step].site != *pc; ++step) {}
+        if (step == sizeof local / sizeof local[0])
+            return DIRECT_FIELD_CALL_HANDOFF;
+        if ((*pc == 0x809db0u && cpu->S != field_stack - 2u) ||
+            (*pc == 0x809db1u && cpu->S != field_stack - 1u) ||
+            (*pc == 0x809db2u && (cpu->S != field_stack ||
+              Lufia2DecompStackLongReturn(cpu->ram + field_stack + 1u) != 0x838076u)) ||
+            (*pc == 0x80bd6bu && (cpu->S != field_stack - 4u ||
+              cpu->ram[cpu->S + 1u] != 0x07u || cpu->ram[cpu->S + 2u] != 0xbdu)) ||
+            !RunDirectTextStep(cpu, &local[step], pc, steps, step_cap, write_epoch, dynamic_epoch))
+            return DIRECT_FIELD_CALL_HANDOFF;
+    }
+}

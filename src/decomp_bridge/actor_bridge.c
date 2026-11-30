@@ -140,6 +140,7 @@ static bool EventTimerStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 static void ActorBridgeEventTimerStep(CpuState *cpu, uint32_t entry);
 #endif
 static bool TextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+static int ActorBridgeSystemBank(uint8_t bank);
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
 static void ActorBridgeTextStep(CpuState *cpu, uint32_t entry);
 #endif

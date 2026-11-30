@@ -774,6 +774,11 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
 #endif
 }
 
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT_GLYPH) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "field_text_entry.inc"
+#endif
+
 static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
@@ -806,6 +811,15 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
             write_epoch, dynamic_epoch, result, Lufia2DecompRunFieldFrameBoundary);
         if (flow == DIRECT_FIELD_CALL_NEXT)
             continue;
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT_GLYPH)
+        if (flow == DIRECT_FIELD_CALL_HANDOFF && site == 0x838073u && *pc == 0x809c79u) {
+            const DirectFieldCallFlow text = RunDirectFieldTextGlyph(
+                cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+            if (text == DIRECT_FIELD_CALL_NEXT)
+                continue;
+            return text == DIRECT_FIELD_CALL_FINISHED;
+        }
+#endif
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_ENTRY)
         if (flow == DIRECT_FIELD_CALL_HANDOFF && site == 0x83807du && *pc == 0x83bb93u) {
             RunDirectActorSlotEntry(cpu, pc, steps, write_epoch, dynamic_epoch);
