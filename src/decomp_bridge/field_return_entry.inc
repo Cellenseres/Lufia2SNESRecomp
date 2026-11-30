@@ -757,9 +757,49 @@ static bool SchedulerWaitHasHook(uint32_t pc,
 }
 
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
+static bool RunDirectMenuRedraw(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x828b20u || cpu->PB != 0x82u || cpu->m_flag != 1u ||
+        cpu->x_flag || !cpu->_flag_C ||
+        !DirectFieldBoundaryReady(cpu, *pc, 2u, *steps, step_cap))
+        return false;
+
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0xb0u, 2u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0x14u)
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, *pc, 0xb0u, 3u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunMenuInputBoundary);
+    *pc = (uint32_t)registers.k << 16 | registers.pc;
+    ++*steps;
+
+    static const struct {
+        uint32_t site;
+        uint32_t target;
+        uint8_t frame_size;
+    } calls[] = {
+        {0x828b36u, 0x829313u, 2u},
+        {0x828b39u, 0x82c627u, 2u},
+        {0x828b3cu, 0x868b55u, 3u},
+    };
+    for (unsigned i = 0; i < sizeof calls / sizeof calls[0]; ++i) {
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+        if (*pc != calls[i].site || cpu->PB != 0x82u || cpu->m_flag != 1u || cpu->x_flag)
+            return false;
+        const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, calls[i].target,
+            calls[i].frame_size, steps, step_cap, write_epoch, dynamic_epoch, result,
+            Lufia2DecompRunMenuInputBoundary);
+        if (flow != DIRECT_FIELD_CALL_NEXT)
+            return flow == DIRECT_FIELD_CALL_FINISHED;
+    }
+    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+}
+
 static bool RunDirectMenuInputResume(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if ((*pc != 0x828b40u && *pc != 0x828b0cu && *pc != 0x828b1cu) ||
+    if ((*pc != 0x828b40u && *pc != 0x828b0cu && *pc != 0x828b1cu && *pc != 0x828b20u) ||
         cpu != &g_cpu || !g_snes || !cpu->ram || g_snes->ram != cpu->ram ||
         cpu->PB != 0x82u || cpu->m_flag != 1u || cpu->x_flag || cpu->emulation ||
         s_interp_bridge_depth != 1 || s_lle_sched_depth != 1 ||
@@ -792,13 +832,19 @@ static bool RunDirectMenuInputResume(CpuState *cpu, uint32_t *pc, long *steps,
         if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
             return true;
     }
+    if (*pc == 0x828b20u)
+        return RunDirectMenuRedraw(cpu, pc, steps, step_cap,
+            write_epoch, dynamic_epoch, result);
     if (*pc != 0x828b1cu)
         return false;
 
     const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x828b4bu,
         3u, steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunMenuInputBoundary);
-    return flow == DIRECT_FIELD_CALL_FINISHED ||
-        FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    if (flow == DIRECT_FIELD_CALL_FINISHED ||
+        FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+        return true;
+    return flow == DIRECT_FIELD_CALL_NEXT &&
+        RunDirectMenuRedraw(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
 }
 #endif
 
@@ -939,7 +985,7 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
         return RunDirectBattleInput(cpu, pc, steps, write_epoch, dynamic_epoch, result);
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
-    if (*pc == 0x828b40u || *pc == 0x828b0cu || *pc == 0x828b1cu)
+    if (*pc == 0x828b40u || *pc == 0x828b0cu || *pc == 0x828b1cu || *pc == 0x828b20u)
         return RunDirectMenuInputResume(cpu, pc, steps, interp_step_cap(),
             write_epoch, dynamic_epoch, result);
 #endif
