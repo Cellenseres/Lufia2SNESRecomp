@@ -199,7 +199,7 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
         owns_hook = Lufia2DecompBattleInputHookOwned;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
-    if (site == 0x818a7eu || site == 0x818aaau)
+    if (site == 0x818a7eu || site == 0x818aaau || site == 0x818ab4u)
         owns_hook = Lufia2DecompEffectSlotHookOwned;
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
@@ -1602,6 +1602,52 @@ static bool RunDirectBattleEffectSlotHead(CpuState *cpu, uint32_t *pc, long *ste
     ++*steps;
     return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
 }
+static bool RunDirectBattleEffectSlotCounter(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x818ab4u || cpu->PB != 0x81u || !cpu->m_flag || cpu->x_flag ||
+        cpu->DB != 0x7eu || cpu->D || cpu->_flag_D)
+        return false;
+    if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEffectSlotHookOwned)) {
+        return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    }
+
+    static const struct {
+        uint32_t site;
+        uint16_t operand;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+    } counter[] = {
+        {0x818ab4u, 0x15ebu, 0xceu, 3u, 6u},
+        {0x818ab7u, 0x00c5u, 0xd0u, 2u, 2u},
+        {0x818ab9u, 0x0040u, 0xa9u, 2u, 2u},
+        {0x818abbu, 0x15ebu, 0x8du, 3u, 4u},
+        {0x818abeu, 0x54b7u, 0xa0u, 3u, 3u},
+    };
+    for (unsigned index = 0u; index < sizeof counter / sizeof counter[0]; ++index) {
+        const uint32_t site = counter[index].site;
+        const unsigned length = counter[index].length;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, length, *steps, step_cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, counter[index].opcode, length, &offset);
+        if (!cart)
+            return false;
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (cart->rom[offset + byte] != (uint8_t)(counter[index].operand >> (8u * (byte - 1u))))
+                return false;
+        const unsigned cycles = counter[index].cycles + (site == 0x818ab7u && !cpu->_flag_Z);
+        RunDirectFieldBoundary(cpu, &registers, site, counter[index].opcode, cycles,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+    }
+    return false;
+}
+
 static bool RunDirectBattleEffectSlots(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const long step_cap = interp_step_cap();
@@ -1620,7 +1666,11 @@ static bool RunDirectBattleEffectSlots(CpuState *cpu, uint32_t *pc, long *steps,
                     return true;
             }
         }
-        if ((*pc != 0x818aaau && *pc != 0x818a7eu) || cpu->master_cycles == prior_clock)
+        if (*pc == 0x818ab4u &&
+            RunDirectBattleEffectSlotCounter(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if ((*pc != 0x818aaau && *pc != 0x818a7eu && *pc != 0x818ab4u) ||
+            cpu->master_cycles == prior_clock)
             break;
     }
     return false;
@@ -1814,7 +1864,7 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     if (*pc == 0x85ec9au) {
         const bool finished = RunDirectBattleInput(cpu, pc, steps, write_epoch, dynamic_epoch, result);
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
-        if (!finished && (*pc == 0x818aaau || *pc == 0x818a7eu))
+        if (!finished && (*pc == 0x818aaau || *pc == 0x818a7eu || *pc == 0x818ab4u))
             return RunDirectBattleEffectSlots(cpu, pc, steps, write_epoch, dynamic_epoch, result);
 #endif
         return finished;
