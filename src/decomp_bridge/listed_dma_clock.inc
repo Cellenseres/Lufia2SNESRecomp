@@ -50,7 +50,7 @@ static bool ListedDmaChannelSupported(const DmaChannel *channel) {
     return ListedDmaByteCount(channel) <= room;
 }
 
-static bool ListedDmaClockSupported(const CpuState *cpu, unsigned *reserve) {
+static bool ListedDmaClockSupported(const CpuState *cpu, unsigned *reserve, bool *fetch_each_byte) {
     if (!g_snes || !g_snes->inNmi || g_snes->inIrq || !g_snes->dma || !g_snes->apu ||
         cpu != &g_cpu || !cpu->ram || cpu->ram != g_snes->ram || cpu->emulation ||
         cpu->PB != 0x80u || cpu->DB != 0x80u || cpu->D || cpu->_flag_D ||
@@ -82,7 +82,8 @@ static bool ListedDmaClockSupported(const CpuState *cpu, unsigned *reserve) {
     if (cpu->master_cycles > UINT64_MAX - budget)
         return false;
     const unsigned end_line = g_snes->vPos < 225u ? 225u : 262u;
-    if ((end_line - g_snes->vPos) * 1364u - g_snes->hPos < budget)
+    *fetch_each_byte = (end_line - g_snes->vPos) * 1364u - g_snes->hPos < budget;
+    if (*fetch_each_byte && !NmiDmaCanCrossFrameEdge())
         return false;
     const uint64_t deadline = Lufia2DecompFrameReturnDeadline();
     if (deadline && (deadline <= cpu->master_cycles ||
@@ -99,14 +100,15 @@ static bool ListedDmaClockSupported(const CpuState *cpu, unsigned *reserve) {
 
 static RecompReturn ActorBridgeTimedListedDma(CpuState *cpu) {
     unsigned reserve;
-    if (!ListedDmaClockSupported(cpu, &reserve)) {
+    bool fetch_each_byte;
+    if (!ListedDmaClockSupported(cpu, &reserve, &fetch_each_byte)) {
         const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x884fu;
         return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
     }
     const uint64_t start = cpu->master_cycles;
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
+    const ActorBridgeFrame frame = NmiDmaEnter(cpu, fetch_each_byte);
     const bool cgram = (cpu->A & 0xc0u) == 0x80u;
-    NmiDmaClock clock = {0};
+    NmiDmaClock clock = {.fetch_each_byte = fetch_each_byte};
     clock.span.cpu = cpu;
     clock.span.bank = 0x800000u;
     clock.span.timing = cgram ? listed_dma_cgram_timing : listed_dma_vram_timing;
@@ -115,10 +117,12 @@ static RecompReturn ActorBridgeTimedListedDma(CpuState *cpu) {
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2StartListedDma(&memory, &state);
-    NmiClockBeginOpcode(&clock.span);
+    NmiDmaBeginOpcode(&clock);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x808865u);
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
     ActorBridgeStore(cpu, &state);
+    if (fetch_each_byte)
+        (void)Lufia2DecompNmiReadByte(cpu, result.pc);
     const RecompReturn returned = ReturnTimedMenuCall(cpu, &frame, result.pc);
     assert(cpu->master_cycles - start <= reserve);
     return returned;

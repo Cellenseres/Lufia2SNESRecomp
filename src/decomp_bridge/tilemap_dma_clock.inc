@@ -9,7 +9,7 @@ static const FixedSpanOpcode tilemap_dma_timing[] = {
     {0x8849u, 2u, 2u, 0u}, {0x884bu, 3u, 4u, 1u}
 };
 
-static bool TilemapDmaClockSupported(const CpuState *cpu) {
+static bool TilemapDmaClockSupported(const CpuState *cpu, bool *fetch_each_byte) {
     if (!g_snes || !g_snes->inNmi || g_snes->inIrq || !g_snes->dma || !g_snes->apu ||
         cpu != &g_cpu || !cpu->ram || cpu->ram != g_snes->ram || cpu->emulation ||
         cpu->PB != 0x80u || cpu->DB != 0x80u || cpu->D || cpu->_flag_D ||
@@ -22,10 +22,15 @@ static bool TilemapDmaClockSupported(const CpuState *cpu) {
         g_snes->beamMasterLast != cpu->master_cycles ||
         cpu->master_cycles > UINT64_MAX - TILEMAP_DMA_CLOCK_RESERVE ||
         g_snes->hIrqEnabled || g_snes->vIrqEnabled ||
-        g_snes->dma->dmaBusy || g_snes->dma->dmaTimer || g_snes->dma->hdmaPendingInit ||
+        g_snes->dma->dmaBusy || g_snes->dma->dmaTimer ||
         g_snes->vPos >= 262u || g_snes->hPos >= 1364u || !g_snes->cart ||
         !g_snes->cart->rom || g_snes->cart->type != CART_LOROM ||
         g_snes->cart->romSize < 0x084fu)
+        return false;
+    const bool can_cross_edge = NmiDmaCanCrossFrameEdge();
+    if (g_snes->dma->hdmaPendingInit &&
+        (!can_cross_edge || (g_snes->dma->hdmaPendingInit & (1u << 6)) ||
+         g_snes->dma->channel[6].hdmaActive))
         return false;
     for (unsigned channel = 0u; channel < 8u; ++channel)
         if (g_snes->dma->channel[channel].dmaActive ||
@@ -33,7 +38,9 @@ static bool TilemapDmaClockSupported(const CpuState *cpu) {
              g_snes->dma->channel[channel].hdmaActive))
             return false;
     const unsigned end_line = g_snes->vPos < 225u ? 225u : 262u;
-    if ((end_line - g_snes->vPos) * 1364u - g_snes->hPos < TILEMAP_DMA_CLOCK_RESERVE)
+    *fetch_each_byte = g_snes->dma->hdmaPendingInit ||
+        (end_line - g_snes->vPos) * 1364u - g_snes->hPos < TILEMAP_DMA_CLOCK_RESERVE;
+    if (*fetch_each_byte && !can_cross_edge)
         return false;
     const uint64_t deadline = Lufia2DecompFrameReturnDeadline();
     if (deadline && (deadline <= cpu->master_cycles ||
@@ -46,12 +53,13 @@ static bool TilemapDmaClockSupported(const CpuState *cpu) {
 }
 
 static RecompReturn ActorBridgeTimedTilemapDma(CpuState *cpu) {
-    if (!TilemapDmaClockSupported(cpu)) {
+    bool fetch_each_byte;
+    if (!TilemapDmaClockSupported(cpu, &fetch_each_byte)) {
         const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x882eu;
         return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
     }
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    NmiDmaClock clock = {0};
+    const ActorBridgeFrame frame = NmiDmaEnter(cpu, fetch_each_byte);
+    NmiDmaClock clock = {.fetch_each_byte = fetch_each_byte};
     clock.span.cpu = cpu;
     clock.span.bank = 0x800000u;
     clock.span.timing = tilemap_dma_timing;
@@ -60,9 +68,11 @@ static RecompReturn ActorBridgeTimedTilemapDma(CpuState *cpu) {
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2UploadTilemapBlock(&memory, &state);
-    NmiClockBeginOpcode(&clock.span);
+    NmiDmaBeginOpcode(&clock);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x80884eu);
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
     ActorBridgeStore(cpu, &state);
+    if (fetch_each_byte)
+        (void)Lufia2DecompNmiReadByte(cpu, result.pc);
     return ReturnTimedMenuCall(cpu, &frame, result.pc);
 }
