@@ -618,7 +618,8 @@ static void Lufia2DecompResumeFieldPlayerProbe(CpuState *cpu, uint32_t *pc, long
     const uint32_t landing = 0x830000u |
         ((uint16_t)((cpu->ram[stack + 2u] << 8 | cpu->ram[stack + 1u]) + 1u));
     if (landing != 0x83bd2bu && landing != 0x83bc64u && landing != 0x83c252u &&
-        landing != 0x83bf36u && landing != 0x83bda2u)
+        landing != 0x83bf36u && landing != 0x83bda2u &&
+        landing != 0x83bf41u && landing != 0x83bcf2u)
         return;
     const uint32_t caller = landing - 3u;
     Interp816 caller_registers = DirectFieldRegisters(cpu, caller);
