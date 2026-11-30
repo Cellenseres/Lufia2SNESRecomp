@@ -2161,7 +2161,7 @@ function(lufia2_add_nmi_continuations target core_root)
                         "            if (op == 0xfcu || op == 0x80u || op == 0xabu)\n"
                         "                _cyc = Lufia2DecompRunEffectCommandStep(&in, pc_before, op);\n")
                     string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunEffectCommandStep(Interp816 *, uint32_t, uint8_t);\n")
+                        "#include \"interp816.h\"\n#define LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS 1\nstatic int Lufia2DecompRunEffectCommandStep(Interp816 *, uint32_t, uint8_t);\n")
                     string(APPEND _timing_suffix
                         "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/effect_command_calls.inc\"\n")
                 endif()
