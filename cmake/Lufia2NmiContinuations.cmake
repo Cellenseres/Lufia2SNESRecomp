@@ -5451,7 +5451,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 endif()
                 if(_battle_input_steps)
                     string(PREPEND _text
-                        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_input_clock.h\"\n")
+                        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_input_clock.h\"\n#define LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK 1\n")
                     set(_battle_input_hook "                if (s_pre_opcode_hooks[hi].pc24 == key) {\n")
                     string(FIND "${_text}" "${_battle_input_hook}" _battle_input_hook_at)
                     if(_battle_input_hook_at EQUAL -1)

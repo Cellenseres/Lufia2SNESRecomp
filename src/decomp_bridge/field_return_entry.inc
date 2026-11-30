@@ -756,6 +756,44 @@ static bool SchedulerWaitHasHook(uint32_t pc,
     return false;
 }
 
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK)
+static bool RunDirectBattleInput(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const long step_cap = interp_step_cap();
+    if (cpu != &g_cpu || !g_snes || !cpu->ram || g_snes->ram != cpu->ram ||
+        cpu->PB != 0x85u || cpu->D || cpu->m_flag != 1u || cpu->x_flag ||
+        cpu->emulation || cpu->S < 0x1f03u || cpu->S > 0x1ffcu ||
+        g_snes->inNmi || g_snes->inIrq || g_snes->hIrqEnabled || g_snes->vIrqEnabled ||
+        s_interp_bridge_depth != 1 || s_lle_sched_depth != 1 ||
+        s_interp_bounce_owner_depth || s_lle_unwind_active ||
+        !s_lle_master_deadline || itrace_enabled() || s_interp_pctrace ||
+        Lufia2NativeObserversActive() ||
+        !SchedulerWaitHasHook(*pc, Lufia2DecompBattleInputHookOwned))
+        return false;
+
+    const uint16_t stack = cpu->S;
+    const uint32_t after_return = Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) + 1u;
+    if ((after_return >> 16) != 0x81u || (uint16_t)after_return < 0x8000u ||
+        !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompBattleInputHookOwned))
+        return false;
+
+    if (*pc != 0x85ecdau || cpu->S != stack || cpu->PB != 0x85u ||
+        !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, step_cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned rom_offset;
+    if (!Lufia2DecompPlainRomOpcode(&registers, *pc, 0x6bu, 1u, &rom_offset))
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, *pc, 0x6bu, 6u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunFrameRegisterBoundary);
+    *pc = (uint32_t)registers.k << 16 | registers.pc;
+    assert(*pc == after_return && cpu->S == stack + 3u);
+    ++*steps;
+    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+}
+#endif
+
 #endif
 
 static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
@@ -769,6 +807,10 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     (void)result;
     return false;
 #else
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK)
+    if (*pc == 0x85ec9au)
+        return RunDirectBattleInput(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+#endif
     uint32_t poll;
     bool (*owns)(uint32_t, InterpPreOpcodeHook) = MenuWorldWaitHookOwned;
     switch (*pc) {
