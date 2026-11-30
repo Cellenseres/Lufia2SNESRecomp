@@ -5821,6 +5821,12 @@ function(lufia2_add_nmi_continuations target core_root)
                 string(APPEND _timing_suffix
                     "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/bank82_span_dispatch.inc\"\n")
             endif()
+            if(_continuation_table AND _frame_returns AND
+               "LUFIA2_HAVE_NATIVE_NMI_ENTRY=1" IN_LIST _definitions)
+                include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Lufia2NativeScheduler.cmake")
+                lufia2_compose_native_scheduler(_text)
+                list(APPEND _definitions LUFIA2_HAVE_NATIVE_SCHEDULER=1)
+            endif()
             file(WRITE "${_output}.tmp" "${_text}${_timing_suffix}")
             execute_process(COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "${_output}.tmp" "${_output}" COMMAND_ERROR_IS_FATAL ANY)

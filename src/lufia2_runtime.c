@@ -17,6 +17,9 @@
 #include "snes/dma.h"
 #include "snes/apu.h"
 #include "snes/interp_bridge.h"
+#if defined(LUFIA2_HAVE_NATIVE_SCHEDULER)
+#include "decomp_bridge/native_scheduler.h"
+#endif
 #include "lufia2_msu_driver.h"
 #if defined(LUFIA2_ENABLE_NATIVE_SPC)
 #include "lufia2_spc_native.h"
@@ -422,7 +425,11 @@ static bool Lufia2RunToBoundary(uint32_t entry_pc, uint64_t deadline) {
     const int native_wait = Lufia2NativeWaitResume(&g_cpu, entry_pc, &entry_pc);
     if (native_wait != LUFIA2_NATIVE_WAIT_STOPPED)
 #endif
+#if defined(LUFIA2_HAVE_NATIVE_SCHEDULER)
+        ok = Lufia2RunNativeFrameBoundary(&g_cpu, entry_pc);
+#else
         ok = interp_bridge_run_until_quiescent(&g_cpu, entry_pc);
+#endif
     interp_bridge_set_master_deadline(0);
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
     s_frame_return_deadline = 0;
@@ -434,7 +441,7 @@ static bool Lufia2RunToBoundary(uint32_t entry_pc, uint64_t deadline) {
 
     if (!ok) {
         fprintf(stderr,
-                "[lufia2] LLE boundary run failed at/after $%06X "
+                "[lufia2] frame boundary run failed at/after $%06X "
                 "(frame=%d, S=$%04X, M=%u, X=%u)\n",
                 (unsigned)(entry_pc & 0xFFFFFFu),
                 snes_frame_counter,
@@ -463,7 +470,11 @@ static bool Lufia2RunInterrupt(uint32_t vector_pc) {
     /* Preserve the guest resume PC across the interrupt. */
     cpu_push_interrupt_frame_at(&g_cpu, s_resume_pc);
 
+#if defined(LUFIA2_HAVE_NATIVE_SCHEDULER)
+    const int result = Lufia2RunNativeInterruptBoundary(&g_cpu, vector_pc);
+#else
     const int result = interp_bridge_run_interrupt(&g_cpu, vector_pc);
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_RESET_ENTRY)
     if (result == LUFIA2_INTERRUPT_RESET_HANDOFF) {
         s_resume_pc = LUFIA2_RESET_PC;
