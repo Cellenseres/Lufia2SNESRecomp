@@ -1,3 +1,5 @@
+#define LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN 1
+
 static int Lufia2DecompRunBattleEffectYield(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                  uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
     const bool finish = pc == 0x81915bu;
@@ -159,8 +161,8 @@ static int Lufia2DecompRunBattleEffectDispatchReturn(Interp816 *registers, CpuSt
         dynamic_epoch, write_epoch, tail_steps, false);
 }
 
-static int Lufia2DecompRunBattleEffectRepeat(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                  uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunBattleEffectRepeat(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                  uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     static const uint16_t entries[] = {0x953fu, 0x9553u, 0x9567u, 0x957bu};
     unsigned slot = 0;
     while (slot < sizeof(entries) / sizeof(entries[0]) && pc != (0x810000u | entries[slot]))
@@ -182,7 +184,7 @@ static int Lufia2DecompRunBattleEffectRepeat(Interp816 *registers, CpuState *cpu
     if (!cart || memcmp(cart->rom + offset + 1u, signature, sizeof(signature)))
         return 0;
 
-    Lufia2SpanFetch(registers, pc, 2u, false);
+    Lufia2SpanFetch(registers, pc, 2u, probe_first);
     Lufia2DecompApplyOperand(registers, 0xa9u, 0x7eu, true);
     Lufia2SpanAccountInstruction(cpu, 2u);
     Lufia2SpanFetch(registers, pc + 2u, 1u, true);
@@ -249,6 +251,11 @@ static int Lufia2DecompRunBattleEffectRepeat(Interp816 *registers, CpuState *cpu
     Lufia2SpanAccountInstruction(cpu, 3u);
     *tail_steps = progress ? 10 - progress : -9;
     return 31u + read_cycles;
+}
+
+static int Lufia2DecompRunBattleEffectRepeat(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleEffectRepeat(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }
 
 static int Lufia2DecompRunBattleEffectStreamWord(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
