@@ -42,6 +42,11 @@ typedef struct DirectFieldTextStep {
 
 static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
     uint32_t *pc, long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    if (step->site >= 0x809d51u && step->site <= 0x809d66u) {
+        const bool word = step->site >= 0x809d5bu && step->site <= 0x809d61u;
+        if (cpu->m_flag != !word || !Lufia2DecompIsWramByte((uint32_t)cpu->DB << 16 | 0x099bu))
+            return false;
+    }
     if ((step->site == 0x809d3bu && (cpu->X > 0xfeu || (cpu->X & 1u))) ||
         (step->site == 0x809d4cu && !cpu->m_flag) ||
         (step->site == 0x80a812u && cpu->_flag_N) ||
@@ -87,6 +92,15 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         {0x809d3bu, 0xca14u, 0x7cu, 3u, 6u},
         {0x809d4cu, 0x1254u, 0xadu, 3u, 4u},
         {0x809d4fu, 0x0018u, 0xf0u, 2u, 2u},
+        {0x809d51u, 0x09b9u, 0x8du, 3u, 4u},
+        {0x809d54u, 0x0010u, 0xa9u, 2u, 2u},
+        {0x809d56u, 0x099bu, 0x1cu, 3u, 6u},
+        {0x809d59u, 0x0020u, 0xc2u, 2u, 3u},
+        {0x809d5bu, 0x1252u, 0xadu, 3u, 5u},
+        {0x809d5eu, 0x09b7u, 0x8du, 3u, 5u},
+        {0x809d61u, 0x0020u, 0xe2u, 2u, 3u},
+        {0x809d63u, 0x1254u, 0x9cu, 3u, 4u},
+        {0x809d66u, 0xff70u, 0x82u, 3u, 4u},
         {0x80a80fu, 0x1269u, 0xadu, 3u, 4u},
         {0x80a812u, 0x0020u, 0x30u, 2u, 2u},
         {0x80a814u, 0x0000u, 0x7bu, 1u, 2u},
