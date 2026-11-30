@@ -267,12 +267,57 @@ static bool Lufia2DecompDirectNmiContinuationAvailable(void) {
 #if (defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_BOUNDARIES) || \
      defined(LUFIA2_HAVE_NATIVE_NMI_CHILD_BOUNDARIES) || \
      defined(LUFIA2_HAVE_NATIVE_NMI_CONTROL_STEPS) || \
-     defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS)) && !defined(SNES_COSIM) && \
+     defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS) || \
+     defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 static bool DirectNmiStackReady(const CpuState *cpu) {
     return g_snes && g_snes->inNmi && !g_snes->inIrq &&
         cpu->ram && cpu->ram == g_snes->ram && !cpu->emulation;
 }
+
+#if defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
+static bool RunDirectNmiBattleMessage(CpuState *cpu, uint32_t *pc, long *steps) {
+    const uint32_t site = *pc;
+    const uint16_t stack = cpu->S;
+    if (!DirectNmiStackReady(cpu) || cpu->PB != 0x85u || stack < 0x1f02u || stack >= 0x1ffcu ||
+        g_snes->hIrqEnabled || g_snes->vIrqEnabled || s_lle_master_deadline ||
+        interp_step_cap() - *steps < 11 || cpu->ram[stack + 1u] != 0x3bu || cpu->ram[stack + 2u] != 0x8fu)
+        return false;
+
+    Interp816 registers = {0};
+    sync_cpu_to_interp(cpu, &registers);
+    registers.pc = (uint16_t)site;
+    registers.mem = cpu;
+    registers.read = bridge_bus_read;
+    registers.write = bridge_bus_write;
+    registers.read_word = bridge_bus_read_word;
+    registers.write_word = bridge_bus_write_word;
+
+    const uint64_t instruction_start = g_interp_bridge_steps;
+    const uint64_t previous_coprocessor_clock = cpu->coprocessor_master_cycles;
+    const int frame = snes_frame_counter;
+    const uint8_t opcode = Lufia2BattleMessageTickOpcode(site);
+    s_interp_bus_master = 0;
+    s_interp_bus_cycles = 0;
+    s_interp_bus_timing_active = 1;
+    cpu->coprocessor_master_cycles = cpu->master_cycles;
+    long tail_steps;
+    const int cycles = Lufia2DecompRunBattleMessageTick(&registers, cpu, site, opcode,
+        s_interp_dynamic_progress_epoch, g_interp_bridge_write_epoch, &tail_steps, true);
+    s_interp_bus_timing_active = 0;
+    if (!cycles) {
+        cpu->coprocessor_master_cycles = previous_coprocessor_clock;
+        return false;
+    }
+
+    ITraceRecentEnt *recent = &g_itrace_recent[g_itrace_recent_n++ & (ITRACE_RECENT_LEN - 1)];
+    *recent = (ITraceRecentEnt){.pc = site, .frame = frame, .sp = stack, .op = opcode};
+    sync_interp_to_cpu(&registers, cpu);
+    *pc = (uint32_t)registers.k << 16 | registers.pc;
+    *steps += (long)(g_interp_bridge_steps - instruction_start);
+    return true;
+}
+#endif
 
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS)
 static bool RunDirectNmiBattleReturn(CpuState *cpu, uint32_t *pc, long *steps) {
@@ -524,6 +569,13 @@ static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *
             if (RunDirectNmiOwnedHook(cpu, pc, steps))
                 continue;
             return 0;
+#if defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
+        case 0x85ab28u: case 0x85ab2au: case 0x85ab2fu: case 0x85ab34u:
+        case 0x85ab52u: case 0x85ab53u: case 0x85ab5au:
+            if (RunDirectNmiBattleMessage(cpu, pc, steps))
+                continue;
+            return 0;
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS)
         case 0x858e97u: case 0x858f49u: case 0x85aa7eu:
             if (RunDirectNmiBattleReturn(cpu, pc, steps))

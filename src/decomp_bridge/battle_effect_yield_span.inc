@@ -110,8 +110,9 @@ static int Lufia2DecompRunBattleEffectYield(Interp816 *registers, CpuState *cpu,
     return 35u + read_cycles;
 }
 
-static int Lufia2DecompRunBattleEffectDispatchReturn(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                          uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunBattleEffectDispatchReturn(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                          uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps,
+                                          bool probe_first) {
     const bool pull_index = pc == 0x818c58u || pc == 0x8588f2u;
     const bool pull_y = pc == 0x81986cu || pc == 0x819966u || pc == 0x858db4u;
     const bool pull = pull_index || pull_y;
@@ -134,7 +135,7 @@ static int Lufia2DecompRunBattleEffectDispatchReturn(Interp816 *registers, CpuSt
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, 1u, &offset))
         return 0;
 
-    Lufia2SpanFetch(registers, pc, 1u, false);
+    Lufia2SpanFetch(registers, pc, 1u, probe_first);
     uint16_t word = registers->read(registers->mem, ++registers->sp);
     word |= (uint16_t)registers->read(registers->mem, ++registers->sp) << 8;
     if (pull) {
@@ -150,6 +151,12 @@ static int Lufia2DecompRunBattleEffectDispatchReturn(Interp816 *registers, CpuSt
     if (!g_snes->inNmi)
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     return cycles;
+}
+
+static int Lufia2DecompRunBattleEffectDispatchReturn(Interp816 *registers, CpuState *cpu, uint32_t pc,
+        uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleEffectDispatchReturn(registers, cpu, pc, opcode,
+        dynamic_epoch, write_epoch, tail_steps, false);
 }
 
 static int Lufia2DecompRunBattleEffectRepeat(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
@@ -1274,12 +1281,26 @@ static void Lufia2MessageTickSyncProgress(CpuState *cpu, uint64_t *dynamic_epoch
     *write_epoch = g_interp_bridge_write_epoch;
 }
 
+static uint8_t Lufia2BattleMessageTickOpcode(uint32_t pc) {
+    switch (pc) {
+    case 0x85ab28u: return 0xc2u;
+    case 0x85ab2au: return 0xadu;
+    case 0x85ab2fu: return 0xceu;
+    case 0x85ab34u: return 0xa9u;
+    case 0x85ab53u: return 0xe2u;
+    case 0x85ab52u: case 0x85ab5au: return 0x60u;
+    default: return 0u;
+    }
+}
+
 static int Lufia2DecompRunBattleMessageTick(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                          uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+                                          uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps,
+                                          bool probe_first) {
     if (!Lufia2DecompFrameRangeQuiet(0x85ab28u, 0x85ab5bu))
         return 0;
     if (pc == 0x85ab52u || pc == 0x85ab5au)
-        return Lufia2DecompRunBattleEffectDispatchReturn(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps);
+        return RunBattleEffectDispatchReturn(registers, cpu, pc, opcode,
+            dynamic_epoch, write_epoch, tail_steps, probe_first);
     const bool begin = pc == 0x85ab28u;
     const bool load = pc == 0x85ab2au;
     const bool decrement = pc == 0x85ab2fu;
@@ -1288,7 +1309,7 @@ static int Lufia2DecompRunBattleMessageTick(Interp816 *registers, CpuState *cpu,
     const uint32_t bank = (uint32_t)registers->db << 16;
     const unsigned budget = expire ? 42u : keep ? 9u : begin ? 21u : load ? 18u : 11u;
     if ((!begin && !load && !decrement && !expire && !keep) ||
-        opcode != (begin ? 0xc2u : load ? 0xadu : decrement ? 0xceu : expire ? 0xa9u : 0xe2u) ||
+        opcode != Lufia2BattleMessageTickOpcode(pc) ||
         registers->e || (!begin && !keep && registers->mf) || registers->dp ||
         !Lufia2DecompIsWramByte(bank + 0x1258u) || !Lufia2DecompIsWramByte(bank + 0x1b28u) ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
@@ -1300,7 +1321,7 @@ static int Lufia2DecompRunBattleMessageTick(Interp816 *registers, CpuState *cpu,
         const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 7u, &offset);
         if (!cart || memcmp(cart->rom + offset + 1u, "\x20\xa9\x01\x8d\x28\x1b", 6u))
             return 0;
-        Lufia2SpanFetch(registers, pc, 2u, false);
+        Lufia2SpanFetch(registers, pc, 2u, probe_first);
         registers->mf = true;
         Lufia2SpanAccountInstruction(cpu, 3u);
         Lufia2SpanFetch(registers, pc + 2u, 2u, true);
@@ -1326,7 +1347,7 @@ static int Lufia2DecompRunBattleMessageTick(Interp816 *registers, CpuState *cpu,
         for (unsigned position = 0; position < 3u; ++position) {
             const uint32_t entry = pc + position * 6u;
             const uint32_t destination = bank + 0x1258u + position * 2u;
-            Lufia2SpanFetch(registers, entry, 3u, position != 0u);
+            Lufia2SpanFetch(registers, entry, 3u, position != 0u || probe_first);
             Lufia2DecompApplyOperand(registers, 0xa9u, 0xffffu, false);
             Lufia2SpanAccountInstruction(cpu, 3u);
             Lufia2SpanFetch(registers, entry + 3u, 3u, true);
@@ -1371,14 +1392,14 @@ static int Lufia2DecompRunBattleMessageTick(Interp816 *registers, CpuState *cpu,
     unsigned cycles = 0;
     long instructions = 0, progress = 0;
     if (begin) {
-        Lufia2SpanFetch(registers, pc, 2u, false);
+        Lufia2SpanFetch(registers, pc, 2u, probe_first);
         registers->mf = false;
         Lufia2SpanAccountInstruction(cpu, 3u);
         cycles = 3;
         instructions = 1;
     }
     if (!decrement) {
-        Lufia2SpanFetch(registers, 0x85ab2au, 3u, begin);
+        Lufia2SpanFetch(registers, 0x85ab2au, 3u, begin || probe_first);
         Lufia2DecompApplyOperand(registers, 0xa9u,
             Lufia2DecompReadData(registers, bank + 0x1264u, bank + 0x1265u, true), false);
         Lufia2SpanAccountInstruction(cpu, 5u);
@@ -1398,7 +1419,7 @@ static int Lufia2DecompRunBattleMessageTick(Interp816 *registers, CpuState *cpu,
             return cycles;
         }
     }
-    Lufia2SpanFetch(registers, 0x85ab2fu, 3u, !decrement);
+    Lufia2SpanFetch(registers, 0x85ab2fu, 3u, !decrement || probe_first);
     Lufia2DecompModifyWram(registers, 0xceu, bank + 0x1264u, bank + 0x1265u, true);
     Lufia2SpanAccountInstruction(cpu, 8u);
     ++instructions;
