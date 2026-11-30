@@ -63,21 +63,35 @@ static bool RunNativeNmiCallbacks(CpuState *cpu, uint32_t entry) {
     NmiCallbackPlan plan;
     if (!NmiCallbacksSupported(cpu, entry, &plan))
         return false;
+    const bool reaches_phase_edge = NmiClockReachesPhaseEdge(g_snes, plan.budget);
     FixedSpanClock clock = {0};
     clock.cpu = cpu;
     clock.bank = 0x800000u;
     clock.timing = plan.timing;
-    clock.count = plan.count;
-    const Lufia2Memory memory = {NmiClockRead, NULL, &clock, NULL, NULL};
+    clock.count = reaches_phase_edge ? 2u : plan.count;
+    clock.fetch_dispatch_opcode = reaches_phase_edge;
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
-    const Lufia2ExecutionResult result = Lufia2MainNmiResume(&memory, &state, entry, NULL, NULL);
+    uint32_t next;
+    if (reaches_phase_edge) {
+        /* A later check may fit its own window and fold its ROM fetches. */
+        const uint16_t request = entry == 0x80864cu ? 0x6au : entry == 0x808653u ? 0x6fu : 0x71u;
+        const uint8_t value = NmiClockRead(&clock, request);
+        state.accumulator = (uint16_t)((state.accumulator & 0xff00u) | value);
+        state.zero = value == 0u;
+        state.negative = (value & 0x80u) != 0u;
+        next = entry + (value ? 4u : 7u);
+    } else {
+        const Lufia2Memory memory = {NmiClockRead, NULL, &clock, NULL, NULL};
+        const Lufia2ExecutionResult result = Lufia2MainNmiResume(&memory, &state, entry, NULL, NULL);
+        assert(result.flow == LUFIA2_EXECUTION_BOUNDARY && result.pc == plan.next);
+        next = result.pc;
+    }
     NmiClockBeginOpcode(&clock);
-    assert(result.flow == LUFIA2_EXECUTION_BOUNDARY && result.pc == plan.next);
     assert(clock.index == clock.count && !clock.remaining);
     ActorBridgeStore(cpu, &state);
     cpu->PB = state.program_bank;
     Lufia2DecompFrameReturnComplete(clock.count, clock.progress_mask);
-    interp_bridge_pre_opcode_redirect(result.pc);
+    interp_bridge_pre_opcode_redirect(next);
     return true;
 }

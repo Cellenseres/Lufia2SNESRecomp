@@ -37,9 +37,11 @@ static bool NmiClockWindowWithDeferredHdma(const CpuState *cpu, bool byte_index,
         !g_snes->dma->channel[upload_channel].hdmaActive;
     const bool selects_scroll_dma = first == 0x8087c4u || first == 0x8087cfu ||
         first == 0x8087dau || first == 0x8087e5u;
-    const bool leaves_hdma_unchanged = prepares_inactive_dma || selects_scroll_dma ||
+    const bool resumes_callback_or_display =
         first == 0x80864cu || first == 0x808653u || first == 0x80865au ||
-        first == 0x808664u || first == 0x8086c1u || first == 0x808706u ||
+        first == 0x808664u;
+    const bool leaves_hdma_unchanged = prepares_inactive_dma || selects_scroll_dma ||
+        resumes_callback_or_display || first == 0x8086c1u || first == 0x808706u ||
         first == 0x808736u || first == 0x808765u || first == 0x808770u ||
         first == 0x8087b2u ||
         (first == 0x8087f3u && !cpu->ram[0x81u]) ||
@@ -63,6 +65,7 @@ static bool NmiClockWindowWithDeferredHdma(const CpuState *cpu, bool byte_index,
                  budget >= 1364u - g_snes->hPos + 1024u))))
             return false;
         const bool supports_phase_crossing = prepares_inactive_dma || selects_scroll_dma ||
+            resumes_callback_or_display ||
             first == 0x808770u || first == 0x8087a7u || first == 0x8087b2u || first == 0x8087f3u;
         if (NmiClockReachesPhaseEdge(g_snes, budget) &&
             (!supports_phase_crossing || !g_snes->hdmaBeamOff ||

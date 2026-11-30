@@ -68,6 +68,7 @@ static bool RunNativeNmiDisplay(CpuState *cpu) {
     clock.bank = 0x800000u;
     clock.timing = plan.timing;
     clock.count = plan.count;
+    clock.fetch_dispatch_opcode = NmiClockReachesPhaseEdge(g_snes, plan.budget);
     const Lufia2Memory memory = {NmiClockRead, NmiClockWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);

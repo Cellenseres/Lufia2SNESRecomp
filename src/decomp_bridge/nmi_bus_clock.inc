@@ -1,4 +1,8 @@
 static void NmiClockBeginOpcode(FixedSpanClock *clock) {
+    if (clock->fetch_dispatch_opcode) {
+        BeginFixedSpanOpcode(clock);
+        return;
+    }
     while (!clock->remaining && clock->index < clock->count) {
         const FixedSpanOpcode *timing = clock->timing + clock->index;
         const uint32_t pc = clock->bank | timing->pc;
