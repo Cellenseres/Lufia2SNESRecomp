@@ -109,9 +109,9 @@ static bool RippleWordPhaseHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return Lufia2DecompRippleWordPhaseHookEnd(pc, hook) != 0u;
 }
 
-static bool RippleWordPhaseClockReady(CpuState *cpu, uint32_t entry) {
+static unsigned RippleWordPhaseClockBudget(CpuState *cpu, uint32_t entry) {
     const bool prepare = entry == 0x85aa3du;
-    const unsigned reserve = prepare ? 512u : 192u;
+    unsigned reserve = prepare ? 512u : 192u;
     const unsigned return_offset = prepare ? 1u : 3u;
     const uint32_t end = prepare ? 0x85aa61u : 0x85aa7eu;
     if ((!prepare && entry != 0x85aa74u) || cpu != &g_cpu ||
@@ -123,8 +123,6 @@ static bool RippleWordPhaseClockReady(CpuState *cpu, uint32_t entry) {
         (cpu->host_return_valid != 0u && cpu->host_return_valid != 2u &&
          cpu->host_return_valid != 3u) ||
         !Lufia2DecompNmiHasInterruptOwner() || !Lufia2DecompFrameReturnCpuReady() ||
-        cpu->coprocessor_master_cycles != cpu->master_cycles ||
-        cpu->master_cycles > UINT64_MAX - reserve ||
         !g_snes->dma || !g_snes->apu || !g_snes->cart ||
         !g_snes->cart->rom || g_snes->cart->type != CART_LOROM ||
         g_snes->cart->romSize < 0x2aa7eu ||
@@ -135,26 +133,36 @@ static bool RippleWordPhaseClockReady(CpuState *cpu, uint32_t entry) {
         cpu->ram[cpu->S + return_offset] != 0x3bu ||
         cpu->ram[cpu->S + return_offset + 1u] != 0x8fu ||
         !Lufia2DecompFrameRangeAllows(entry, end, RippleWordPhaseHookOwned))
-        return false;
+        return 0u;
     for (unsigned channel = 0u; channel < 8u; ++channel)
         if (g_snes->dma->channel[channel].dmaActive)
-            return false;
+            return 0u;
     uint64_t phase, current;
     snes_refresh_state_get(&phase, &current);
-    if (phase >= 1364u || current != cpu->master_cycles)
-        return false;
+    if (phase >= 1364u || current > cpu->master_cycles || current != cpu->coprocessor_master_cycles)
+        return 0u;
+    const uint64_t deferred = cpu->master_cycles - current;
+    if (deferred) {
+        if (!prepare || !current || !g_snes->hdmaBeamOff || deferred >= 262u * 1364u)
+            return 0u;
+        /* The first timed opcode pays any refresh still owed after DMA. */
+        reserve += (unsigned)((phase + deferred) / 1364u) * 40u;
+    }
+    if (cpu->master_cycles > UINT64_MAX - reserve)
+        return 0u;
     const uint64_t deadline = Lufia2DecompFrameReturnDeadline();
     if (deadline && (deadline <= cpu->master_cycles ||
         deadline - cpu->master_cycles < reserve))
-        return false;
+        return 0u;
     const unsigned next_line = g_snes->vPos < 225u ? 225u : 262u;
     const uint64_t before_edge =
         (uint64_t)(next_line - g_snes->vPos) * 1364u - g_snes->hPos;
-    return reserve < before_edge && NmiSpanAvoidsHdma(g_snes, reserve, true);
+    return reserve < before_edge && NmiSpanAvoidsHdma(g_snes, reserve, true) ? reserve : 0u;
 }
 
 static void ActorBridgeRippleWordPhaseClock(CpuState *cpu, uint32_t entry) {
-    if (!RippleWordPhaseClockReady(cpu, entry))
+    const unsigned budget = RippleWordPhaseClockBudget(cpu, entry);
+    if (!budget)
         return;
     static const FixedSpanOpcode prepare[] = {
         {0xaa3du, 3u, 4u, 1u}, {0xaa40u, 1u, 4u, 2u},
@@ -183,7 +191,8 @@ static void ActorBridgeRippleWordPhaseClock(CpuState *cpu, uint32_t entry) {
         .timing = preparing ? prepare : finish,
         .count = preparing ? LUFIA2_NMI_RIPPLE_WORD_PREPARE_OPCODES
                            : LUFIA2_NMI_RIPPLE_WORD_FINISH_OPCODES,
-        .fetch_dispatch_opcode = g_snes->dma->hdmaPendingInit != 0u};
+        .fetch_dispatch_opcode = g_snes->dma->hdmaPendingInit != 0u ||
+            cpu->coprocessor_master_cycles != cpu->master_cycles};
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
@@ -195,7 +204,7 @@ static void ActorBridgeRippleWordPhaseClock(CpuState *cpu, uint32_t entry) {
     assert(clock.index == clock.count && !clock.remaining);
     assert(result.flow == LUFIA2_EXECUTION_BOUNDARY &&
         result.pc == (preparing ? 0x85aa61u : 0x85aa7eu));
-    assert(cpu->master_cycles - start <= (preparing ? 512u : 192u));
+    assert(cpu->master_cycles - start <= budget);
     ActorBridgeStore(cpu, &state);
     Lufia2DecompFrameReturnComplete(clock.count, clock.progress_mask);
     interp_bridge_pre_opcode_redirect(result.pc);

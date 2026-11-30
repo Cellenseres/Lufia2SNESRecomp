@@ -40,8 +40,10 @@ static inline void FetchFixedSpanOpcode(FixedSpanClock *clock) {
     const FixedSpanOpcode *timing = clock->timing + clock->index;
     const uint32_t pc = clock->bank | timing->pc;
     /* Preserve the untimed bus read made by the opcode loop before execution. */
-    if (clock->fetch_dispatch_opcode)
+    if (clock->fetch_dispatch_opcode) {
         (void)Lufia2DecompNmiReadByte(clock->cpu, pc);
+        clock->cpu->coprocessor_master_cycles = clock->cpu->master_cycles;
+    }
     if (!clock->fetch_dispatch_opcode && ((clock->opcode_span &&
          Lufia2DecompFetchRomOpcodeSpan(clock->cpu, clock->opcode_span, pc, timing->fetched)) ||
         Lufia2DecompPollFetchOpcode(clock->cpu, pc, timing->fetched))) {
