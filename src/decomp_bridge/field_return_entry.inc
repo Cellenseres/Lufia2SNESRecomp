@@ -188,6 +188,8 @@ typedef enum DirectFieldCallFlow {
 static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
     bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
+    if (site == 0x80cbaeu)
+        owns_hook = Lufia2DecompEventTimerStepHookOwned;
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
     if (site == 0x83bba1u)
         owns_hook = Lufia2DecompActorSlotPhaseHookOwned;
@@ -867,6 +869,47 @@ static DirectFieldCallFlow RunDirectFieldTriggerReturn(CpuState *cpu, uint32_t *
     return DIRECT_FIELD_CALL_NEXT;
 }
 #endif
+
+static void RunDirectEventTimerPrefix(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    static const struct {
+        uint32_t site;
+        uint16_t operand;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+    } prefix[] = {
+        {0x80cbaeu, 0x0000u, 0x8bu, 1u, 3u},
+        {0x80cbafu, 0x0000u, 0x08u, 1u, 3u},
+        {0x80cbb0u, 0x0010u, 0xc2u, 2u, 3u},
+        {0x80cbb2u, 0x1273u, 0x9cu, 3u, 4u},
+        {0x80cbb5u, 0x0002u, 0xa9u, 2u, 2u},
+        {0x80cbb7u, 0x05b5u, 0x1cu, 3u, 6u},
+        {0x80cbbau, 0x0000u, 0xa2u, 3u, 3u},
+    };
+    if (cpu->PB != 0x80u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x1273u))
+        return;
+
+    for (unsigned index = 0u; index < sizeof prefix / sizeof prefix[0]; ++index) {
+        const uint32_t site = prefix[index].site;
+        const unsigned length = prefix[index].length;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, length, *steps, step_cap))
+            return;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, prefix[index].opcode, length, &offset);
+        if (!cart)
+            return;
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (cart->rom[offset + byte] != (uint8_t)(prefix[index].operand >> (8u * (byte - 1u))))
+                return;
+        RunDirectFieldBoundary(cpu, &registers, site, prefix[index].opcode, prefix[index].cycles,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+    }
+}
 
 static int RunDirectFieldContactBoundary(Interp816 *registers, uint32_t site, uint8_t opcode) {
     if (site == 0x8381d8u)
@@ -1853,10 +1896,22 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_SLOT_CONTINUATION)
     if (*pc == 0x83bc20u && ResumeActorSlotEpilogue(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
-    if (*pc == 0x838081u)
-        return Lufia2DecompRunDirectFieldServices(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+    if (*pc == 0x838081u &&
+        Lufia2DecompRunDirectFieldServices(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
 #else
     (void)result;
+#endif
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT)
+    if (*pc == 0x80cbaeu && cpu->PB == 0x80u && cpu->ram &&
+        cpu->S >= 0x1f03u && cpu->S <= 0x1ffcu &&
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) == 0x8381ceu) {
+        const long step_cap = interp_step_cap();
+        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEventTimerStepHookOwned))
+            RunDirectEventTimerPrefix(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
+        if (*pc != 0x80cbaeu)
+            return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    }
 #endif
     return false;
 }

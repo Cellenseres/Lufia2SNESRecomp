@@ -22439,6 +22439,10 @@ RecompReturn Lufia2DecompBridge_81E38F(CpuState *cpu) {
 #include "battle_upkeep_clock.inc"
 #endif
 
+bool Lufia2DecompEventTimerStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return EventTimerStepHookOwned(pc, hook);
+}
+
 static bool EventTimerStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_EVENT_TIMER_STEPS)
     return hook == ActorBridgeEventTimerStep &&
