@@ -10,6 +10,7 @@ struct SnesRecompApuProgram;
 /* Decompiled sound driver replaces the interpreted SPC-700 program. */
 /* False when LUFIA2_SPC_INTERPRETED=1 keeps the interpreter. */
 bool Lufia2SpcNativeInstall(void);
+bool Lufia2SpcReferenceRequested(void);
 
 /* For hosts that register the program themselves. */
 const struct SnesRecompApuProgram *Lufia2SpcNativeProgram(void);

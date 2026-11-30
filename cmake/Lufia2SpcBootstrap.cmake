@@ -10,9 +10,13 @@ function(lufia2_prepare_spc_bootstrap sources_var core_root)
     endif()
 
     file(READ "${_input}" _text)
+    string(PREPEND _text "#include \"lufia2_spc_native.h\"\n")
     _snesrecomp_apu_program_edit(_text
         "static bool apu_program_cycle(Apu *apu);"
-        "static bool apu_program_cycle(Apu *apu);\nstatic unsigned RunNativeSpcTransfer(Apu *apu);")
+        "static bool apu_program_cycle(Apu *apu);\nstatic void PrepareNativeSpcTransfer(void);\nstatic unsigned RunNativeSpcTransfer(Apu *apu);")
+    _snesrecomp_apu_program_edit(_text
+        "  apu_clearPortQueue(apu);\n  return apu;"
+        "  apu_clearPortQueue(apu);\n  PrepareNativeSpcTransfer();\n  return apu;")
     _snesrecomp_apu_program_edit(_text
         "    apu->cpuCyclesLeft = apu_program_take_over(apu) ? 1 : spc_runOpcode(apu->spc);"
         [=[    if (apu_program_take_over(apu)) {
@@ -24,16 +28,30 @@ function(lufia2_prepare_spc_bootstrap sources_var core_root)
 
 unsigned Lufia2SpcResumeInstruction(Spc *spc);
 
-static unsigned RunNativeSpcTransfer(Apu *apu) {
-    if (!s_apu_program)
-        return spc_runOpcode(apu->spc);
-    const unsigned cycles = Lufia2SpcResumeInstruction(apu->spc);
-    if (cycles)
-        return cycles;
+static bool s_reference_spc;
 
-    fprintf(stderr, "[lufia2] missing native SPC instruction at $%04X\n",
-            (unsigned)apu->spc->pc);
+static void PrepareNativeSpcTransfer(void) {
+    if (s_apu_program)
+        return;
+    s_reference_spc = Lufia2SpcReferenceRequested();
+    if (!s_reference_spc)
+        Lufia2SpcNativeInstall();
+}
+
+static unsigned RunNativeSpcTransfer(Apu *apu) {
     extern bool g_fail;
+    if (s_apu_program) {
+        const unsigned cycles = Lufia2SpcResumeInstruction(apu->spc);
+        if (cycles)
+            return cycles;
+        fprintf(stderr, "[lufia2] missing native SPC instruction at $%04X\n",
+                (unsigned)apu->spc->pc);
+    } else {
+        if (s_reference_spc)
+            return spc_runOpcode(apu->spc);
+        if (!g_fail)
+            fprintf(stderr, "[lufia2] native SPC driver unavailable\n");
+    }
     g_fail = true;
     apu->spc->stopped = true;
     return 1u;
