@@ -65,7 +65,9 @@ static bool NmiClockWindowWithDeferredHdma(const CpuState *cpu, bool byte_index,
                 ((before_hdma && first != 0x808770u) ||
                  budget >= 1364u - g_snes->hPos + 1024u))))
             return false;
-        const bool supports_phase_crossing = prepares_inactive_dma || selects_scroll_dma ||
+        const bool runs_screen_fade = first == 0x8086c1u || first == 0x8086c6u ||
+            first == 0x8086dbu || first == 0x8086f2u;
+        const bool supports_phase_crossing = prepares_inactive_dma || selects_scroll_dma || runs_screen_fade ||
             resumes_callback_or_display || checks_upload_or_joypad || handles_tilemap_request ||
             first == 0x808770u || first == 0x8087a7u || first == 0x8087b2u || first == 0x8087f3u;
         if (NmiClockReachesPhaseEdge(g_snes, budget) &&

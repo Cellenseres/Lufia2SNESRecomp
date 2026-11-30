@@ -63,7 +63,7 @@ static void ActorBridgeScreenFadeStep(CpuState *cpu, uint32_t entry) {
     FixedSpanOpcode timing[LUFIA2_SCREEN_FADE_STEPS_MAX_OPCODES];
     const unsigned count = PrepareScreenFadeStepClock(cpu, entry, timing);
     FixedSpanClock clock = {.cpu = cpu, .bank = 0x800000u, .timing = timing,
-        .count = count};
+        .count = count, .fetch_dispatch_opcode = NmiClockReachesPhaseEdge(g_snes, budget)};
     const Lufia2Memory memory = {NmiClockRead, NmiClockWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);

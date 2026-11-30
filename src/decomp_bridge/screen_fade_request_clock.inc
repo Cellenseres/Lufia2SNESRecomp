@@ -11,8 +11,9 @@ static bool ScreenFadeRequestHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 
 static void ActorBridgeScreenFadeRequest(CpuState *cpu, uint32_t entry) {
     const uint32_t end = ScreenFadeRequestHookEnd(entry, ActorBridgeScreenFadeRequest);
+    const unsigned budget = 192u;
     if (!end || entry < 0x800000u || cpu != &g_cpu || cpu->m_flag != 1u ||
-        !NmiClockWindowWithDeferredHdma(cpu, cpu->x_flag != 0u, entry, end, 192u, 192u,
+        !NmiClockWindowWithDeferredHdma(cpu, cpu->x_flag != 0u, entry, end, budget, budget,
             true, ScreenFadeRequestHookOwned, true))
         return;
     const FixedSpanOpcode timing[] = {
@@ -20,7 +21,8 @@ static void ActorBridgeScreenFadeRequest(CpuState *cpu, uint32_t entry) {
         {0x86c4u, 2u, (uint8_t)(cpu->ram[0x0581u] & 0x80u ? 2u : 3u), 0u}
     };
     FixedSpanClock clock = {.cpu = cpu, .bank = 0x800000u,
-        .timing = timing, .count = LUFIA2_NMI_FADE_REQUEST_OPCODES};
+        .timing = timing, .count = LUFIA2_NMI_FADE_REQUEST_OPCODES,
+        .fetch_dispatch_opcode = NmiClockReachesPhaseEdge(g_snes, budget)};
     const Lufia2Memory memory = {NmiClockRead, NmiClockWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
