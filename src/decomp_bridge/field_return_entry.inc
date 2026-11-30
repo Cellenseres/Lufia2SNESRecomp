@@ -840,15 +840,19 @@ static bool RunDirectSpriteWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
 }
 #endif
 
-static bool RunDirectMenuWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
+static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = *pc;
-    const bool menu = site == 0x868b52u || site == 0x868b54u;
-    if ((!menu && site != 0x869756u && site != 0x869757u) ||
-        g_interp_bridge_pc_hook || Lufia2NativeObserversActive())
+    if (g_interp_bridge_pc_hook || Lufia2NativeObserversActive())
         return false;
 
-    const uint32_t return_site = menu ? 0x868b54u : 0x869757u;
+    uint32_t return_site = site;
+    switch (site) {
+    case 0x868b52u: return_site = 0x868b54u; break;
+    case 0x869756u: return_site = 0x869757u; break;
+    case 0x848d53u: case 0x868b54u: case 0x869757u: break;
+    default: return false;
+    }
     if (*pc != return_site) {
         if (!Lufia2DecompFrameRangeAllows(site, return_site, Lufia2DecompFrameRestoreHookOwned) ||
             !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
@@ -957,6 +961,12 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     case 0x869752u: case 0x869754u: case 0x869756u: case 0x869757u:
         poll = 0x869752u;
         break;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+    case 0x848d53u:
+        poll = 0x848d4fu;
+        owns = Lufia2NativeCounterWaitHookOwned;
+        break;
+#endif
     default: return false;
     }
     if (cpu != &g_cpu || !g_snes || !cpu->ram || g_snes->ram != cpu->ram ||
@@ -977,7 +987,7 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
                 write_epoch, dynamic_epoch, result);
 #endif
         if (*pc != poll && *pc != poll + 2u)
-            return RunDirectMenuWaitReturn(cpu, pc, steps, step_cap,
+            return RunDirectFrameWaitReturn(cpu, pc, steps, step_cap,
                 write_epoch, dynamic_epoch, result);
 #if defined(LUFIA2_HAVE_NATIVE_BOOT_NMI_WAIT) && defined(LUFIA2_HAVE_LOGO_WAIT_BATCH)
         if (*pc == 0x808084u) {
