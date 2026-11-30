@@ -52,6 +52,11 @@ static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
         (cpu->m_flag || cpu->x_flag || cpu->_flag_D ||
          !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x09b8u)))
         return false;
+    if (step->site >= 0x809e79u && step->site <= 0x809e80u &&
+        (!cpu->m_flag || cpu->x_flag ||
+         (step->site == 0x809e7bu &&
+          !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x09b9u))))
+        return false;
     if (step->site >= 0x809d51u && step->site <= 0x809d66u) {
         const bool word = step->site >= 0x809d5bu && step->site <= 0x809d61u;
         if (cpu->m_flag != !word || !Lufia2DecompIsWramByte((uint32_t)cpu->DB << 16 | 0x099bu))
@@ -124,6 +129,11 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         {0x809e73u, 0x09b7u, 0x8du, 3u, 5u},
         {0x809e76u, 0u, 0xa8u, 1u, 2u},
         {0x809e77u, 0x20u, 0xe2u, 2u, 3u},
+        {0x809e79u, 0x8eu, 0xa9u, 2u, 2u},
+        {0x809e7bu, 0x09b9u, 0x8du, 3u, 4u},
+        {0x809e7eu, 0u, 0x48u, 1u, 3u},
+        {0x809e7fu, 0u, 0xabu, 1u, 4u},
+        {0x809e80u, 0xfe7du, 0x82u, 3u, 4u},
         {0x809d31u, 0x0000u, 0x7bu, 1u, 2u},
         {0x809d3bu, 0xca14u, 0x7cu, 3u, 6u},
         {0x809d4cu, 0x1254u, 0xadu, 3u, 4u},
