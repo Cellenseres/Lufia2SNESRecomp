@@ -367,11 +367,9 @@ bool Lufia2DecompTextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return TextStepHookOwned(pc, hook);
 }
 
-bool Lufia2DecompDirectFieldTextReady(const CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
-    if (cpu != &g_cpu || !cpu->ram || cpu->PB != 0x80u || cpu->emulation ||
-        cpu->D || cpu->_flag_D || cpu->m_flag != 1u || !ActorBridgeSystemBank(cpu->DB) ||
-        (cpu->ram[0x099bu] & 0x8au) != 0x80u || cpu->ram[0x1259u] || cpu->ram[0x1d0ffu])
+static bool FieldTextBodyReady(const CpuState *cpu) {
+    if (cpu->ram[0x1259u] || cpu->ram[0x1d0ffu])
         return false;
     const uint16_t pointer = cpu->ram[0x09b7u] | (uint16_t)cpu->ram[0x09b8u] << 8;
     uint8_t next_byte;
@@ -390,8 +388,20 @@ bool Lufia2DecompDirectFieldTextReady(const CpuState *cpu) {
             elapsed < wait_frames;
     }
     return false;
+}
+#endif
+
+bool Lufia2DecompDirectFieldTextReady(const CpuState *cpu, bool *body_ready) {
+#if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
+    if (cpu != &g_cpu || !cpu->ram || cpu->PB != 0x80u || cpu->emulation ||
+        cpu->D || cpu->_flag_D || cpu->m_flag != 1u || !ActorBridgeSystemBank(cpu->DB) ||
+        (cpu->ram[0x099bu] & 0x8au) != 0x80u)
+        return false;
+    *body_ready = FieldTextBodyReady(cpu);
+    return true;
 #else
     (void)cpu;
+    (void)body_ready;
     return false;
 #endif
 }

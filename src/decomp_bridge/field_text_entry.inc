@@ -1,4 +1,4 @@
-bool Lufia2DecompDirectFieldTextReady(const CpuState *cpu);
+bool Lufia2DecompDirectFieldTextReady(const CpuState *cpu, bool *body_ready);
 bool Lufia2DecompTextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 
 static int RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
@@ -115,9 +115,10 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         {0x80bd38u, 0x80c7c2u, 3u}, {0x80bd31u, 0x848766u, 3u}
     };
 
+    bool body_ready;
     if (!cpu->ram || cpu->S < 0x1f08u || cpu->S > 0x1ffcu ||
         Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x838076u ||
-        !Lufia2DecompDirectFieldTextReady(cpu))
+        !Lufia2DecompDirectFieldTextReady(cpu, &body_ready))
         return DIRECT_FIELD_CALL_HANDOFF;
     const uint16_t field_stack = cpu->S;
 
@@ -126,6 +127,8 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
             return DIRECT_FIELD_CALL_NEXT;
         if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
             return DIRECT_FIELD_CALL_FINISHED;
+        if (!body_ready && *pc == 0x809cb8u)
+            return DIRECT_FIELD_CALL_HANDOFF;
         if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
             Lufia2DecompTextStepHookOwned))
             continue;
