@@ -2347,15 +2347,78 @@ static bool RunDirectEventTimerLoad(CpuState *cpu, uint32_t *pc, long *steps,
     return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
 }
 
+static bool RunDirectEventTimerLoopTail(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = 0x80cbf0u;
+    if (*pc != entry || cpu->PB != 0x80u || !cpu->m_flag || cpu->x_flag || cpu->X >= 8u)
+        return false;
+    static const uint8_t signature[] = {0xe8u, 0xe0u, 0x08u, 0x00u, 0x90u, 0xc7u};
+    static const unsigned lengths[] = {1u, 3u, 2u};
+    static const unsigned cycles[] = {2u, 3u, 2u};
+    Interp816 registers = DirectFieldRegisters(cpu, entry);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
+    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+        return false;
+    unsigned position = 0u;
+    for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
+        const uint32_t site = entry + position;
+        const unsigned length = lengths[index];
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, length, *steps, step_cap))
+            return false;
+        registers = DirectFieldRegisters(cpu, site);
+        const unsigned instruction_cycles = cycles[index] + (site == 0x80cbf4u && !cpu->_flag_C);
+        RunDirectFieldBoundary(cpu, &registers, site, signature[position], instruction_cycles,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+        position += length;
+    }
+    return false;
+}
+
+static int RunEventTimerLongReturn(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunReturn(registers, site, opcode, true, registers->mf, true);
+}
+
+static bool RunDirectEventTimerReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t site = 0x80cc25u;
+    if (*pc != site || cpu->PB != 0x80u || cpu->S > 0x1ffcu ||
+        !DirectFieldBoundaryReady(cpu, site, 1u, *steps, step_cap) ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x8381ceu)
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned offset;
+    if (!Lufia2DecompPlainRomOpcode(&registers, site, 0x6bu, 1u, &offset))
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, site, 0x6bu, 6u,
+        steps, write_epoch, dynamic_epoch, RunEventTimerLongReturn);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+}
+
 static bool RunDirectEventTimerBody(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     for (unsigned phase = 0u; phase < 12u; ++phase) {
         if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
             return true;
         const uint32_t site = *pc;
+        const uint64_t clock = cpu->master_cycles;
+        if (site == 0x80cc25u)
+            return RunDirectEventTimerReturn(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+        if (site == 0x80cbf0u) {
+            if (RunDirectEventTimerLoopTail(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if (cpu->master_cycles == clock)
+                return false;
+            continue;
+        }
         if (site != 0x80cbbdu && site != 0x80cbf6u && site != 0x80cbf9u && site != 0x80cc09u)
             return false;
-        const uint64_t clock = cpu->master_cycles;
         if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEventTimerStepHookOwned) &&
             site == 0x80cbbdu &&
             RunDirectEventTimerLoad(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result)) {
