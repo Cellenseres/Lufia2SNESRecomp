@@ -63,7 +63,7 @@ static bool FieldTriggerWholeHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
         return true;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_TRIGGER_FRONTS)
-    if (FieldTriggerFrontHookOwned(pc, hook))
+    if (Lufia2DecompFieldTriggerFrontHookOwned(pc, hook))
         return true;
 #endif
     return false;

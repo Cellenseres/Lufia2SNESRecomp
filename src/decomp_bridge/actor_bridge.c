@@ -4902,7 +4902,7 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
     static const uint32_t trigger_fronts[] = {0x8381c6u, 0x8381cfu, 0x8381dbu, 0x8381fau};
     for (unsigned i = 0u; i < sizeof trigger_fronts / sizeof *trigger_fronts; ++i) {
         const uint32_t entry = trigger_fronts[i];
-        if (Lufia2DecompFrameRangeAllows(entry, entry + 1u, FieldTriggerFrontHookOwned))
+        if (Lufia2DecompFrameRangeAllows(entry, entry + 1u, Lufia2DecompFieldTriggerFrontHookOwned))
             interp_bridge_set_pre_opcode_hook(entry, ActorBridgeFieldTriggerFront);
     }
 #endif

@@ -2,7 +2,7 @@ enum { FIELD_TRIGGER_FRONT_MAX_OPCODES = 20u };
 
 static void ActorBridgeFieldTriggerFront(CpuState *cpu, uint32_t entry);
 
-static bool FieldTriggerFrontHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+bool Lufia2DecompFieldTriggerFrontHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return (pc == 0x8381c6u || pc == 0x8381cfu || pc == 0x8381dbu || pc == 0x8381fau) &&
         hook == ActorBridgeFieldTriggerFront;
 }

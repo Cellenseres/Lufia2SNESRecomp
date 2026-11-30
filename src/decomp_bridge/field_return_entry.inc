@@ -517,6 +517,30 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
 }
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (cpu->PB != 0x83u || cpu->S < 0x1f20u || cpu->S > 0x1ffdu ||
+        cpu->ram[cpu->S + 1u] != 0x8eu || cpu->ram[cpu->S + 2u] != 0x80u ||
+        !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompFieldTriggerFrontHookOwned) || *pc != 0x8381cbu)
+        return false;
+
+    const DirectFieldCallFlow timers = RunDirectFieldCall(cpu, pc, 0x80cbaeu, 3u,
+        steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+    if (timers != DIRECT_FIELD_CALL_NEXT)
+        return timers == DIRECT_FIELD_CALL_FINISHED;
+
+    if (cpu->PB == 0x83u && *pc == 0x8381cfu &&
+        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompFieldTriggerFrontHookOwned) && *pc == 0x8381fau)
+        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompFieldTriggerFrontHookOwned);
+    return false;
+}
+#endif
+
 static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
@@ -560,6 +584,11 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
             return actor == DIRECT_FIELD_CALL_FINISHED;
 #endif
         }
+#endif
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT)
+        if (flow == DIRECT_FIELD_CALL_HANDOFF && site == 0x83808cu && *pc == 0x8381c6u)
+            return RunDirectFieldTriggerFront(cpu, pc, steps, step_cap,
+                write_epoch, dynamic_epoch, result);
 #endif
         return flow == DIRECT_FIELD_CALL_FINISHED;
     }
