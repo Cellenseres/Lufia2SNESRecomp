@@ -379,8 +379,17 @@ bool Lufia2DecompDirectFieldTextReady(const CpuState *cpu) {
         return false;
     if (cpu->ram[0x099bu] & 1u)
         return next_byte >= 0x10u && next_byte < 0x80u;
-    const unsigned actor = cpu->ram[0x1269u];
-    return next_byte == 0x33u && actor < 0x80u && (cpu->ram[0x0622u + actor] & 0x88u);
+    if (next_byte == 0x33u) {
+        const unsigned actor = cpu->ram[0x1269u];
+        return actor < 0x80u && (cpu->ram[0x0622u + actor] & 0x88u);
+    }
+    if (next_byte == 0x37u && pointer < UINT16_MAX) {
+        uint8_t wait_frames;
+        const unsigned elapsed = (cpu->ram[0x099bu] & 0x20u) ? cpu->ram[0x42u] : 0u;
+        return TextGuestByte(cpu, cpu->ram[0x09b9u], (uint16_t)(pointer + 1u), &wait_frames) &&
+            elapsed < wait_frames;
+    }
+    return false;
 #else
     (void)cpu;
     return false;
