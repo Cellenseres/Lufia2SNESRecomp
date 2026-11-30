@@ -1525,6 +1525,30 @@ static bool RunDirectBattleEffectSlotHead(CpuState *cpu, uint32_t *pc, long *ste
     ++*steps;
     return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
 }
+static bool RunDirectBattleEffectSlots(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const long step_cap = interp_step_cap();
+    for (unsigned slot = 0u; slot < 30u; ++slot) {
+        const uint64_t prior_clock = cpu->master_cycles;
+        if (*pc == 0x818aaau &&
+            RunDirectBattleEffectSlotCursor(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc == 0x818a7eu) {
+            if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEffectSlotHookOwned)) {
+                if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+                    return true;
+            }
+            if (*pc == 0x818a7eu) {
+                if (RunDirectBattleEffectSlotHead(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+                    return true;
+            }
+        }
+        if ((*pc != 0x818aaau && *pc != 0x818a7eu) || cpu->master_cycles == prior_clock)
+            break;
+    }
+    return false;
+}
+
 #endif
 
 static DirectFieldCallFlow RunDirectBattleInputFilter(CpuState *cpu, uint32_t *pc,
@@ -1713,8 +1737,8 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     if (*pc == 0x85ec9au) {
         const bool finished = RunDirectBattleInput(cpu, pc, steps, write_epoch, dynamic_epoch, result);
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
-        if (!finished && *pc == 0x818aaau)
-            return RunDirectBattleEffectSlotCursor(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+        if (!finished && (*pc == 0x818aaau || *pc == 0x818a7eu))
+            return RunDirectBattleEffectSlots(cpu, pc, steps, write_epoch, dynamic_epoch, result);
 #endif
         return finished;
     }
