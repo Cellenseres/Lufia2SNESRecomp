@@ -59,7 +59,7 @@ static uint16_t DirectWord(const CpuState *cpu, uint8_t offset) {
 }
 
 /* Holding the frame count stops the clock at 255:59:59. */
-static void HoldPlayTime(CpuState *cpu, uint32_t pc24) {
+void Lufia2HoldPlayTime(CpuState *cpu, uint32_t pc24) {
     (void)cpu;
     (void)pc24;
     if (g_ram[PLAY_TIME_HOURS] == PLAY_TIME_MAX_HOURS &&
@@ -122,6 +122,6 @@ static void WidenHourDigits(CpuState *cpu, uint32_t pc24) {
 }
 
 void Lufia2PlayTimeInstall(void) {
-    Lufia2DecompSetPlayTimeTickEvent(HoldPlayTime);
+    Lufia2DecompSetPlayTimeTickEvent(Lufia2HoldPlayTime);
     Lufia2DecompSetMenuNumberEvent(WidenHourDigits);
 }

@@ -70,6 +70,7 @@ static RecompReturn ActorBridgeTimedMessageCopy(CpuState *cpu);
 extern Snes *g_snes;
 #if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_WIDTH)
 #include "lufia2/nmi_finish.h"
+#include "lufia2_play_time.h"
 #include "decomp_bridge/nmi_owner.h"
 #endif
 #endif
@@ -3007,9 +3008,14 @@ static void ActorBridgeNmiResume(CpuState *cpu, uint32_t pc) {
 }
 
 #if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_WIDTH)
+bool Lufia2DecompNmiTickReady(const CpuState *cpu) {
+    return g_snes && g_snes->inNmi && cpu->ram && !cpu->emulation &&
+        cpu->PB == 0x80u && cpu->m_flag <= 1u && cpu->x_flag <= 1u &&
+        cpu->master_cycles <= UINT64_MAX - 64u;
+}
+
 static void ActorBridgeNmiPrepareFrameRestore(CpuState *cpu, uint32_t pc) {
-    if (pc != 0x808699u || !g_snes || !g_snes->inNmi || !cpu->ram || cpu->emulation ||
-        cpu->PB != 0x80u || cpu->master_cycles > UINT64_MAX - 64u ||
+    if (pc != 0x808699u || !Lufia2DecompNmiTickReady(cpu) ||
         !Lufia2DecompNmiHasInterruptOwner())
         return;
     Lufia2CpuState state;
@@ -3128,6 +3134,11 @@ uint32_t Lufia2DecompNmiTimedHookEnd(uint32_t pc, InterpPreOpcodeHook hook) {
 }
 
 bool Lufia2DecompNmiResumeHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_WIDTH)
+    if ((pc & 0x7fffffu) == 0x008699u)
+        return hook == Lufia2DecompPlayTimeTick &&
+            Lufia2DecompPlayTimeTickMatches(Lufia2HoldPlayTime, ActorBridgeNmiPrepareFrameRestore);
+#endif
     if (hook != ActorBridgeNmiResume)
         return false;
     switch (pc & 0x7fffffu) {

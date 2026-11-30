@@ -240,6 +240,10 @@ static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *
             if (RunDirectNmiOwnedHook(cpu, pc, steps))
                 continue;
             return 0;
+#if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK)
+        case 0x808699u:
+            return Lufia2DecompRunDirectNmiReturn(cpu, pc, steps);
+#endif
         case 0x808650u: target = 0x800067u; break;
         case 0x808657u: target = 0x80006cu; break;
         case 0x80865eu: target = 0x8087a7u; break;
@@ -253,20 +257,24 @@ static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *
 #endif
 }
 #if defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-static void Lufia2DecompResumeDirectNmiDisplay(Interp816 *registers, CpuState *cpu, long *steps) {
+static bool Lufia2DecompResumeDirectNmiDisplay(Interp816 *registers, CpuState *cpu, long *steps) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
     (void)registers;
     (void)cpu;
     (void)steps;
+    return false;
 #else
     uint32_t display_pc = 0x808664u;
     long display_steps = *steps + 1;
     sync_interp_to_cpu(registers, cpu);
-    if (RunDirectNmiOwnedHook(cpu, &display_pc, &display_steps)) {
+    if (Lufia2DecompRunDirectNmiCallbacks(cpu, &display_pc, &display_steps))
+        return true;
+    if (display_pc != 0x808664u) {
         sync_cpu_to_interp(cpu, registers);
         registers->pc = (uint16_t)display_pc;
         *steps = display_steps - 1;
     }
+    return false;
 #endif
 }
 #endif
@@ -279,7 +287,12 @@ static bool Lufia2DecompRunDirectNmiReturn(CpuState *cpu, uint32_t *pc, long *st
     (void)steps;
     return false;
 #else
-    if (!RunDirectNmiOwnedHook(cpu, pc, steps) || *pc != 0x8086bfu ||
+    if (*pc == 0x808699u &&
+        (*steps >= interp_step_cap() || !Lufia2DecompNmiTickReady(cpu) ||
+         !Lufia2DecompFrameRangeAllows(*pc, 0x80869bu, Lufia2DecompNmiResumeHookOwned) ||
+         !RunDirectNmiOwnedHook(cpu, pc, steps)))
+        return false;
+    if (*pc != 0x80869bu || !RunDirectNmiOwnedHook(cpu, pc, steps) || *pc != 0x8086bfu ||
         *steps >= interp_step_cap() || cpu->S < 0x1f02u || cpu->S > 0x1ffcu ||
         !Lufia2DecompFrameRangeQuiet(*pc, *pc + 1u))
         return false;

@@ -1,6 +1,7 @@
 #ifndef LUFIA2_DECOMP_HOST_EVENTS_H
 #define LUFIA2_DECOMP_HOST_EVENTS_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 typedef struct CpuState CpuState;
@@ -16,6 +17,8 @@ typedef void (*Lufia2DecompPlayTimeTickEvent)(CpuState *, uint32_t);
 void Lufia2DecompSetPlayTimeTickEvent(Lufia2DecompPlayTimeTickEvent callback);
 void Lufia2DecompSetPlayTimeTickContinuation(Lufia2DecompPlayTimeTickEvent callback);
 void Lufia2DecompPlayTimeTick(CpuState *cpu, uint32_t pc);
+bool Lufia2DecompPlayTimeTickMatches(Lufia2DecompPlayTimeTickEvent builtin,
+    Lufia2DecompPlayTimeTickEvent continuation);
 
 /* Resolved value pointer and digit start, before PHY at $80:8922. */
 typedef void (*Lufia2DecompMenuNumberEvent)(CpuState *, uint32_t);

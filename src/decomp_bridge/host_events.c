@@ -114,6 +114,13 @@ void Lufia2DecompPlayTimeTick(CpuState *cpu, uint32_t pc) {
         play_time_tick_continuation(cpu, pc);
 }
 
+bool Lufia2DecompPlayTimeTickMatches(Lufia2DecompPlayTimeTickEvent builtin,
+    Lufia2DecompPlayTimeTickEvent continuation) {
+    return play_time_tick_continuation == continuation &&
+        (!play_time_tick_event.count || (play_time_tick_event.count == 1u &&
+                                         play_time_tick_event.callbacks[0] == builtin));
+}
+
 void Lufia2DecompSetPlayTimeTickContinuation(Lufia2DecompPlayTimeTickEvent callback) {
     play_time_tick_continuation = callback;
 }

@@ -5648,7 +5648,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls AND
                    _nmi_restore_width AND _nmi_display_clock)
                     string(PREPEND _text
-                        "#include \"cpu_state.h\"\n#include \"interp816.h\"\nstatic void Lufia2DecompResumeDirectNmiDisplay(Interp816 *, CpuState *, long *);\n")
+                        "#include \"cpu_state.h\"\n#include \"interp816.h\"\nstatic bool Lufia2DecompResumeDirectNmiDisplay(Interp816 *, CpuState *, long *);\n")
                     set(_nmi_fade_return [=[
                 in.k  = (uint8)((ret >> 16) & 0xFF);
                 in.pc = (uint16)(ret & 0xFFFF);
@@ -5663,8 +5663,9 @@ function(lufia2_add_nmi_continuations target core_root)
                 if (stop_on_rti && entry_pc24 == 0x00862du && !yield_pc && !n_stop &&
                     pc_before == 0x808661u && ret == 0x808664u &&
                     !in.waiting && !in.stopped && !in.nmiWanted && !in.irqWanted &&
-                    Lufia2DecompDirectNmiContinuationAvailable())
-                    Lufia2DecompResumeDirectNmiDisplay(&in, cpu, &steps);
+                    Lufia2DecompDirectNmiContinuationAvailable() &&
+                    Lufia2DecompResumeDirectNmiDisplay(&in, cpu, &steps))
+                    return 1;
 ]=] _text "${_text}")
                 endif()
                 if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls AND
@@ -5684,14 +5685,16 @@ function(lufia2_add_nmi_continuations target core_root)
                 Lufia2DecompFrameReturnContinue(&steps, auto_quiescent,
                     &progress_write_epoch, &progress_dynamic_epoch);
                 if (stop_on_rti && entry_pc24 == 0x00862du && !yield_pc && !n_stop &&
-                    pc_before == 0x808699u && in.k == 0x80u && in.pc == 0x869bu &&
+                    ((pc_before == 0x808699u && in.pc == 0x869bu) ||
+                     (pc_before == 0x808664u && in.pc == 0x8699u)) && in.k == 0x80u &&
                     !in.waiting && !in.stopped && !in.nmiWanted && !in.irqWanted &&
                     Lufia2DecompDirectNmiContinuationAvailable()) {
-                    uint32_t restore_pc = 0x80869bu;
+                    const uint32_t resume_pc = 0x800000u | in.pc;
+                    uint32_t restore_pc = resume_pc;
                     long restore_steps = steps + 1;
                     if (Lufia2DecompRunDirectNmiReturn(cpu, &restore_pc, &restore_steps))
                         return 1;
-                    if (restore_pc != 0x80869bu) {
+                    if (restore_pc != resume_pc) {
                         sync_cpu_to_interp(cpu, &in);
                         in.k = (uint8_t)(restore_pc >> 16);
                         in.pc = (uint16_t)restore_pc;
