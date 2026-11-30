@@ -13,8 +13,9 @@ static bool NmiUploadCheckHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 
 static void ActorBridgeNmiUploadCheck(CpuState *cpu, uint32_t entry) {
     const uint32_t end = NmiUploadCheckHookEnd(entry, ActorBridgeNmiUploadCheck);
+    const unsigned budget = 128u;
     if (!end || cpu != &g_cpu || cpu->m_flag != 1u || cpu->x_flag ||
-        !NmiClockWindow(cpu, false, entry, end, 128u, 128u,
+        !NmiClockWindow(cpu, false, entry, end, budget, budget,
             true, NmiUploadCheckHookOwned))
         return;
     const uint8_t request = cpu->ram[entry == 0x808706u ? 0x72u : 0x73u];
@@ -24,7 +25,8 @@ static void ActorBridgeNmiUploadCheck(CpuState *cpu, uint32_t entry) {
         {(uint16_t)(entry + 4u), 2u, (uint8_t)(request & 0xc0u ? 2u : 3u), 0u}
     };
     FixedSpanClock clock = {.cpu = cpu, .bank = 0x800000u,
-        .timing = timing, .count = LUFIA2_NMI_UPLOAD_CHECK_OPCODES};
+        .timing = timing, .count = LUFIA2_NMI_UPLOAD_CHECK_OPCODES,
+        .fetch_dispatch_opcode = NmiClockReachesPhaseEdge(g_snes, budget)};
     const Lufia2Memory memory = {NmiClockRead, NmiClockWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);

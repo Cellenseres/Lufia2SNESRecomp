@@ -23,8 +23,9 @@ static bool NmiTilemapStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 
 static void ActorBridgeNmiTilemapStep(CpuState *cpu, uint32_t entry) {
     const uint32_t end = NmiTilemapStepHookEnd(entry, ActorBridgeNmiTilemapStep);
+    const unsigned budget = 256u;
     if (!end || entry < 0x800000u || cpu != &g_cpu || cpu->m_flag != 1u ||
-        cpu->x_flag || !NmiClockWindowWithDeferredHdma(cpu, false, entry, end, 256u, 256u,
+        cpu->x_flag || !NmiClockWindowWithDeferredHdma(cpu, false, entry, end, budget, budget,
             true, NmiTilemapStepHookOwned, true))
         return;
     FixedSpanOpcode timing[LUFIA2_NMI_TILEMAP_HEADER_OPCODES];
@@ -51,7 +52,8 @@ static void ActorBridgeNmiTilemapStep(CpuState *cpu, uint32_t entry) {
             (uint8_t)(requests & mask ? 2u : 3u), 0u};
     }
     FixedSpanClock clock = {.cpu = cpu, .bank = 0x800000u,
-        .timing = timing, .count = count};
+        .timing = timing, .count = count,
+        .fetch_dispatch_opcode = NmiClockReachesPhaseEdge(g_snes, budget)};
     const Lufia2Memory memory = {NmiClockRead, NmiClockWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);

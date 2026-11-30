@@ -23,9 +23,10 @@ static uint8_t NmiJoypadGateRead(void *context, uint32_t address) {
 }
 
 static void ActorBridgeNmiJoypadGate(CpuState *cpu, uint32_t entry) {
+    const unsigned budget = 128u;
     if (!NmiJoypadGateHookEnd(entry, ActorBridgeNmiJoypadGate) ||
         cpu != &g_cpu || cpu->m_flag != 1u || cpu->x_flag > 1u ||
-        !NmiClockWindow(cpu, cpu->x_flag != 0u, entry, 0x80876bu, 128u, 128u,
+        !NmiClockWindow(cpu, cpu->x_flag != 0u, entry, 0x80876bu, budget, budget,
             true, NmiJoypadGateHookOwned))
         return;
     const uint64_t start = cpu->master_cycles;
@@ -34,7 +35,8 @@ static void ActorBridgeNmiJoypadGate(CpuState *cpu, uint32_t entry) {
     clock.timing[1] = (FixedSpanOpcode){0x8768u, 1u, 2u, 0u};
     clock.timing[2] = (FixedSpanOpcode){0x8769u, 2u, 2u, 0u};
     clock.bus = (FixedSpanClock){.cpu = cpu, .bank = 0x800000u,
-        .timing = clock.timing, .count = LUFIA2_NMI_JOYPAD_GATE_OPCODES};
+        .timing = clock.timing, .count = LUFIA2_NMI_JOYPAD_GATE_OPCODES,
+        .fetch_dispatch_opcode = NmiClockReachesPhaseEdge(g_snes, budget)};
     const Lufia2Memory memory = {NmiJoypadGateRead, NULL, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
@@ -44,7 +46,7 @@ static void ActorBridgeNmiJoypadGate(CpuState *cpu, uint32_t entry) {
     assert(result.flow == LUFIA2_EXECUTION_BOUNDARY &&
         (result.pc == entry || result.pc == 0x80876bu));
     ActorBridgeStore(cpu, &state);
-    assert(cpu->master_cycles - start <= 128u);
+    assert(cpu->master_cycles - start <= budget);
     Lufia2DecompFrameReturnComplete(clock.bus.count, clock.bus.progress_mask);
     interp_bridge_pre_opcode_redirect(result.pc);
 }
