@@ -4,7 +4,7 @@ enum { EFFECT_SLOT_COUNTER_ADDRESS = 0x15ebu };
 
 static void ActorBridgeEffectSlotStep(CpuState *cpu, uint32_t entry);
 
-static bool EffectSlotHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+bool Lufia2DecompEffectSlotHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return hook == ActorBridgeEffectSlotStep &&
         (pc == 0x818a7eu || pc == 0x818ac1u ||
          pc == 0x818aaau || pc == 0x818b1bu
@@ -102,11 +102,11 @@ static bool EffectSlotClockSupported(const CpuState *cpu, uint32_t entry,
             EffectSlotClockBudget(cpu, entry, advance)))
         return false;
     if (!Lufia2DecompFrameRangeAllows(entry, entry + (advance ? 15u : 14u),
-                                     EffectSlotHookOwned))
+                                     Lufia2DecompEffectSlotHookOwned))
         return false;
     if (!advance && (!cpu->ram[cpu->Y] || cpu->ram[cpu->Y + 1u] != 1u)) {
         const uint32_t cursor = actors ? 0x818b1bu : 0x818aaau;
-        if (!Lufia2DecompFrameRangeAllows(cursor, cursor + 15u, EffectSlotHookOwned))
+        if (!Lufia2DecompFrameRangeAllows(cursor, cursor + 15u, Lufia2DecompEffectSlotHookOwned))
             return false;
     }
     return true;
@@ -118,7 +118,7 @@ static bool EffectSlotCursorClockSupported(const CpuState *cpu, uint32_t entry,
     return EffectSlotClockContextSupported(cpu, entry, actors, true) &&
         EffectSlotClockWindowSupported(cpu, entry,
             10u * cpu_region_speed(entry) + 30u) &&
-        Lufia2DecompFrameRangeAllows(entry, entry + 10u, EffectSlotHookOwned);
+        Lufia2DecompFrameRangeAllows(entry, entry + 10u, Lufia2DecompEffectSlotHookOwned);
 }
 #endif
 
@@ -128,7 +128,7 @@ static bool EffectSlotHeaderClockSupported(const CpuState *cpu, uint32_t entry,
     return EffectSlotClockContextSupported(cpu, entry, actors, false) &&
         EffectSlotClockWindowSupported(cpu, entry,
             EffectSlotHeaderBudget(cpu, cpu_region_speed(entry))) &&
-        Lufia2DecompFrameRangeAllows(entry, entry + 14u, EffectSlotHookOwned);
+        Lufia2DecompFrameRangeAllows(entry, entry + 14u, Lufia2DecompEffectSlotHookOwned);
 }
 #endif
 
@@ -157,7 +157,7 @@ static void EffectSlotCounterStep(CpuState *cpu, uint32_t entry) {
     const bool repeats = cpu->ram[EFFECT_SLOT_COUNTER_ADDRESS] != 1u;
     const unsigned budget = 5u * cpu_region_speed(entry) + (repeats ? 28u : 22u);
     if (!EffectSlotClockWindowSupported(cpu, entry, budget) ||
-        !Lufia2DecompFrameRangeAllows(entry, entry + 5u, EffectSlotHookOwned) ||
+        !Lufia2DecompFrameRangeAllows(entry, entry + 5u, Lufia2DecompEffectSlotHookOwned) ||
         Lufia2DecompFrameSpanBudget(entry, entry + 5u, ActorBridgeEffectSlotStep) < 2u)
         return;
     static const FixedSpanOpcode timing[2][2][2] = {
