@@ -1294,6 +1294,82 @@ static bool RunDirectMenuCursorPrefix(CpuState *cpu, uint32_t *pc, long *steps,
     return true;
 }
 
+#if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
+static bool RunDirectMenuButtonsMasks(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    for (unsigned span = 0u; span < 13u; ++span) {
+        const uint32_t site = *pc;
+        const bool returning = site == 0x828c35u;
+        if (!returning && (site < 0x828b51u || site >= 0x828c35u || (site - 0x828b51u) % 19u))
+            return false;
+        const uint32_t end = returning ? 0x828c43u : 0x828c35u;
+        if (!DirectFieldBoundaryReady(cpu, site, end - site, *steps, step_cap) ||
+            (returning && step_cap - *steps < 6))
+            return false;
+
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        const uint64_t saved_coprocessor = cpu->coprocessor_master_cycles;
+        const uint64_t saved_bus_master = s_interp_bus_master;
+        const unsigned saved_bus_cycles = s_interp_bus_cycles;
+        s_interp_bus_master = 0u;
+        s_interp_bus_cycles = 0u;
+        s_interp_bus_timing_active = 1;
+        cpu->coprocessor_master_cycles = cpu->master_cycles;
+        long tail_steps;
+        const int cycles = returning
+            ? RunMenuButtonBoundary(&registers, cpu, site, 0xadu, *dynamic_epoch, *write_epoch, &tail_steps, true)
+            : RunMenuButtonMasks(&registers, cpu, site, 0xa9u, *dynamic_epoch, *write_epoch,
+                step_cap - *steps, &tail_steps, true);
+        s_interp_bus_timing_active = 0;
+        if (!cycles) {
+            cpu->coprocessor_master_cycles = saved_coprocessor;
+            s_interp_bus_master = saved_bus_master;
+            s_interp_bus_cycles = saved_bus_cycles;
+            return false;
+        }
+        *write_epoch = g_interp_bridge_write_epoch;
+        *dynamic_epoch = s_interp_dynamic_progress_epoch;
+        *steps = (tail_steps < 0 ? *steps - tail_steps : tail_steps) + 1;
+        sync_interp_to_cpu(&registers, cpu);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+        if (returning)
+            return RunDirectMenuRedraw(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+    }
+    return false;
+}
+
+#endif
+
+static bool RunDirectMenuButtonsReset(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x828b4bu || cpu->PB != 0x82u || !cpu->m_flag ||
+        !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x14acu))
+        return false;
+    for (unsigned byte = 0u; byte < 2u; ++byte) {
+        const uint32_t site = 0x828b4bu + 3u * byte;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, 3u, *steps, step_cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x9cu, 3u, &offset);
+        if (!cart || cart->rom[offset + 1u] != 0xabu + byte || cart->rom[offset + 2u] != 0x14u)
+            return false;
+        RunDirectFieldBoundary(cpu, &registers, site, 0x9cu, 4u,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+    }
+#if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
+    return RunDirectMenuButtonsMasks(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+#else
+    return false;
+#endif
+}
+
 static bool RunDirectMenuInputResume(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if ((*pc != 0x828b40u && *pc != 0x828b0cu && *pc != 0x828b1cu && *pc != 0x828b20u) ||
@@ -1341,6 +1417,8 @@ static bool RunDirectMenuInputResume(CpuState *cpu, uint32_t *pc, long *steps,
     if (flow == DIRECT_FIELD_CALL_FINISHED ||
         FinishDirectWait(cpu, *pc, *steps, step_cap, result))
         return true;
+    if (flow == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x828b4bu)
+        return RunDirectMenuButtonsReset(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
     return flow == DIRECT_FIELD_CALL_NEXT &&
         RunDirectMenuRedraw(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
 }

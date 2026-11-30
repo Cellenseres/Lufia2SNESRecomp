@@ -2305,6 +2305,7 @@ function(lufia2_add_nmi_continuations target core_root)
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_glyph_span.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_glyph_variants_span.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_decimal_span.inc\"\n"
+                        "#define LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS 1\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_buttons_span.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_palette_copy_span.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_multiply_span.inc\"\n"

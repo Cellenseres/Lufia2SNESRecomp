@@ -1,5 +1,5 @@
 static int RunMenuButtonMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                uint64_t dynamic_epoch, uint64_t write_epoch, long room, long *tail_steps) {
+                                uint64_t dynamic_epoch, uint64_t write_epoch, long room, long *tail_steps, bool probe_first) {
     const uint32_t first = 0x828b51u;
     const uint32_t end = 0x828c35u;
     const uint32_t bank = (uint32_t)registers->db << 16;
@@ -41,7 +41,7 @@ static int RunMenuButtonMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, 
         const uint32_t site = pc + 19u * index;
         for (unsigned test = 0; test < 2; ++test) {
             const uint32_t start = site + 6u * test;
-            Lufia2SpanFetch(registers, start, 2u, index != 0u || test != 0u);
+            Lufia2SpanFetch(registers, start, 2u, probe_first || index != 0u || test != 0u);
             Lufia2DecompApplyOperand(registers, 0xa9u, mask, true);
             Lufia2SpanAccountInstruction(cpu, 2u);
 
@@ -93,7 +93,7 @@ static int RunMenuButtonMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, 
 }
 
 static int RunMenuButtonBoundary(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                   uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+                                   uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const bool reset = pc == 0x828b4bu;
     const uint32_t bank = (uint32_t)registers->db << 16;
     if ((!reset && pc != 0x828c35u) || opcode != (reset ? 0x9cu : 0xadu) ||
@@ -131,7 +131,7 @@ static int RunMenuButtonBoundary(Interp816 *registers, CpuState *cpu, uint32_t p
     long executed = 0;
     for (unsigned byte = 0; byte < 2; ++byte) {
         const uint32_t start = pc + 5u * byte;
-        Lufia2SpanFetch(registers, start, 3u, byte != 0u);
+        Lufia2SpanFetch(registers, start, 3u, probe_first || byte != 0u);
         const uint8_t pressed = registers->read(registers->mem, bank | (0x14abu + byte));
         Lufia2DecompApplyOperand(registers, 0xa9u, pressed, true);
         Lufia2SpanAccountInstruction(cpu, 4u);
@@ -173,7 +173,7 @@ static int Lufia2DecompRunMenuButtons(Interp816 *registers, CpuState *cpu, uint3
     if (pc == 0x828b4bu || pc == 0x828c35u) {
         if (room < (pc == 0x828b4bu ? 2 : 6))
             return 0;
-        return RunMenuButtonBoundary(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps);
+        return RunMenuButtonBoundary(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
     }
-    return RunMenuButtonMasks(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, room, tail_steps);
+    return RunMenuButtonMasks(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, room, tail_steps, false);
 }
