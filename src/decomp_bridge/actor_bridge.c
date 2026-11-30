@@ -3371,6 +3371,16 @@ static const FixedSpanOpcode actor_record_offset_timing[] = {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_RESULT_STEPS)
 #include "battle_result_clock.inc"
 #endif
+
+bool Lufia2DecompBattleResultHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_RESULT_STEPS)
+    return ResultPhaseHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_MARKER_SPANS)
 static void ActorBridgeTargetMarkerRecords(CpuState *cpu, uint32_t entry);
 #include "battle_target_marker_clock.inc"
