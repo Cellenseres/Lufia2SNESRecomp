@@ -759,7 +759,7 @@ static bool SchedulerWaitHasHook(uint32_t pc,
 
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
 #if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
-static bool RunDirectMenuWaitSetup(CpuState *cpu, uint32_t *pc, long *steps,
+static bool RunDirectMenuWait(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (cpu != &g_cpu || !g_snes || !cpu->ram || g_snes->ram != cpu->ram ||
         cpu->PB != 0x86u || cpu->emulation || g_snes->inNmi || g_snes->inIrq ||
@@ -784,7 +784,22 @@ static bool RunDirectMenuWaitSetup(CpuState *cpu, uint32_t *pc, long *steps,
         if (*pc != entries[i + 1u])
             break;
     }
-    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+        return true;
+    if (*pc != 0x868b4eu ||
+        !SchedulerWaitHasHook(0x868b4eu, MenuWorldWaitHookOwned) ||
+        !SchedulerWaitHasHook(0x868b50u, MenuWorldWaitHookOwned) ||
+        !Lufia2DecompFrameRangeAllows(0x868b4eu, 0x868b52u, MenuWorldWaitHookOwned))
+        return false;
+
+    do {
+        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                MenuWorldWaitHookOwned))
+            return false;
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+    } while (*pc == 0x868b4eu || *pc == 0x868b50u);
+    return false;
 }
 #endif
 
@@ -824,7 +839,7 @@ static bool RunDirectMenuRedraw(CpuState *cpu, uint32_t *pc, long *steps,
             Lufia2DecompRunMenuInputBoundary);
 #if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
         if (flow == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x868b48u)
-            return RunDirectMenuWaitSetup(cpu, pc, steps, step_cap,
+            return RunDirectMenuWait(cpu, pc, steps, step_cap,
                 write_epoch, dynamic_epoch, result);
 #endif
         if (flow != DIRECT_FIELD_CALL_NEXT)
@@ -1027,7 +1042,7 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
     if (*pc == 0x868b48u || *pc == 0x868b49u || *pc == 0x868b4au || *pc == 0x868b4cu) {
-        if (RunDirectMenuWaitSetup(cpu, pc, steps, interp_step_cap(),
+        if (RunDirectMenuWait(cpu, pc, steps, interp_step_cap(),
                 write_epoch, dynamic_epoch, result))
             return true;
         if (*pc != 0x868b4eu)
