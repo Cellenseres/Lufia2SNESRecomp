@@ -177,6 +177,215 @@ static void RunDirectActorSlotEntry(CpuState *cpu, uint32_t *pc, long *steps,
 #endif
 
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_SERVICES)
+#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+typedef enum DirectFieldCallFlow {
+    DIRECT_FIELD_CALL_DECLINED,
+    DIRECT_FIELD_CALL_NEXT,
+    DIRECT_FIELD_CALL_HANDOFF,
+    DIRECT_FIELD_CALL_FINISHED,
+} DirectFieldCallFlow;
+
+static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
+    long steps, long step_cap) {
+    return steps < step_cap && cpu->master_cycles < s_lle_master_deadline &&
+        !g_snes->inNmi && !g_snes->inIrq && !g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&
+        !cpu->emulation && cpu->S >= 0x1f03u && cpu->S <= 0x1fffu &&
+        !g_interp_bridge_bounce_hook && !s_interp_bus_timing_active &&
+        !s_pre_opcode_redirect_valid && !s_lle_unwind_active && !s_frame_paired_call.cpu &&
+        Lufia2DecompFrameRangeQuiet(site, site + length);
+}
+
+static Interp816 DirectFieldRegisters(CpuState *cpu, uint32_t site) {
+    Interp816 registers = {0};
+    sync_cpu_to_interp(cpu, &registers);
+    registers.mem = cpu;
+    registers.read = bridge_bus_read;
+    registers.write = bridge_bus_write;
+    registers.read_word = bridge_bus_read_word;
+    registers.k = (uint8_t)(site >> 16);
+    registers.pc = (uint16_t)site;
+    return registers;
+}
+
+static void RunDirectFieldBoundary(CpuState *cpu, Interp816 *registers, uint32_t site,
+    uint8_t opcode, unsigned expected_cycles, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch,
+    int (*run_boundary)(Interp816 *, uint32_t, uint8_t)) {
+    /* The loop normally performs an untimed read before the timed call. */
+    (void)bridge_bus_read(cpu, site);
+    ITraceRecentEnt *recent = &g_itrace_recent[g_itrace_recent_n++ & (ITRACE_RECENT_LEN - 1)];
+    *recent = (ITraceRecentEnt){.pc = site, .frame = snes_frame_counter, .sp = cpu->S, .op = opcode};
+    s_interp_bus_master = 0u;
+    s_interp_bus_cycles = 0u;
+    s_interp_bus_timing_active = 1;
+    cpu->coprocessor_master_cycles = cpu->master_cycles;
+    const unsigned cycles = run_boundary(registers, site, opcode);
+    s_interp_bus_timing_active = 0;
+    assert(cycles == expected_cycles);
+    const unsigned internal = cycles > s_interp_bus_cycles ? cycles - s_interp_bus_cycles : 0u;
+    ++g_interp_bridge_steps;
+    Lufia2DecompNmiAccountCycles(cpu, cycles, s_interp_bus_master + (uint64_t)internal * 6u);
+    if (*write_epoch != g_interp_bridge_write_epoch || *dynamic_epoch != s_interp_dynamic_progress_epoch) {
+        *write_epoch = g_interp_bridge_write_epoch;
+        *dynamic_epoch = s_interp_dynamic_progress_epoch;
+        bridge_apu_flush(cpu);
+        *steps = 0;
+    }
+    sync_interp_to_cpu(registers, cpu);
+}
+
+static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
+    uint32_t target, uint8_t frame_size, long *steps, long step_cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    int (*run_boundary)(Interp816 *, uint32_t, uint8_t)) {
+    const uint32_t site = *pc;
+    const uint8_t opcode = frame_size == 2u ? 0x20u : 0x22u;
+    const unsigned length = frame_size + 1u;
+    const uint32_t return_pc = site + length;
+    if (!DirectFieldBoundaryReady(cpu, site, length, *steps, step_cap) ||
+        lle_bounce_target_excluded(target) || !cpu_dispatch_has_entry(cpu, target) ||
+        cpu_dispatch_inline_arg_bytes(target))
+        return DIRECT_FIELD_CALL_DECLINED;
+
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned rom_offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &rom_offset);
+    if (!cart || cart->rom[rom_offset + 1u] != (uint8_t)target ||
+        cart->rom[rom_offset + 2u] != (uint8_t)(target >> 8) ||
+        (frame_size == 3u && cart->rom[rom_offset + 3u] != (uint8_t)(target >> 16)))
+        return DIRECT_FIELD_CALL_DECLINED;
+
+    Interp816 called = registers;
+    called.sp -= frame_size;
+    called.k = (uint8_t)(target >> 16);
+    called.pc = (uint16_t)target;
+    if (Lufia2DecompNeedsTimedCall(site, target, &called))
+        return DIRECT_FIELD_CALL_DECLINED;
+
+    RunDirectFieldBoundary(cpu, &registers, site, opcode, frame_size == 2u ? 6u : 8u,
+        steps, write_epoch, dynamic_epoch, run_boundary);
+    assert(registers.k == called.k && registers.pc == called.pc && registers.sp == called.sp);
+
+    if (s_apu_pending_master >= bridge_bounce_flush_thresh())
+        bridge_apu_flush(cpu);
+    const int apu_driving = g_interp_apu_driving;
+    const int bounce_base = s_interp_bounce_recomp_base;
+    const int auto_quiescent = s_frame_return_auto_quiescent;
+    const FramePairedCallContext previous = s_frame_paired_call;
+    const uint32_t previous_return = s_frame_paired_return_pc;
+    const bool tracked = FramePairedCallTracks(target);
+    g_interp_apu_driving = 0;
+    s_interp_bounce_recomp_base = g_recomp_stack_top;
+    s_interp_bounce_owner_depth = s_interp_bridge_depth;
+    ++g_interp_bridge_bounces;
+    if (tracked) {
+        s_frame_return_auto_quiescent = 1;
+        s_frame_paired_call = (FramePairedCallContext){cpu, target & 0x7fffffu,
+            FramePairedCallBlocked(target, false, true, false, step_cap - *steps),
+            steps, write_epoch, dynamic_epoch};
+        s_frame_paired_return_pc = return_pc;
+    }
+    s_lle_next_unwind_is_deadline = 0;
+    const RecompReturn returned = cpu_dispatch_pc_paired(cpu, target, frame_size);
+    if (tracked) {
+        s_frame_paired_call = previous;
+        s_frame_paired_return_pc = previous_return;
+        s_frame_return_auto_quiescent = auto_quiescent;
+    }
+    s_interp_bounce_owner_depth = 0;
+    s_interp_bounce_recomp_base = bounce_base;
+    g_interp_apu_driving = apu_driving;
+    ++*steps;
+    if (returned != RECOMP_RETURN_NORMAL) {
+        if (s_lle_unwind_active) {
+            *result = 1;
+            if (s_lle_unwind_owner_depth != s_interp_bridge_depth)
+                return DIRECT_FIELD_CALL_FINISHED;
+            *pc = s_lle_unwind_pc24;
+            s_lle_unwind_active = 0;
+            s_lle_unwind_owner_depth = 0;
+            if (!s_lle_unwind_is_deadline)
+                return DIRECT_FIELD_CALL_HANDOFF;
+            s_lle_unwind_is_deadline = 0;
+            s_lle_resume_pc24 = *pc;
+            bridge_apu_flush(cpu);
+            return DIRECT_FIELD_CALL_FINISHED;
+        }
+        if (returned != RECOMP_RETURN_SKIP_1 || interp_owner_crossed(cpu->S)) {
+            *result = 0;
+            bridge_apu_flush(cpu);
+            return DIRECT_FIELD_CALL_FINISHED;
+        }
+    }
+    *pc = return_pc;
+    return DIRECT_FIELD_CALL_NEXT;
+}
+#endif
+
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool RunDirectActorSlotBranch(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    if (!DirectFieldBoundaryReady(cpu, *pc, 2u, *steps, step_cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned rom_offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0x80u, 2u, &rom_offset);
+    if (!cart || cart->rom[rom_offset + 1u] != 0x0eu)
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, *pc, 0x80u, 3u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunActorSlotCall);
+    ++*steps;
+    *pc = 0x830000u | registers.pc;
+    return true;
+}
+
+static bool RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t parent_stack = cpu->S;
+    if (parent_stack < 0x1f03u || parent_stack > 0x1ffcu ||
+        Lufia2DecompStackLongReturn(cpu->ram + parent_stack + 1u) != 0x838080u)
+        return false;
+    unsigned previous_slot = UINT32_MAX;
+    for (unsigned boundary = 0; boundary < 7u * 40u + 2u; ++boundary) {
+        if (cpu->S != parent_stack || cpu->PB != 0x83u)
+            return false;
+        uint32_t target;
+        switch (*pc) {
+        case 0x83bba1u:
+            /* A repeated traversal boundary must have advanced the slot. */
+            if (previous_slot != UINT32_MAX && cpu->ram[0xa7u] <= previous_slot)
+                return false;
+            previous_slot = cpu->ram[0xa7u];
+            if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                Lufia2DecompActorSlotPhaseHookOwned))
+                return false;
+            continue;
+        case 0x83bbcfu:
+        case 0x83bbd1u:
+        case 0x83bbdau:
+            if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                Lufia2DecompActorSlotPhaseHookOwned))
+                return false;
+            continue;
+        case 0x83bbbcu:
+            if (!RunDirectActorSlotBranch(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
+                return false;
+            continue;
+        case 0x83bbb9u: target = 0x83bbf3u; break;
+        case 0x83bbc9u: target = 0x83c7f8u; break;
+        case 0x83bbccu: target = 0x83d508u; break;
+        default: return false;
+        }
+        const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, target, 2u,
+            steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunActorSlotCall);
+        if (flow != DIRECT_FIELD_CALL_NEXT)
+            return flow == DIRECT_FIELD_CALL_FINISHED;
+    }
+    return false;
+}
+#endif
+
 static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
@@ -198,126 +407,22 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
     if (getenv("SNESRECOMP_YIELD_STACK_DIAG"))
         return false;
     const long step_cap = interp_step_cap();
-    uint32_t site = 0x838070u;
     for (unsigned call = 0; call < sizeof calls / sizeof calls[0]; ++call) {
-        const uint32_t target = calls[call].target;
-        const uint8_t frame_size = calls[call].frame_size;
-        const uint8_t opcode = frame_size == 2u ? 0x20u : 0x22u;
-        const unsigned length = frame_size + 1u;
-        const uint32_t return_pc = site + length;
-        if (*steps >= step_cap || cpu->master_cycles >= s_lle_master_deadline ||
-            g_snes->inNmi || g_snes->inIrq || g_snes->hIrqEnabled || g_snes->vIrqEnabled ||
-            cpu->emulation || cpu->S < 0x1f03u || cpu->S > 0x1fffu ||
-            g_interp_bridge_bounce_hook || s_interp_bus_timing_active ||
-            s_pre_opcode_redirect_valid || s_lle_unwind_active || s_frame_paired_call.cpu ||
-            !Lufia2DecompFrameRangeQuiet(site, return_pc) ||
-            lle_bounce_target_excluded(target) || !cpu_dispatch_has_entry(cpu, target) ||
-            cpu_dispatch_inline_arg_bytes(target))
-            break;
-
-        Interp816 registers = {0};
-        sync_cpu_to_interp(cpu, &registers);
-        registers.mem = cpu;
-        registers.read = bridge_bus_read;
-        registers.write = bridge_bus_write;
-        registers.read_word = bridge_bus_read_word;
-        registers.k = (uint8_t)(site >> 16);
-        registers.pc = (uint16_t)site;
-        unsigned rom_offset;
-        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &rom_offset);
-        if (!cart || cart->rom[rom_offset + 1u] != (uint8_t)target ||
-            cart->rom[rom_offset + 2u] != (uint8_t)(target >> 8) ||
-            (frame_size == 3u && cart->rom[rom_offset + 3u] != (uint8_t)(target >> 16)))
-            break;
-
-        Interp816 called = registers;
-        called.sp -= frame_size;
-        called.k = (uint8_t)(target >> 16);
-        called.pc = (uint16_t)target;
-        if (Lufia2DecompNeedsTimedCall(site, target, &called))
-            break;
-
-        /* The loop normally performs an untimed read before the timed call. */
-        (void)bridge_bus_read(cpu, site);
-        ITraceRecentEnt *recent = &g_itrace_recent[g_itrace_recent_n++ & (ITRACE_RECENT_LEN - 1)];
-        *recent = (ITraceRecentEnt){.pc = site, .frame = snes_frame_counter, .sp = cpu->S, .op = opcode};
-        s_interp_bus_master = 0u;
-        s_interp_bus_cycles = 0u;
-        s_interp_bus_timing_active = 1;
-        cpu->coprocessor_master_cycles = cpu->master_cycles;
-        const unsigned cycles = Lufia2DecompRunFieldFrameBoundary(&registers, site, opcode);
-        s_interp_bus_timing_active = 0;
-        assert(cycles == (frame_size == 2u ? 6u : 8u) && registers.k == called.k &&
-            registers.pc == called.pc && registers.sp == called.sp);
-        const unsigned internal = cycles > s_interp_bus_cycles ? cycles - s_interp_bus_cycles : 0u;
-        ++g_interp_bridge_steps;
-        Lufia2DecompNmiAccountCycles(cpu, cycles, s_interp_bus_master + (uint64_t)internal * 6u);
-        if (*write_epoch != g_interp_bridge_write_epoch || *dynamic_epoch != s_interp_dynamic_progress_epoch) {
-            *write_epoch = g_interp_bridge_write_epoch;
-            *dynamic_epoch = s_interp_dynamic_progress_epoch;
-            bridge_apu_flush(cpu);
-            *steps = 0;
-        }
-        sync_interp_to_cpu(&registers, cpu);
-
-        if (s_apu_pending_master >= bridge_bounce_flush_thresh())
-            bridge_apu_flush(cpu);
-        const int apu_driving = g_interp_apu_driving;
-        const int bounce_base = s_interp_bounce_recomp_base;
-        const int auto_quiescent = s_frame_return_auto_quiescent;
-        const FramePairedCallContext previous = s_frame_paired_call;
-        const uint32_t previous_return = s_frame_paired_return_pc;
-        const bool tracked = FramePairedCallTracks(target);
-        g_interp_apu_driving = 0;
-        s_interp_bounce_recomp_base = g_recomp_stack_top;
-        s_interp_bounce_owner_depth = s_interp_bridge_depth;
-        ++g_interp_bridge_bounces;
-        if (tracked) {
-            s_frame_return_auto_quiescent = 1;
-            s_frame_paired_call = (FramePairedCallContext){cpu, target & 0x7fffffu,
-                FramePairedCallBlocked(target, false, true, false, step_cap - *steps),
-                steps, write_epoch, dynamic_epoch};
-            s_frame_paired_return_pc = return_pc;
-        }
-        s_lle_next_unwind_is_deadline = 0;
-        const RecompReturn returned = cpu_dispatch_pc_paired(cpu, target, frame_size);
-        if (tracked) {
-            s_frame_paired_call = previous;
-            s_frame_paired_return_pc = previous_return;
-            s_frame_return_auto_quiescent = auto_quiescent;
-        }
-        s_interp_bounce_owner_depth = 0;
-        s_interp_bounce_recomp_base = bounce_base;
-        g_interp_apu_driving = apu_driving;
-        ++*steps;
-        if (returned != RECOMP_RETURN_NORMAL) {
-            if (s_lle_unwind_active) {
-                *result = 1;
-                if (s_lle_unwind_owner_depth != s_interp_bridge_depth)
-                    return true;
-                *pc = s_lle_unwind_pc24;
-                s_lle_unwind_active = 0;
-                s_lle_unwind_owner_depth = 0;
-                if (!s_lle_unwind_is_deadline) {
+        const uint32_t site = *pc;
+        const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc,
+            calls[call].target, calls[call].frame_size, steps, step_cap,
+            write_epoch, dynamic_epoch, result, Lufia2DecompRunFieldFrameBoundary);
+        if (flow == DIRECT_FIELD_CALL_NEXT)
+            continue;
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_ENTRY)
-                    if (site == 0x83807du && *pc == 0x83bb93u)
-                        RunDirectActorSlotEntry(cpu, pc, steps, write_epoch, dynamic_epoch);
+        if (flow == DIRECT_FIELD_CALL_HANDOFF && site == 0x83807du && *pc == 0x83bb93u) {
+            RunDirectActorSlotEntry(cpu, pc, steps, write_epoch, dynamic_epoch);
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+            return RunDirectActorSlotCalls(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
 #endif
-                    return false;
-                }
-                s_lle_unwind_is_deadline = 0;
-                s_lle_resume_pc24 = *pc;
-                bridge_apu_flush(cpu);
-                return true;
-            }
-            if (returned != RECOMP_RETURN_SKIP_1 || interp_owner_crossed(cpu->S)) {
-                *result = 0;
-                bridge_apu_flush(cpu);
-                return true;
-            }
         }
-        *pc = return_pc;
-        site = return_pc;
+#endif
+        return flow == DIRECT_FIELD_CALL_FINISHED;
     }
     return false;
 #endif
