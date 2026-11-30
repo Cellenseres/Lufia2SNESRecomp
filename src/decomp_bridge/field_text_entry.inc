@@ -3,6 +3,10 @@ bool Lufia2DecompTextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 
 static int RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
     switch (site) {
+    case 0x809c72u:
+        return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x848000u, true, true, registers->xf);
+    case 0x809c76u:
+        return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x80c21au, false, true, registers->xf);
     case 0x809d2eu:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c1fdu, false);
     case 0x809d22u: case 0x809d32u:

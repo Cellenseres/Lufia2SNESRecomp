@@ -2436,6 +2436,34 @@ static bool RunDirectEventTimerBody(CpuState *cpu, uint32_t *pc, long *steps,
 
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
+static bool RunDirectFieldTickEntry(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x809c72u || cpu->PB != 0x80u || !cpu->ram ||
+        cpu->S < 0x1f08u || cpu->S > 0x1ffcu ||
+        !cpu->m_flag || cpu->D || cpu->_flag_D)
+        return false;
+    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u);
+    if (caller != 0x838076u && caller != 0x8381a0u)
+        return false;
+
+    const long step_cap = interp_step_cap();
+    const DirectFieldCallFlow effects = RunDirectFieldCall(cpu, pc, 0x848000u, 3u,
+        steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectTextOpcode);
+    if (effects == DIRECT_FIELD_CALL_FINISHED ||
+        FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+        return true;
+    if (effects != DIRECT_FIELD_CALL_NEXT || *pc != 0x809c76u)
+        return false;
+
+    const DirectFieldCallFlow timers = RunDirectFieldCall(cpu, pc, 0x80c21au, 2u,
+        steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectTextOpcode);
+    return timers == DIRECT_FIELD_CALL_FINISHED ||
+        FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+}
+
+#endif
+
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc == 0x83ab4fu)
@@ -2475,9 +2503,12 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
             return false;
         const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x809c72u, 3u,
             steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectTextOpcode);
-        return flow == DIRECT_FIELD_CALL_FINISHED ||
-            FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+        if (flow == DIRECT_FIELD_CALL_FINISHED ||
+            FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
     }
+    if (*pc == 0x809c72u)
+        return RunDirectFieldTickEntry(cpu, pc, steps, write_epoch, dynamic_epoch, result);
 #endif
     if (*pc == 0x80cbaeu && cpu->PB == 0x80u && cpu->ram &&
         cpu->S >= 0x1f03u && cpu->S <= 0x1ffcu &&
