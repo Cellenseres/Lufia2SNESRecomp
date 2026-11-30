@@ -3566,7 +3566,8 @@ static void ActorBridgeFrameReturn(CpuState *cpu, uint32_t entry) {
 
 bool Lufia2DecompFrameRestoreHookOwned(
     uint32_t pc, void (*hook)(CpuState *, uint32_t)) {
-    return (pc == 0x868b52u || pc == 0x869756u) && hook == ActorBridgeFrameReturn;
+    return (pc == 0x868b52u || pc == 0x868b6fu || pc == 0x869756u) &&
+        hook == ActorBridgeFrameReturn;
 }
 
 #if defined(LUFIA2_HAVE_NATIVE_SELECT_RESUMPTIONS)

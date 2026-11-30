@@ -2086,7 +2086,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 if(_frame_register_boundaries)
                     string(APPEND _native_opcode "        if (!_cyc)\n            _cyc = Lufia2DecompRunFrameRegisterBoundary(&in, pc_before, op);\n")
                     string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunFrameRegisterBoundary(Interp816 *, uint32_t, uint8_t);\n")
+                        "#include \"interp816.h\"\n#define LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN 1\nstatic int Lufia2DecompRunFrameRegisterBoundary(Interp816 *, uint32_t, uint8_t);\n")
                     string(APPEND _timing_suffix
                         "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/frame_register_boundaries.inc\"\n")
                 endif()
