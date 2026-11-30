@@ -8,16 +8,18 @@ function(lufia2_compose_native_scheduler text_var)
         "static int _interp_run_core(CpuState *cpu, uint32_t entry_pc24,"
         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/scheduler_policy.inc\"\nstatic int RunGuestBoundary(const BoundaryCpuPolicy *policy, CpuState *cpu, uint32_t entry_pc24,")
 
-    set(_fetch [=[        const uint8_t compiled_opcode = Lufia2NativeDispatchOpcode(cpu, pc_before);
+    set(_fetch [=[        uint8_t compiled_opcode;
+        const bool has_compiled_opcode = Lufia2FindNativeOpcode(cpu, pc_before, &compiled_opcode);
         /* Keep the fetch on the bus for timing and open-bus state. */
         const uint8_t fetched_opcode = bridge_bus_read(cpu, pc_before);
-        const uint8_t op = compiled_opcode ? compiled_opcode : fetched_opcode;]=])
+        const uint8_t op = has_compiled_opcode ? compiled_opcode : fetched_opcode;]=])
     _lufia2_replace_native_seam(_text "${_fetch}"
         "        const uint8_t op = policy->read_opcode(cpu, pc_before);")
     set(_step [=[        if (!_cyc) {
             const uint32_t instruction_pc = (uint32_t)in.k << 16 | in.pc;
-            const uint8_t instruction = Lufia2NativeDispatchOpcode(cpu, instruction_pc);
-            _cyc = instruction ? Lufia2RunCompiledInstruction(&in, instruction) : interp816_runOpcode(&in);
+            uint8_t instruction;
+            _cyc = Lufia2FindNativeOpcode(cpu, instruction_pc, &instruction)
+                ? Lufia2RunCompiledInstruction(&in, instruction) : interp816_runOpcode(&in);
         }]=])
     _lufia2_replace_native_seam(_text "${_step}"
         "        if (!_cyc)\n            _cyc = policy->step(&in);")

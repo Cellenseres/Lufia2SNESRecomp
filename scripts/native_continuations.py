@@ -313,17 +313,17 @@ class Emitter:
 
     def dispatch_table(self):
         banks = defaultdict(list)
-        for pc in sorted(self.modes):
-            banks[pc >> 16].append((pc & 0x7fff, self.code.rom.byte(pc)))
+        for pc in sorted({address for address, _, _ in self.code.states}):
+            banks[pc >> 16].append((pc & 0x7fff, self.code.rom.byte(pc) + 1))
 
-        lines = ["static const uint8_t native_dispatch_opcodes[][0x8000u] = {"]
+        lines = ["static const uint16_t native_dispatch_opcodes[][0x8000u] = {"]
         for bank in CODE_BANKS:
             lines.append("    {")
             entries = banks[bank]
             for start in range(0, len(entries), 6):
                 group = entries[start:start + 6]
                 lines.append("        " + ", ".join(
-                    f"[0x{address:04x}u] = 0x{opcode:02x}u" for address, opcode in group) + ",")
+                    f"[0x{address:04x}u] = 0x{code:03x}u" for address, code in group) + ",")
             lines.append("    },")
         return lines + ["};", ""]
 

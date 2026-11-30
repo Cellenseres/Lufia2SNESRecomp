@@ -1,11 +1,11 @@
-static uint8_t Lufia2NativeDispatchOpcode(const CpuState *cpu, uint32_t pc) {
+static bool Lufia2FindNativeOpcode(const CpuState *cpu, uint32_t pc, uint8_t *opcode) {
     if (!g_snes)
-        return 0u;
+        return false;
     const Cart *cart = g_snes->cart;
     if (!cart || !cart->rom || cart->type != CART_LOROM ||
         cart->superfx || cart->cx4 || cart->dsp1 || cart->sdd1 || cart->sa1 ||
         !cpu->ram || cpu->ram != g_snes->ram)
-        return 0u;
+        return false;
 
     uint8_t ram_opcode;
     switch (pc) {
@@ -15,17 +15,23 @@ static uint8_t Lufia2NativeDispatchOpcode(const CpuState *cpu, uint32_t pc) {
     case 0x830580u: case 0x860580u: ram_opcode = 0x60u; break;
     default: ram_opcode = 0u; break;
     }
-    if (ram_opcode)
-        return cpu->ram[(uint16_t)pc] == ram_opcode ? ram_opcode : 0u;
+    if (ram_opcode) {
+        if (cpu->ram[(uint16_t)pc] != ram_opcode)
+            return false;
+        *opcode = ram_opcode;
+        return true;
+    }
 
     const unsigned bank = (pc >> 16) & 0x7fu;
     if (!(pc & 0x8000u) || (bank >= 7u && bank != 0xeu))
-        return 0u;
+        return false;
     const unsigned address = pc & 0x7fffu;
     const unsigned offset = bank * 0x8000u + address;
-    const uint8_t opcode = (pc & 0x7fffffu) == 0x0086bfu
-        ? 0x40u : native_dispatch_opcodes[bank == 0xeu ? 7u : bank][address];
-    return opcode && offset < cart->romSize && cart->rom[offset] == opcode ? opcode : 0u;
+    const unsigned code = native_dispatch_opcodes[bank == 0xeu ? 7u : bank][address];
+    if (!code || offset >= cart->romSize || cart->rom[offset] != code - 1u)
+        return false;
+    *opcode = (uint8_t)(code - 1u);
+    return true;
 }
 
 static int Lufia2RunNativeContinuation(Interp816 *registers, CpuState *cpu, uint32_t pc,
