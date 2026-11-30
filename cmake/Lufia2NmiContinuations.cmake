@@ -5509,7 +5509,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 endif()
                 if(_battle_effect_dispatch_steps)
                     string(PREPEND _text
-                        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/effect_dispatch_clock.h\"\n")
+                        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/effect_dispatch_clock.h\"\n#define LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS 1\n")
                     string(REPLACE "${_hook_call}"
                         "                    if (((pc_before & 0x7fffffu) != 0x018a95u &&\n                         (pc_before & 0x7fffffu) != 0x018b08u) ||\n                        !Lufia2DecompEffectDispatchHookOwned(pc_before, s_pre_opcode_hooks[hi].hook) ||\n                        step_cap - steps >= 9) {\n${_hook_call}\n                    }"
                         _text "${_text}")

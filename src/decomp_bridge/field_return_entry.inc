@@ -1285,8 +1285,16 @@ static bool RunDirectBattleInput(CpuState *cpu, uint32_t *pc, long *steps,
 #if defined(LUFIA2_BATTLE_EFFECT_SLOT_BEGIN_API)
                     if (*pc == 0x818a8cu &&
                         RunDirectFieldHook(cpu, pc, steps,
-                            write_epoch, dynamic_epoch, Lufia2DecompEffectBeginSlotHookOwned))
-                        return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+                            write_epoch, dynamic_epoch, Lufia2DecompEffectBeginSlotHookOwned)) {
+                        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+                            return true;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS)
+                        if (*pc == 0x818a95u &&
+                            RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                                Lufia2DecompEffectDispatchHookOwned))
+                            return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+#endif
+                    }
 #endif
                     return false;
                 }
