@@ -5601,7 +5601,11 @@ function(lufia2_add_nmi_continuations target core_root)
             _r = Lufia2DecompRunDirectNmiUpload(cpu, &start_pc, &entry_steps);
 #endif
 #ifdef LUFIA2_HAVE_DIRECT_NMI_CALLBACKS
-        if (!_r && start_pc == 0x80864cu && Lufia2DecompDirectNmiContinuationAvailable())
+        if (!_r && (start_pc == 0x80864cu
+#ifdef LUFIA2_HAVE_NATIVE_NMI_CONTROL_STEPS
+            || start_pc == 0x808703u
+#endif
+            ) && Lufia2DecompDirectNmiContinuationAvailable())
             _r = Lufia2DecompRunDirectNmiCallbacks(cpu, &start_pc, &entry_steps);
 #endif
     }
