@@ -6,7 +6,11 @@ enum {
     FIELD_TICK_TEXT_STATE = 0x099bu,
     FIELD_TICK_PROMPT_TIMER = 0x1265u,
     FIELD_TICK_PROMPT_ELAPSED = 0x1266u,
-    FIELD_TICK_PROMPT_CLOCK_RESERVE = 320u
+    FIELD_TICK_PROMPT_CLOCK_RESERVE = 320u,
+    FIELD_TICK_PROMPT_BUTTONS_HELD = 0x46u,
+    FIELD_TICK_PROMPT_BUTTONS_PRESSED = 0x4au,
+    FIELD_TICK_PROMPT_BUTTON_MASK = 0xa0u,
+    FIELD_TICK_BUTTON_CLOCK_RESERVE = 448u
 };
 
 static const FixedSpanOpcode field_tick_effect_call[] = {
@@ -30,9 +34,27 @@ static const FixedSpanOpcode field_tick_prompt_timer[] = {
     {0x9c88u, 3u, 4u, 1u}, {0x9c8bu, 2u, 3u, 0u}
 };
 
+static const FixedSpanOpcode field_tick_prompt_released[] = {
+    {0x9c79u, 3u, 4u, 1u}, {0x9c7cu, 2u, 2u, 0u},
+    {0x9c7eu, 2u, 2u, 0u}, {0x9c80u, 3u, 4u, 1u},
+    {0x9c83u, 2u, 3u, 0u}, {0x9c8fu, 2u, 2u, 0u},
+    {0x9c91u, 3u, 6u, 2u}, {0xc81eu, 2u, 3u, 1u},
+    {0xc820u, 2u, 3u, 0u}, {0xc824u, 1u, 6u, 2u},
+    {0x9c94u, 2u, 3u, 0u}
+};
+
+static const FixedSpanOpcode field_tick_prompt_held[] = {
+    {0x9c79u, 3u, 4u, 1u}, {0x9c7cu, 2u, 2u, 0u},
+    {0x9c7eu, 2u, 2u, 0u}, {0x9c80u, 3u, 4u, 1u},
+    {0x9c83u, 2u, 3u, 0u}, {0x9c8fu, 2u, 2u, 0u},
+    {0x9c91u, 3u, 6u, 2u}, {0xc81eu, 2u, 3u, 1u},
+    {0xc820u, 2u, 2u, 0u}, {0xc822u, 2u, 5u, 2u},
+    {0xc824u, 1u, 6u, 2u}, {0x9c94u, 2u, 3u, 0u}
+};
+
 _Static_assert(sizeof field_tick_effect_call / sizeof *field_tick_effect_call +
     sizeof field_tick_timer_call / sizeof *field_tick_timer_call +
-    sizeof field_tick_prompt_timer / sizeof *field_tick_prompt_timer + 1u ==
+    sizeof field_tick_prompt_held / sizeof *field_tick_prompt_held + 1u ==
     LUFIA2_FIELD_TICK_OPCODES, "review field caller opcode budget");
 
 
@@ -76,6 +98,7 @@ static bool PrepareFieldTickClock(FieldTickClock *clock, uint32_t landing) {
     clock->span.cpu = cpu;
     clock->span.bank = 0x800000u;
     unsigned reserve = FIELD_TICK_CLOCK_RESERVE;
+    bool checks_button = false;
     if (landing == 0x809c72u) {
         /* Only JSL $83:8073 with inactive child services is certified here. */
         if (cpu->host_return_valid != 3u ||
@@ -97,19 +120,36 @@ static bool PrepareFieldTickClock(FieldTickClock *clock, uint32_t landing) {
         if (!(text_state & 0x8au)) {
             clock->span.timing = field_tick_idle_text;
             clock->span.count = sizeof field_tick_idle_text / sizeof *field_tick_idle_text;
-        } else {
+        } else if (text_state & 0x0au) {
             const uint8_t timer = cpu->ram[FIELD_TICK_PROMPT_TIMER];
             const uint8_t next_elapsed = (uint8_t)(cpu->ram[FIELD_TICK_PROMPT_ELAPSED] + 1u);
-            if (!(text_state & 0x0au) || !timer || timer < next_elapsed)
-                return false;
-            clock->span.timing = field_tick_prompt_timer;
-            clock->span.count = sizeof field_tick_prompt_timer / sizeof *field_tick_prompt_timer;
-            reserve = FIELD_TICK_PROMPT_CLOCK_RESERVE;
+            if (timer) {
+                if (timer < next_elapsed)
+                    return false;
+                clock->span.timing = field_tick_prompt_timer;
+                clock->span.count = sizeof field_tick_prompt_timer / sizeof *field_tick_prompt_timer;
+                reserve = FIELD_TICK_PROMPT_CLOCK_RESERVE;
+            } else {
+                const uint8_t held = cpu->ram[FIELD_TICK_PROMPT_BUTTONS_HELD] &
+                    FIELD_TICK_PROMPT_BUTTON_MASK;
+                if (held & cpu->ram[FIELD_TICK_PROMPT_BUTTONS_PRESSED])
+                    return false;
+                clock->span.timing = held ? field_tick_prompt_held : field_tick_prompt_released;
+                clock->span.count = held
+                    ? sizeof field_tick_prompt_held / sizeof *field_tick_prompt_held
+                    : sizeof field_tick_prompt_released / sizeof *field_tick_prompt_released;
+                reserve = FIELD_TICK_BUTTON_CLOCK_RESERVE;
+                checks_button = true;
+            }
+        } else {
+            return false;
         }
     } else {
         return false;
     }
-    return FieldTickClockSupported(cpu, reserve);
+    return FieldTickClockSupported(cpu, reserve) &&
+        (!checks_button || (g_snes->cart->romSize >= 0x4825u &&
+            Lufia2DecompFrameRangeQuiet(0x80c81eu, 0x80c825u)));
 }
 
 static uint8_t FieldTickChild(void *context, Lufia2CpuState *state,
