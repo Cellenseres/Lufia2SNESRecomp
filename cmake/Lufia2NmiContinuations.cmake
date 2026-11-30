@@ -5566,6 +5566,38 @@ function(lufia2_add_nmi_continuations target core_root)
                 string(APPEND _timing_suffix
                     "\nbool Lufia2DecompFrameSchedulerBounces(void) { return lle_yield_bounce_enabled() != 0; }\n")
             endif()
+            if(_frame_returns AND "LUFIA2_HAVE_NATIVE_NMI_ENTRY=1" IN_LIST _definitions)
+                set(_nmi_core_args "static int _interp_run_core(CpuState *cpu, uint32_t entry_pc24,")
+                set(_nmi_first_pc "    in.k  = (uint8)((entry_pc24 >> 16) & 0xFF);\n    in.pc = (uint16)(entry_pc24 & 0xFFFF);")
+                set(_nmi_steps "    const long step_cap = interp_step_cap();\n    long steps = 0;")
+                set(_nmi_core_call "    int _r = _interp_run_core(cpu, entry_pc24, s_exit, out_landing,")
+                foreach(_required IN ITEMS "${_nmi_core_args}" "${_nmi_first_pc}" "${_nmi_steps}" "${_nmi_core_call}")
+                    string(FIND "${_text}" "${_required}" _position)
+                    if(_position LESS 0)
+                        message(FATAL_ERROR "Missing interpreter entry seam for direct NMI prologue")
+                    endif()
+                endforeach()
+                string(REPLACE "${_nmi_core_args}"
+                    "${_nmi_core_args}\n                                 uint32_t start_pc, long entry_steps,"
+                    _text "${_text}")
+                string(REPLACE "${_nmi_first_pc}"
+                    "    in.k  = (uint8)((start_pc >> 16) & 0xFF);\n    in.pc = (uint16)(start_pc & 0xFFFF);"
+                    _text "${_text}")
+                string(REPLACE "${_nmi_steps}"
+                    "    const long step_cap = interp_step_cap();\n    long steps = entry_steps;"
+                    _text "${_text}")
+                string(REPLACE "${_nmi_core_call}" [=[
+    uint32_t start_pc = entry_pc24;
+    long entry_steps = 0;
+    if (stop_on_rti && entry_pc24 == 0x00862du && !yield_pc && !n_stop)
+        entry_steps = Lufia2DecompRunDirectNmiEntry(cpu, &start_pc);
+    int _r = _interp_run_core(cpu, entry_pc24, start_pc, entry_steps, s_exit, out_landing,
+]=] _text "${_text}")
+                string(PREPEND _text
+                    "#include <stdint.h>\n#include \"decomp_bridge/nmi_resume.h\"\nstatic long Lufia2DecompRunDirectNmiEntry(CpuState *, uint32_t *);\n")
+                string(APPEND _timing_suffix
+                    "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_entry.inc\"\n")
+            endif()
             if("LUFIA2_HAVE_NATIVE_RESET_ENTRY=1" IN_LIST _definitions)
                 set(_interrupt_return "        if (stop_on_rti && op == 0x40) {")
                 string(FIND "${_text}" "${_interrupt_return}" _interrupt_return_position)

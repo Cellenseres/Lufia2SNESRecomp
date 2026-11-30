@@ -3127,7 +3127,7 @@ uint32_t Lufia2DecompNmiTimedHookEnd(uint32_t pc, InterpPreOpcodeHook hook) {
     }
 }
 
-static bool ActorBridgeNmiResumeHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+bool Lufia2DecompNmiResumeHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     if (hook != ActorBridgeNmiResume)
         return false;
     switch (pc & 0x7fffffu) {
@@ -3161,7 +3161,7 @@ void Lufia2DecompInstallNmiHooks(void) {
     for (unsigned i = 0; i < sizeof entries / sizeof entries[0]; ++i) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
         if (!Lufia2DecompFrameRangeAllows(entries[i], entries[i] + 1u,
-                ActorBridgeNmiResumeHookOwned))
+                Lufia2DecompNmiResumeHookOwned))
             continue;
 #endif
         interp_bridge_set_pre_opcode_hook(entries[i], ActorBridgeNmiResume);
