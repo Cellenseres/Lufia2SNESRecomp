@@ -60,7 +60,7 @@ static bool NmiClockWindowWithDeferredHdma(const CpuState *cpu, bool byte_index,
                  budget >= 1364u - g_snes->hPos + 1024u))))
             return false;
         if (NmiClockReachesPhaseEdge(g_snes, budget) &&
-            (first != 0x8087b2u || !g_snes->hdmaBeamOff ||
+            ((first != 0x8087b2u && first != 0x808770u) || !g_snes->hdmaBeamOff ||
              g_snes->dma->hdmaPendingInit || Lufia2DecompFrameReturnDeadline()))
             return false;
 #else

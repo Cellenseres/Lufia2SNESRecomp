@@ -235,8 +235,12 @@ static void NmiUploadBeginOpcode(NmiUploadClock *clock) {
                 return;
 #endif
         }
-        if (clock->phase != NMI_UPLOAD_DONE)
-            NmiClockBeginOpcode(&clock->bus);
+        if (clock->phase != NMI_UPLOAD_DONE) {
+            if (clock->bus.fetch_dispatch_opcode)
+                BeginFixedSpanOpcode(&clock->bus);
+            else
+                NmiClockBeginOpcode(&clock->bus);
+        }
     }
 }
 

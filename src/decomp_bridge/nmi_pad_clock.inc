@@ -21,6 +21,7 @@ static void ActorBridgeNmiPadStep(CpuState *cpu, uint32_t entry) {
     NmiUploadClock clock = {0};
     clock.bus.cpu = cpu;
     clock.bus.bank = 0x800000u;
+    clock.bus.fetch_dispatch_opcode = NmiClockReachesPhaseEdge(g_snes, budget);
     clock.pad = cpu->X;
     clock.pad_step = true;
     NmiUploadSelectPhase(&clock, NMI_UPLOAD_PAD_READ);
