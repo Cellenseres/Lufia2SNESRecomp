@@ -567,6 +567,15 @@ static DirectFieldCallFlow RunDirectFieldTriggerReturn(CpuState *cpu, uint32_t *
 }
 #endif
 
+static int RunDirectFieldContactBoundary(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    if (site == 0x8381d8u)
+        return Lufia2DecompRunDirectCallWithWidths(
+            registers, site, opcode, 0x8380cdu, false, true, true);
+    if (site == 0x8381f6u)
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x83b8bfu, false);
+    return Lufia2DecompRunNativeRomControl(registers, site, opcode);
+}
+
 static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t parent_stack = cpu->S;
@@ -581,9 +590,38 @@ static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *p
     if (timers != DIRECT_FIELD_CALL_NEXT)
         return timers;
 
-    if (cpu->PB == 0x83u && *pc == 0x8381cfu &&
-        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-            Lufia2DecompFieldTriggerFrontHookOwned) && *pc == 0x8381fau)
+    if (cpu->PB != 0x83u || *pc != 0x8381cfu ||
+        !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompFieldTriggerFrontHookOwned))
+        return DIRECT_FIELD_CALL_HANDOFF;
+
+    if (*pc == 0x8381d8u) {
+        const DirectFieldCallFlow idle = RunDirectFieldCall(cpu, pc, 0x8380cdu, 2u,
+            steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectFieldContactBoundary);
+        if (idle != DIRECT_FIELD_CALL_NEXT)
+            return idle;
+        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompFieldTriggerFrontHookOwned))
+            return DIRECT_FIELD_CALL_HANDOFF;
+    }
+    if (*pc == 0x8381f6u) {
+        const DirectFieldCallFlow contact = RunDirectFieldCall(cpu, pc, 0x83b8bfu, 2u,
+            steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectFieldContactBoundary);
+        if (contact != DIRECT_FIELD_CALL_NEXT)
+            return contact;
+        if (cpu->S != parent_stack - 2u || cpu->ram[cpu->S + 1u] != 0x83u ||
+            !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, step_cap))
+            return DIRECT_FIELD_CALL_HANDOFF;
+        Interp816 registers = DirectFieldRegisters(cpu, *pc);
+        unsigned rom_offset;
+        if (!Lufia2DecompPlainRomOpcode(&registers, *pc, 0xabu, 1u, &rom_offset))
+            return DIRECT_FIELD_CALL_HANDOFF;
+        RunDirectFieldBoundary(cpu, &registers, *pc, 0xabu, 4u,
+            steps, write_epoch, dynamic_epoch, RunDirectFieldContactBoundary);
+        *pc = (uint32_t)registers.k << 16 | registers.pc;
+        ++*steps;
+    }
+    if (*pc == 0x8381fau)
         RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
             Lufia2DecompFieldTriggerFrontHookOwned);
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
