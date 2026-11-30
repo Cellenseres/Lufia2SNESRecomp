@@ -4885,7 +4885,7 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_PLAYER_CONTROL_CLOCK)
-    if (Lufia2DecompFrameRangeAllows(0x83c1f2u, 0x83c1f3u, PlayerStepHookOwned))
+    if (Lufia2DecompFrameRangeAllows(0x83c1f2u, 0x83c1f3u, Lufia2DecompPlayerStepHookOwned))
         interp_bridge_set_pre_opcode_hook(0x83c1f2u, ActorBridgePlayerStep);
 #if defined(LUFIA2_HAVE_NATIVE_PLAYER_CONTINUATIONS)
     static const uint32_t player_continuations[] = {
@@ -4893,7 +4893,7 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
     };
     for (unsigned i = 0u; i < sizeof player_continuations / sizeof *player_continuations; ++i)
         if (Lufia2DecompFrameRangeAllows(player_continuations[i],
-                player_continuations[i] + 1u, PlayerStepHookOwned))
+                player_continuations[i] + 1u, Lufia2DecompPlayerStepHookOwned))
             interp_bridge_set_pre_opcode_hook(player_continuations[i], ActorBridgePlayerStep);
 #endif
 #endif

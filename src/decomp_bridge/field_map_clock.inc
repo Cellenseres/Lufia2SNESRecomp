@@ -109,7 +109,7 @@ static bool FieldMapClockSupported(const CpuState *cpu, uint32_t entry, unsigned
             return false;
     } else if (entry == 0x83c0efu) {
 #if defined(LUFIA2_HAVE_NATIVE_PLAYER_CONTINUATIONS)
-        if (!Lufia2DecompFrameRangeAllows(0x83c0efu, 0x83c0fau, PlayerStepHookOwned))
+        if (!Lufia2DecompFrameRangeAllows(0x83c0efu, 0x83c0fau, Lufia2DecompPlayerStepHookOwned))
 #else
         if (!Lufia2DecompFrameRangeQuiet(0x83c0efu, 0x83c0fau))
 #endif

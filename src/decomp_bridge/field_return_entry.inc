@@ -358,6 +358,33 @@ static bool RunDirectActorSlotReturn(CpuState *cpu, uint32_t *pc, long *steps, l
     return true;
 }
 
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
+static void RunDirectActorPlayerProbe(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, uint16_t parent_stack) {
+    const uint16_t probe_stack = cpu->S;
+    if (cpu->PB != 0x83u || probe_stack < 0x1f03u || probe_stack > parent_stack - 2u ||
+        Lufia2DecompStackLongReturn(cpu->ram + parent_stack + 1u) != 0x838080u ||
+        cpu->ram[probe_stack + 1u] != 0xf1u || cpu->ram[probe_stack + 2u] != 0xc1u ||
+        !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompPlayerStepHookOwned))
+        return;
+    if (*pc != 0x83c0f9u || cpu->S != probe_stack ||
+        !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, step_cap))
+        return;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned rom_offset;
+    if (!Lufia2DecompPlainRomOpcode(&registers, *pc, 0x60u, 1u, &rom_offset))
+        return;
+    RunDirectFieldBoundary(cpu, &registers, *pc, 0x60u, 6u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunAotCallSite);
+    *pc = (uint32_t)registers.k << 16 | registers.pc;
+    assert(*pc == 0x83c1f2u && cpu->S == probe_stack + 2u);
+    ++*steps;
+    RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+        Lufia2DecompPlayerStepHookOwned);
+}
+#endif
+
 static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t parent_stack = cpu->S;
@@ -400,8 +427,14 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
         }
         const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, target, 2u,
             steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunActorSlotCall);
-        if (flow != DIRECT_FIELD_CALL_NEXT)
+        if (flow != DIRECT_FIELD_CALL_NEXT) {
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
+            if (flow == DIRECT_FIELD_CALL_HANDOFF && target == 0x83bbf3u && *pc == 0x83c0efu)
+                RunDirectActorPlayerProbe(cpu, pc, steps, step_cap,
+                    write_epoch, dynamic_epoch, parent_stack);
+#endif
             return flow;
+        }
     }
     return DIRECT_FIELD_CALL_HANDOFF;
 }

@@ -11,7 +11,7 @@ static void ActorBridgePlayerContinuation(CpuState *cpu, uint32_t entry) {
         cpu->coprocessor_master_cycles != cpu->master_cycles ||
         cpu->master_cycles > UINT64_MAX - 256u ||
         !NativeOpcodeWindowSupported(cpu, entry, 256u, 0x1ffcu, false) ||
-        !Lufia2DecompFrameRangeAllows(entry, end, PlayerStepHookOwned))
+        !Lufia2DecompFrameRangeAllows(entry, end, Lufia2DecompPlayerStepHookOwned))
         return;
     uint64_t phase, current;
     snes_refresh_state_get(&phase, &current);

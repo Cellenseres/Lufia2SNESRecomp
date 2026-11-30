@@ -460,7 +460,7 @@ static unsigned PlayerStepReserve(const PlayerStepPlan *plan) {
 
 static void ActorBridgePlayerStep(CpuState *cpu, uint32_t entry);
 
-static bool PlayerStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+bool Lufia2DecompPlayerStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     if (hook != ActorBridgePlayerStep)
         return false;
     switch (pc) {
@@ -506,11 +506,11 @@ static bool PreparePlayerStep(const CpuState *cpu, PlayerStepPlan *plan,
         {0x83fc69u, 0x83fc8bu}
     };
     if (!budget || !Lufia2DecompFrameRangeAllows(
-            0x83c1f2u, 0x83c245u, PlayerStepHookOwned))
+            0x83c1f2u, 0x83c245u, Lufia2DecompPlayerStepHookOwned))
         return false;
     for (unsigned child = 0u; child < sizeof children / sizeof *children; ++child)
         if (!Lufia2DecompFrameRangeAllows(children[child][0], children[child][1],
-                PlayerStepHookOwned))
+                Lufia2DecompPlayerStepHookOwned))
             return false;
     if (!PlanPlayerStep(cpu, g_snes->cart->rom, g_snes->cart->romSize, plan) ||
         plan->count > budget)
