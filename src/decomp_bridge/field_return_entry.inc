@@ -2054,6 +2054,31 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
     (void)result;
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT)
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
+    if (*pc == 0x838198u && cpu->PB == 0x83u && cpu->m_flag && cpu->x_flag &&
+        Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x17acu)) {
+        static const DirectFieldTextStep prefix[] = {
+            {0x838198u, 0x00ffu, 0xa9u, 2u, 2u},
+            {0x83819au, 0x17acu, 0x8du, 3u, 4u},
+        };
+        const long step_cap = interp_step_cap();
+        for (unsigned index = 0u; index < sizeof prefix / sizeof prefix[0]; ++index) {
+            if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+                return true;
+            if (*pc != prefix[index].site ||
+                !RunDirectTextStep(cpu, &prefix[index], pc, steps, step_cap, write_epoch, dynamic_epoch))
+                break;
+        }
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+        if (*pc != 0x83819du)
+            return false;
+        const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x809c72u, 3u,
+            steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectTextOpcode);
+        return flow == DIRECT_FIELD_CALL_FINISHED ||
+            FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    }
+#endif
     if (*pc == 0x80cbaeu && cpu->PB == 0x80u && cpu->ram &&
         cpu->S >= 0x1f03u && cpu->S <= 0x1ffcu &&
         Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) == 0x8381ceu) {
