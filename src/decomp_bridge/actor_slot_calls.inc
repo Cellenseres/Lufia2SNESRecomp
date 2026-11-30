@@ -17,6 +17,8 @@ static int Lufia2DecompRunActorSlotCall(
 #if defined(SNES_COSIM) || (defined(SNESRECOMP_REVERSE_DEBUG) && SNESRECOMP_REVERSE_DEBUG)
     return 0;
 #endif
+    if (pc == 0x83bba1u)
+        return Lufia2DecompRunDirectCallWithWidths(registers, pc, opcode, 0x83ab4fu, true, true, true);
     uint16_t target = 0u;
     unsigned fetched = 3u, cycles = 6u;
     uint8_t expected = 0x20u;

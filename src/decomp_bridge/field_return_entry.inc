@@ -187,12 +187,17 @@ typedef enum DirectFieldCallFlow {
 
 static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
+    bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+    if (site == 0x83bba1u)
+        owns_hook = Lufia2DecompActorSlotPhaseHookOwned;
+#endif
     return steps < step_cap && cpu->master_cycles < s_lle_master_deadline &&
         !g_snes->inNmi && !g_snes->inIrq && !g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&
         !cpu->emulation && cpu->S >= 0x1f03u && cpu->S <= 0x1fffu &&
         !g_interp_bridge_bounce_hook && !s_interp_bus_timing_active &&
         !s_pre_opcode_redirect_valid && !s_lle_unwind_active && !s_frame_paired_call.cpu &&
-        Lufia2DecompFrameRangeQuiet(site, site + length);
+        Lufia2DecompFrameRangeAllows(site, site + length, owns_hook);
 }
 
 static Interp816 DirectFieldRegisters(CpuState *cpu, uint32_t site) {
@@ -465,16 +470,22 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
         if (cpu->S != parent_stack || cpu->PB != 0x83u)
             return DIRECT_FIELD_CALL_HANDOFF;
         uint32_t target;
+        uint8_t frame_size = 2u;
         switch (*pc) {
         case 0x83bba1u:
             /* A repeated traversal boundary must have advanced the slot. */
             if (previous_slot != UINT32_MAX && cpu->ram[0xa7u] <= previous_slot)
                 return DIRECT_FIELD_CALL_HANDOFF;
             previous_slot = cpu->ram[0xa7u];
-            if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
                 Lufia2DecompActorSlotPhaseHookOwned))
+                continue;
+            if (!cpu->m_flag || !cpu->x_flag)
                 return DIRECT_FIELD_CALL_HANDOFF;
-            continue;
+            target = 0x83ab4fu;
+            frame_size = 3u;
+            break;
+        case 0x83bba5u:
         case 0x83bbcfu:
         case 0x83bbd1u:
         case 0x83bbdau:
@@ -494,7 +505,7 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
         case 0x83bbccu: target = 0x83d508u; break;
         default: return DIRECT_FIELD_CALL_HANDOFF;
         }
-        const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, target, 2u,
+        const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, target, frame_size,
             steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunActorSlotCall);
         if (flow != DIRECT_FIELD_CALL_NEXT) {
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
