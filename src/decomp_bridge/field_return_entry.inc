@@ -203,6 +203,10 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
     if (site == 0x83ab4fu)
         owns_hook = Lufia2DecompActorRecordOffsetsHookOwned;
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
+    if (site == 0x83c0efu)
+        owns_hook = Lufia2DecompPlayerStepHookOwned;
+#endif
     if (site == 0x83bba5u || site == 0x83bbd1u)
         owns_hook = Lufia2DecompActorSlotPhaseHookOwned;
 #endif
@@ -519,15 +523,87 @@ static bool RunDirectActorSlotReturn(CpuState *cpu, uint32_t *pc, long *steps, l
 }
 
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
+static void RunDirectActorProbeBody(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    static const struct {
+        uint16_t address;
+        uint16_t operand;
+        uint8_t opcode;
+        uint8_t length;
+    } probe[] = {
+        {0xc0efu, 0x06bau, 0xadu, 3u},
+        {0xc0f2u, 0x008fu, 0x85u, 2u},
+        {0xc0f4u, 0x06e2u, 0xadu, 3u},
+        {0xc0f7u, 0x0091u, 0x85u, 2u},
+    };
+    if (!cpu->m_flag || cpu->DB != 0x83u || cpu->D)
+        return;
+    for (unsigned i = 0; i < sizeof probe / sizeof probe[0]; ++i) {
+        const uint32_t site = 0x830000u | probe[i].address;
+        const unsigned length = probe[i].length;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, length, *steps, step_cap))
+            return;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, probe[i].opcode, length, &offset);
+        if (!cart || cart->rom[offset + 1u] != (uint8_t)probe[i].operand ||
+            (length == 3u && cart->rom[offset + 2u] != (uint8_t)(probe[i].operand >> 8)))
+            return;
+        RunDirectFieldBoundary(cpu, &registers, site, probe[i].opcode, length + 1u,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = 0x830000u | registers.pc;
+        ++*steps;
+    }
+}
+
+static int RunActorProbeReturn(Interp816 *registers, uint32_t pc, uint8_t opcode) {
+    return Lufia2DecompRunReturn(registers, pc, opcode, false, true, true);
+}
+
+static void Lufia2DecompResumeFieldPlayerProbe(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    if (cpu->PB != 0x83u || !cpu->m_flag || cpu->D ||
+        cpu->S < 0x1f03u || cpu->S > 0x1ffdu)
+        return;
+    const uint16_t stack = cpu->S;
+    const uint32_t landing = 0x830000u |
+        ((uint16_t)((cpu->ram[stack + 2u] << 8 | cpu->ram[stack + 1u]) + 1u));
+    if (landing != 0x83bd2bu && landing != 0x83bc64u && landing != 0x83c252u &&
+        landing != 0x83bf36u && landing != 0x83bda2u)
+        return;
+    const uint32_t caller = landing - 3u;
+    Interp816 caller_registers = DirectFieldRegisters(cpu, caller);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&caller_registers, caller, 0x20u, 3u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0xefu || cart->rom[offset + 2u] != 0xc0u)
+        return;
+    const long cap = interp_step_cap();
+    if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompPlayerStepHookOwned))
+        RunDirectActorProbeBody(cpu, pc, steps, cap, write_epoch, dynamic_epoch);
+    if (*pc != 0x83c0f9u || cpu->S != stack ||
+        !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
+        return;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    if (!Lufia2DecompPlainRomOpcode(&registers, *pc, 0x60u, 1u, &offset))
+        return;
+    RunDirectFieldBoundary(cpu, &registers, *pc, 0x60u, 6u,
+        steps, write_epoch, dynamic_epoch, RunActorProbeReturn);
+    *pc = (uint32_t)registers.k << 16 | registers.pc;
+    assert(*pc == landing && cpu->S == stack + 2u);
+    ++*steps;
+}
+
 static void RunDirectActorPlayerProbe(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, uint16_t parent_stack) {
     const uint16_t probe_stack = cpu->S;
     if (cpu->PB != 0x83u || probe_stack < 0x1f03u || probe_stack > parent_stack - 2u ||
         Lufia2DecompStackLongReturn(cpu->ram + parent_stack + 1u) != 0x838080u ||
-        cpu->ram[probe_stack + 1u] != 0xf1u || cpu->ram[probe_stack + 2u] != 0xc1u ||
-        !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-            Lufia2DecompPlayerStepHookOwned))
+        cpu->ram[probe_stack + 1u] != 0xf1u || cpu->ram[probe_stack + 2u] != 0xc1u)
         return;
+    if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompPlayerStepHookOwned))
+        RunDirectActorProbeBody(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
     if (*pc != 0x83c0f9u || cpu->S != probe_stack ||
         !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, step_cap))
         return;
