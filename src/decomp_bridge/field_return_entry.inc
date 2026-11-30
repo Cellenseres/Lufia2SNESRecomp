@@ -774,7 +774,7 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
 #endif
 }
 
-#if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT_GLYPH) && !defined(SNES_COSIM) && \
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "field_text_entry.inc"
 #endif
@@ -811,9 +811,9 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
             write_epoch, dynamic_epoch, result, Lufia2DecompRunFieldFrameBoundary);
         if (flow == DIRECT_FIELD_CALL_NEXT)
             continue;
-#if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT_GLYPH)
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
         if (flow == DIRECT_FIELD_CALL_HANDOFF && site == 0x838073u && *pc == 0x809c79u) {
-            const DirectFieldCallFlow text = RunDirectFieldTextGlyph(
+            const DirectFieldCallFlow text = RunDirectFieldText(
                 cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
             if (text == DIRECT_FIELD_CALL_NEXT)
                 continue;

@@ -367,16 +367,20 @@ bool Lufia2DecompTextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return TextStepHookOwned(pc, hook);
 }
 
-bool Lufia2DecompDirectTextPlainGlyph(const CpuState *cpu) {
+bool Lufia2DecompDirectFieldTextReady(const CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
     if (cpu != &g_cpu || !cpu->ram || cpu->PB != 0x80u || cpu->emulation ||
         cpu->D || cpu->_flag_D || cpu->m_flag != 1u || !ActorBridgeSystemBank(cpu->DB) ||
-        (cpu->ram[0x099bu] & 0x8bu) != 0x81u || cpu->ram[0x1259u] || cpu->ram[0x1d0ffu])
+        (cpu->ram[0x099bu] & 0x8au) != 0x80u || cpu->ram[0x1259u] || cpu->ram[0x1d0ffu])
         return false;
     const uint16_t pointer = cpu->ram[0x09b7u] | (uint16_t)cpu->ram[0x09b8u] << 8;
     uint8_t next_byte;
-    return pointer >= 0x8000u && TextGuestByte(cpu, cpu->ram[0x09b9u], pointer, &next_byte) &&
-        next_byte >= 0x10u && next_byte < 0x80u;
+    if (pointer < 0x8000u || !TextGuestByte(cpu, cpu->ram[0x09b9u], pointer, &next_byte))
+        return false;
+    if (cpu->ram[0x099bu] & 1u)
+        return next_byte >= 0x10u && next_byte < 0x80u;
+    const unsigned actor = cpu->ram[0x1269u];
+    return next_byte == 0x33u && actor < 0x80u && (cpu->ram[0x0622u + actor] & 0x88u);
 #else
     (void)cpu;
     return false;

@@ -1,8 +1,16 @@
-bool Lufia2DecompDirectTextPlainGlyph(const CpuState *cpu);
+bool Lufia2DecompDirectFieldTextReady(const CpuState *cpu);
 bool Lufia2DecompTextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 
 static int RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
     switch (site) {
+    case 0x809d2eu:
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c1fdu, false);
+    case 0x809d32u:
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c0b7u, false);
+    case 0x809d3bu:
+        return Lufia2DecompRunIndirectControlOpcode(registers, site, opcode);
+    case 0x80a820u:
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c0ecu, false);
     case 0x80bcf2u:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c56eu, false);
     case 0x80bcffu:
@@ -13,6 +21,7 @@ static int RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opco
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c7c2u, true);
     case 0x80bd31u:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x848766u, true);
+    case 0x80c101u:
     case 0x80bd6bu:
     case 0x809db2u:
         return Lufia2DecompRunReturn(registers, site, opcode,
@@ -32,7 +41,11 @@ typedef struct DirectFieldTextStep {
 
 static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
     uint32_t *pc, long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
-    if (!DirectFieldBoundaryReady(cpu, step->site, step->length, *steps, step_cap))
+    if ((step->site == 0x809d3bu && cpu->X != 0x66u) ||
+        (step->site == 0x80a812u && cpu->_flag_N) ||
+        (step->site == 0x80a81eu && cpu->_flag_Z) ||
+        (step->site == 0x80c0edu && !cpu->_flag_N) ||
+        !DirectFieldBoundaryReady(cpu, step->site, step->length, *steps, step_cap))
         return false;
     Interp816 registers = DirectFieldRegisters(cpu, step->site);
     unsigned offset;
@@ -50,7 +63,7 @@ static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
     return true;
 }
 
-static DirectFieldCallFlow RunDirectFieldTextGlyph(CpuState *cpu, uint32_t *pc,
+static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
     long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     static const DirectFieldTextStep local[] = {
         {0x809c79u, 0x099bu, 0xadu, 3u, 4u},
@@ -61,6 +74,21 @@ static DirectFieldCallFlow RunDirectFieldTextGlyph(CpuState *cpu, uint32_t *pc,
         {0x80bd05u, 0xbd38u, 0x20u, 3u, 6u},
         {0x80bd6bu, 0x0000u, 0x60u, 1u, 6u},
         {0x80bd35u, 0xe078u, 0x82u, 3u, 4u},
+        {0x809d31u, 0x0000u, 0x7bu, 1u, 2u},
+        {0x809d3bu, 0xca14u, 0x7cu, 3u, 6u},
+        {0x80a80fu, 0x1269u, 0xadu, 3u, 4u},
+        {0x80a812u, 0x0020u, 0x30u, 2u, 2u},
+        {0x80a814u, 0x0000u, 0x7bu, 1u, 2u},
+        {0x80a815u, 0x1269u, 0xadu, 3u, 4u},
+        {0x80a818u, 0x0000u, 0xaau, 1u, 2u},
+        {0x80a819u, 0x0622u, 0xbdu, 3u, 5u},
+        {0x80a81cu, 0x0088u, 0x29u, 2u, 2u},
+        {0x80a81eu, 0x0006u, 0xf0u, 2u, 2u},
+        {0x80a820u, 0xc0ecu, 0x20u, 3u, 6u},
+        {0x80c0ecu, 0x0000u, 0x88u, 1u, 2u},
+        {0x80c0edu, 0x0012u, 0x30u, 2u, 3u},
+        {0x80c101u, 0x0000u, 0x60u, 1u, 6u},
+        {0x80a823u, 0xf58au, 0x82u, 3u, 4u},
         {0x809db0u, 0x0000u, 0x28u, 1u, 4u},
         {0x809db1u, 0x0000u, 0xabu, 1u, 4u},
         {0x809db2u, 0x0000u, 0x6bu, 1u, 6u},
@@ -70,13 +98,14 @@ static DirectFieldCallFlow RunDirectFieldTextGlyph(CpuState *cpu, uint32_t *pc,
         uint32_t target;
         uint8_t frame_size;
     } calls[] = {
+        {0x809d2eu, 0x80c1fdu, 2u}, {0x809d32u, 0x80c0b7u, 2u},
         {0x80bcf2u, 0x80c56eu, 2u}, {0x80bcffu, 0x80c0b7u, 2u},
         {0x80bd38u, 0x80c7c2u, 3u}, {0x80bd31u, 0x848766u, 3u}
     };
 
     if (!cpu->ram || cpu->S < 0x1f08u || cpu->S > 0x1ffcu ||
         Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x838076u ||
-        !Lufia2DecompDirectTextPlainGlyph(cpu))
+        !Lufia2DecompDirectFieldTextReady(cpu))
         return DIRECT_FIELD_CALL_HANDOFF;
     const uint16_t field_stack = cpu->S;
 
@@ -110,6 +139,8 @@ static DirectFieldCallFlow RunDirectFieldTextGlyph(CpuState *cpu, uint32_t *pc,
               Lufia2DecompStackLongReturn(cpu->ram + field_stack + 1u) != 0x838076u)) ||
             (*pc == 0x80bd6bu && (cpu->S != field_stack - 4u ||
               cpu->ram[cpu->S + 1u] != 0x07u || cpu->ram[cpu->S + 2u] != 0xbdu)) ||
+            (*pc == 0x80c101u && (cpu->S != field_stack - 4u ||
+              cpu->ram[cpu->S + 1u] != 0x22u || cpu->ram[cpu->S + 2u] != 0xa8u)) ||
             !RunDirectTextStep(cpu, &local[step], pc, steps, step_cap, write_epoch, dynamic_epoch))
             return DIRECT_FIELD_CALL_HANDOFF;
     }
