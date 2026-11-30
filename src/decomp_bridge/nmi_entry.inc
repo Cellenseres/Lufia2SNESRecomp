@@ -10,6 +10,11 @@ static InterpPreOpcodeHook NativeNmiEntryHook(uint32_t pc, bool allow_timed) {
             if (Lufia2DecompNmiResumeHookOwned(pc, hook) ||
                 (allow_timed && Lufia2DecompNmiTimedHookEnd(pc, hook)))
                 return hook;
+#if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_PAIRS) && \
+    defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
+            if (allow_timed && Lufia2DecompNmiScrollPairHookOwned(pc, hook))
+                return hook;
+#endif
             return NULL;
         }
     }
@@ -144,7 +149,17 @@ static int RunDirectNmiCall(CpuState *cpu, uint32_t *pc, long *steps, uint32_t t
             return 0;
     }
 
-    RunDirectNmiStackOpcode(cpu, &registers, site);
+#if defined(LUFIA2_HAVE_NATIVE_NMI_CHILD_BOUNDARIES)
+    if (site >= 0x8087ccu && site <= 0x808826u) {
+        if (!registers.mf || registers.xf)
+            return 0;
+        const uint8_t opcode = BeginDirectNmiOpcode(cpu, site);
+        const unsigned cycles = Lufia2DecompRunDirectCall(&registers, site, opcode, target, false);
+        assert(cycles == 6u);
+        FinishDirectNmiOpcode(cpu, &registers, cycles);
+    } else
+#endif
+        RunDirectNmiStackOpcode(cpu, &registers, site);
     assert(((uint32_t)registers.k << 16 | registers.pc) == target);
     if (!compiled) {
         tier2_record(site, target, tier2_entry_mx(cpu), TIER2_KIND_CALL_GAP, 1);
@@ -377,6 +392,35 @@ static bool RunDirectNmiUploadRegister(CpuState *cpu, uint32_t *pc, long *steps)
 }
 #endif
 
+#if defined(LUFIA2_HAVE_NATIVE_NMI_CHILD_BOUNDARIES) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool RunDirectNmiTilemapReadback(CpuState *cpu, uint32_t *pc, long *steps) {
+    const uint32_t site = *pc;
+    if (!DirectNmiStackReady(cpu) || cpu->PB != 0x80u || cpu->m_flag != 1u ||
+        cpu->x_flag || cpu->D || cpu->S < 0x1f02u || cpu->S > 0x1ffcu ||
+        *steps >= interp_step_cap() || !Lufia2DecompFrameRangeQuiet(site, site + 2u))
+        return false;
+
+    Interp816 registers = {0};
+    sync_cpu_to_interp(cpu, &registers);
+    registers.pc = (uint16_t)site;
+    registers.mem = cpu;
+    registers.read = bridge_bus_read;
+    unsigned rom_offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0xa5u, 2u, &rom_offset);
+    if (!cart || cart->rom[rom_offset + 1u] != 0x74u)
+        return false;
+
+    const uint8_t opcode = BeginDirectNmiOpcode(cpu, site);
+    const unsigned cycles = Lufia2DecompRunNmiTilemapReadback(&registers, site, opcode);
+    assert(cycles == 3u);
+    FinishDirectNmiOpcode(cpu, &registers, cycles);
+    *pc = 0x800000u | registers.pc;
+    ++*steps;
+    return true;
+}
+#endif
+
 static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *steps) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
     (void)cpu;
@@ -388,6 +432,25 @@ static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *
         const uint32_t site = *pc;
         uint32_t target;
         switch (site) {
+#if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_FRONTS)
+        case 0x8087a7u: case 0x8087c4u: case 0x8087cfu: case 0x8087dau: case 0x8087e5u:
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_PAIRS) && \
+    defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
+        case 0x8087b2u:
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_NMI_LISTED_DMA_PREPARE)
+        case 0x8087c8u: case 0x8087d3u: case 0x8087deu: case 0x8087e9u:
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_FINISH)
+        case 0x8087f3u:
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_NMI_TILEMAP_STEPS)
+        case 0x8087fcu: case 0x80880du: case 0x80881cu: case 0x808829u:
+#if defined(LUFIA2_HAVE_NATIVE_NMI_TILEMAP_LOADS)
+        case 0x808802u: case 0x808811u: case 0x808820u:
+#endif
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_NMI_UPLOAD_CHECKS)
         case 0x808706u: case 0x808736u:
 #endif
@@ -433,6 +496,21 @@ static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *
             if (RunDirectNmiCallbackReturn(cpu, pc, steps, 0x8664u))
                 continue;
             return 0;
+        case 0x80882du:
+            if (RunDirectNmiCallbackReturn(cpu, pc, steps, 0x87f3u))
+                continue;
+            return 0;
+        case 0x80880bu: case 0x80881au:
+            if (RunDirectNmiTilemapReadback(cpu, pc, steps))
+                continue;
+            return 0;
+        case 0x8087ccu: case 0x8087d7u: case 0x8087e2u: case 0x8087edu:
+            target = 0x80884fu;
+            break;
+        case 0x8087f0u: target = 0x8087fcu; break;
+        case 0x808808u: case 0x808817u: case 0x808826u:
+            target = 0x80882eu;
+            break;
 #endif
         case 0x808650u: target = 0x800067u; break;
         case 0x808657u: target = 0x80006cu; break;
