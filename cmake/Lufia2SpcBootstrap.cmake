@@ -21,7 +21,14 @@ function(lufia2_prepare_spc_bootstrap sources_var core_root)
       const unsigned cycles = RunNativeSpcTransfer(apu);
       apu->cpuCyclesLeft = cycles ? cycles : spc_runOpcode(apu->spc);
     }]=])
-    string(APPEND _text "\n#include \"${CMAKE_SOURCE_DIR}/src/lufia2_spc_bootstrap.inc\"\n")
+    string(APPEND _text [=[
+
+unsigned Lufia2SpcResumeInstruction(Spc *spc);
+
+static unsigned RunNativeSpcTransfer(Apu *apu) {
+    return s_apu_program ? Lufia2SpcResumeInstruction(apu->spc) : 0u;
+}
+]=])
 
     set(_output "${CMAKE_BINARY_DIR}/generated/lufia2-spc-bootstrap/apu.c")
     file(CONFIGURE OUTPUT "${_output}" CONTENT "${_text}" @ONLY)
@@ -44,6 +51,40 @@ function(lufia2_prepare_spc_bootstrap sources_var core_root)
     if(NOT _spc_hash STREQUAL "f4bafd70c3b32b6c0b605f3d8c0b79b621091a19ca1648a7a56f68d116768cb9")
         message(FATAL_ERROR "Review SPC resume against the changed SPC core: ${_spc_hash}")
     endif()
+
+    set(_trace_start [=[
+  if (s_spc_trace_on < 0)
+    s_spc_trace_on = getenv("SNESRECOMP_SPC_TRACE") ? 1 : 0;
+  if (s_spc_trace_on) {
+    s_spc_trace_pc[s_spc_trace_head] = (uint16_t)(spc->pc - 1);
+    s_spc_trace_op[s_spc_trace_head] = opcode;
+    s_spc_trace_head = (s_spc_trace_head + 1) % SPC_TRACE_RING;
+    if (s_spc_trace_count < SPC_TRACE_RING) s_spc_trace_count++;
+  }
+]=])
+    set(_trace_end [=[
+  if (spc->stopped && s_spc_trace_on) {
+    fprintf(stderr, "[spc] HALT at pc=%04x opcode=%02x (%s) after %u traced insns\n",
+            (unsigned)(spc->pc - 1), opcode,
+            opcode == 0xef ? "SLEEP" : (opcode == 0xff ? "STOP" : "other"),
+            s_spc_trace_count);
+    uint32_t n = s_spc_trace_count < SPC_TRACE_RING ? s_spc_trace_count : SPC_TRACE_RING;
+    uint32_t first = 0;  /* dump the whole ring */
+    uint32_t start = (s_spc_trace_head + SPC_TRACE_RING - n) % SPC_TRACE_RING;
+    for (uint32_t k = first; k < n; k++) {
+      uint32_t idx = (start + k) % SPC_TRACE_RING;
+      fprintf(stderr, "[spc] %04x: %02x\n", s_spc_trace_pc[idx], s_spc_trace_op[idx]);
+    }
+    s_spc_trace_count = 0;  /* dump once */
+  }
+]=])
+    _snesrecomp_apu_program_edit(_spc_text "${_trace_start}" "  SpcTraceBefore(spc, opcode);\n")
+    _snesrecomp_apu_program_edit(_spc_text "${_trace_end}" "  SpcTraceAfter(spc, opcode);\n")
+    string(CONCAT _trace_wrapper
+        "static void SpcTraceBefore(Spc *spc, uint8_t opcode) {\n${_trace_start}}\n\n"
+        "static void SpcTraceAfter(Spc *spc, uint8_t opcode) {\n${_trace_end}}\n\n"
+        "int spc_runOpcode(Spc* spc) {")
+    _snesrecomp_apu_program_edit(_spc_text "int spc_runOpcode(Spc* spc) {" "${_trace_wrapper}")
 
     set(_dispatch "static void spc_doOpcode(Spc* spc, uint8_t opcode) {")
     string(FIND "${_spc_text}" "${_dispatch}" _dispatch_at)

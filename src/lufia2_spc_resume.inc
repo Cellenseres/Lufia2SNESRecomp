@@ -1,14 +1,21 @@
 static LUFIA2_SPC_INLINE unsigned SpcResumeAt(Spc *spc, uint8_t opcode) {
-    if (spc->apu->ram[spc->pc] != opcode)
+    const Apu *apu = spc->apu;
+    if (spc->pc >= 0xffc0u ? !apu->romReadable : apu->ram[spc->pc] != opcode)
         return 0u;
     spc->cyclesUsed = 0u;
     (void)spc_readOpcode(spc);
+    SpcTraceBefore(spc, opcode);
     spc->cyclesUsed = cyclesPerOpcode[opcode];
     SpcResumeDoOpcode(spc, opcode);
+    SpcTraceAfter(spc, opcode);
     return spc->cyclesUsed;
 }
 
 unsigned Lufia2SpcResumeInstruction(Spc *spc) {
+    if (spc->stopped) {
+        spc->cyclesUsed = 0u;
+        return 1u;
+    }
     switch (spc->pc) {
     case 0x406au:
     case 0x408au:
@@ -63,6 +70,8 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x3e0bu:
     case 0x3e18u:
     case 0x4064u:
+    case 0xffe9u:
+    case 0xffedu:
         return SpcResumeAt(spc, 0x10u);
     case 0x0388u:
         return SpcResumeAt(spc, 0x13u);
@@ -115,10 +124,12 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x3e17u:
     case 0x4294u:
     case 0x4312u:
+    case 0xffc6u:
         return SpcResumeAt(spc, 0x1du);
     case 0x03b5u:
     case 0x375au:
     case 0x38ddu:
+    case 0xfffbu:
         return SpcResumeAt(spc, 0x1fu);
     case 0x0300u:
         return SpcResumeAt(spc, 0x20u);
@@ -232,6 +243,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x4178u:
     case 0x419fu:
     case 0x425eu:
+    case 0xffd4u:
         return SpcResumeAt(spc, 0x2fu);
     case 0x361du:
     case 0x369fu:
@@ -436,6 +448,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x419eu:
     case 0x4283u:
     case 0x4306u:
+    case 0xfff8u:
         return SpcResumeAt(spc, 0x5du);
     case 0x0403u:
     case 0x0409u:
@@ -660,6 +673,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x0511u:
     case 0x056eu:
     case 0x05c7u:
+    case 0xffcfu:
         return SpcResumeAt(spc, 0x78u);
     case 0x0504u:
     case 0x41fbu:
@@ -679,6 +693,9 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x4211u:
     case 0x427du:
         return SpcResumeAt(spc, 0x7du);
+    case 0xffdau:
+    case 0xffebu:
+        return SpcResumeAt(spc, 0x7eu);
     case 0x3755u:
     case 0x39cbu:
     case 0x3c67u:
@@ -817,6 +834,8 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x42efu:
     case 0x42fdu:
     case 0x431du:
+    case 0xffc9u:
+    case 0xffccu:
         return SpcResumeAt(spc, 0x8fu);
     case 0x36cau:
     case 0x3911u:
@@ -892,6 +911,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x422au:
     case 0x4231u:
     case 0x4310u:
+    case 0xffe7u:
         return SpcResumeAt(spc, 0xabu);
     case 0x358eu:
     case 0x41dau:
@@ -915,6 +935,8 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x054du:
     case 0x0554u:
     case 0x05b3u:
+    case 0xffefu:
+    case 0xfff3u:
         return SpcResumeAt(spc, 0xbau);
     case 0x3872u:
         return SpcResumeAt(spc, 0xbbu);
@@ -928,6 +950,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x42f8u:
         return SpcResumeAt(spc, 0xbcu);
     case 0x0303u:
+    case 0xffc2u:
         return SpcResumeAt(spc, 0xbdu);
     case 0x0339u:
     case 0x033bu:
@@ -1067,6 +1090,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x42f9u:
     case 0x42fbu:
     case 0x4320u:
+    case 0xfff5u:
         return SpcResumeAt(spc, 0xc4u);
     case 0x0322u:
     case 0x032au:
@@ -1117,6 +1141,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x431au:
         return SpcResumeAt(spc, 0xc5u);
     case 0x0308u:
+    case 0xffc5u:
         return SpcResumeAt(spc, 0xc6u);
     case 0x35bfu:
     case 0x3637u:
@@ -1147,6 +1172,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x4150u:
     case 0x4155u:
     case 0x41a7u:
+    case 0xffe0u:
         return SpcResumeAt(spc, 0xcbu);
     case 0x0301u:
     case 0x0306u:
@@ -1170,6 +1196,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x424cu:
     case 0x426cu:
     case 0x428eu:
+    case 0xffc0u:
         return SpcResumeAt(spc, 0xcdu);
     case 0x375du:
     case 0x3776u:
@@ -1308,6 +1335,12 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x42edu:
     case 0x430eu:
     case 0x4313u:
+    case 0xffc7u:
+    case 0xffd2u:
+    case 0xffd8u:
+    case 0xffdcu:
+    case 0xffe5u:
+    case 0xfff9u:
         return SpcResumeAt(spc, 0xd0u);
     case 0x0310u:
     case 0x357cu:
@@ -1464,6 +1497,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x05d7u:
     case 0x05e0u:
     case 0x430bu:
+    case 0xffe2u:
         return SpcResumeAt(spc, 0xd7u);
     case 0x41c0u:
     case 0x4270u:
@@ -1474,6 +1508,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x05b5u:
     case 0x41ecu:
     case 0x41fdu:
+    case 0xfff1u:
         return SpcResumeAt(spc, 0xdau);
     case 0x420bu:
         return SpcResumeAt(spc, 0xdbu);
@@ -1506,6 +1541,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x4141u:
     case 0x4161u:
     case 0x41b3u:
+    case 0xfff7u:
         return SpcResumeAt(spc, 0xddu);
     case 0x038bu:
     case 0x039fu:
@@ -1566,6 +1602,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x41e2u:
     case 0x421fu:
     case 0x4290u:
+    case 0xffdeu:
         return SpcResumeAt(spc, 0xe4u);
     case 0x049eu:
     case 0x35ccu:
@@ -1692,6 +1729,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x42bbu:
     case 0x42c4u:
     case 0x4309u:
+    case 0xffc3u:
         return SpcResumeAt(spc, 0xe8u);
     case 0x0391u:
         return SpcResumeAt(spc, 0xe9u);
@@ -1699,6 +1737,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x404bu:
     case 0x4074u:
     case 0x4157u:
+    case 0xffd6u:
         return SpcResumeAt(spc, 0xebu);
     case 0x39e9u:
     case 0x39fbu:
@@ -2002,6 +2041,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x41d9u:
     case 0x4277u:
     case 0x430du:
+    case 0xffe4u:
         return SpcResumeAt(spc, 0xfcu);
     case 0x37d5u:
     case 0x381du:
