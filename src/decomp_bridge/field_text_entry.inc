@@ -132,10 +132,13 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
             return DIRECT_FIELD_CALL_FINISHED;
         if (!body_ready && *pc == 0x809cb8u) {
-            if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                    Lufia2DecompTextStepHookOwned) &&
-                FinishDirectWait(cpu, *pc, *steps, step_cap, result))
-                return DIRECT_FIELD_CALL_FINISHED;
+            do {
+                if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                        Lufia2DecompTextStepHookOwned))
+                    break;
+                if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+                    return DIRECT_FIELD_CALL_FINISHED;
+            } while (*pc == 0x809cd9u || *pc == 0x809d00u);
             return DIRECT_FIELD_CALL_HANDOFF;
         }
         if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
