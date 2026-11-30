@@ -210,7 +210,7 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     if (site == 0x83bba5u || site == 0x83bbd1u)
         owns_hook = Lufia2DecompActorSlotPhaseHookOwned;
 #endif
-    if (site == 0x868b52u || site == 0x868b6fu)
+    if (site == 0x868b52u || site == 0x868b6fu || site == 0x869756u)
         owns_hook = Lufia2DecompFrameRestoreHookOwned;
     return steps < step_cap && cpu->master_cycles < s_lle_master_deadline &&
         !g_snes->inNmi && !g_snes->inIrq && !g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&
@@ -1247,12 +1247,21 @@ static void RunDirectWaitRegisterRestore(CpuState *cpu, uint32_t *pc, long *step
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
     static const uint8_t menu_pulls[] = {0x28u, 0x68u};
     static const uint8_t sprite_pulls[] = {0x28u, 0xfau, 0x7au};
+    static const uint8_t world_pulls[] = {0x68u};
     const uint32_t entry = *pc;
     const bool sprite = entry == 0x868b6fu;
-    if ((!sprite && entry != 0x868b52u) || cpu->S > (sprite ? 0x1ff7u : 0x1ffau))
+    const bool world = entry == 0x869756u;
+    if ((!sprite && !world && entry != 0x868b52u) || cpu->S > (sprite ? 0x1ff7u : 0x1ffau))
         return;
-    const uint8_t *pulls = sprite ? sprite_pulls : menu_pulls;
-    const unsigned count = sprite ? sizeof sprite_pulls : sizeof menu_pulls;
+    const uint8_t *pulls = menu_pulls;
+    unsigned count = sizeof menu_pulls;
+    if (sprite) {
+        pulls = sprite_pulls;
+        count = sizeof sprite_pulls;
+    } else if (world) {
+        pulls = world_pulls;
+        count = sizeof world_pulls;
+    }
     for (unsigned index = 0; index < count; ++index) {
         const uint32_t site = entry + index;
         if (*pc != site || !DirectFieldBoundaryReady(cpu, site, 1u, *steps, step_cap))
@@ -1309,6 +1318,26 @@ static bool RunDirectSpriteWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
 }
 #endif
 
+#if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_CONTROL_STEPS)
+static bool RunDirectWorldWaitLoop(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t site = 0x86929fu;
+    if (*pc != site || cpu->PB != 0x86u ||
+        !DirectFieldBoundaryReady(cpu, site, 2u, *steps, step_cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x80u, 2u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0xbbu)
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, site, 0x80u, 3u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunFrameRegisterBoundary);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+}
+#endif
+
 static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = *pc;
@@ -1345,6 +1374,10 @@ static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     ++*steps;
     if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
         return true;
+#if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_CONTROL_STEPS)
+    if (*pc == 0x86929fu)
+        return RunDirectWorldWaitLoop(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+#endif
 #if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN)
     return RunDirectSpriteWaitReturn(cpu, pc, steps, step_cap,
         write_epoch, dynamic_epoch, result);
