@@ -43,6 +43,7 @@ typedef struct DirectFieldTextStep {
 static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
     uint32_t *pc, long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
     if ((step->site == 0x809d3bu && (cpu->X > 0xfeu || (cpu->X & 1u))) ||
+        (step->site == 0x809d4cu && !cpu->m_flag) ||
         (step->site == 0x80a812u && cpu->_flag_N) ||
         (step->site == 0x80a81eu && cpu->_flag_Z) ||
         (step->site == 0x80c0edu && !cpu->_flag_N) ||
@@ -59,7 +60,8 @@ static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
         if (cart->rom[offset + byte] != (uint8_t)(step->operand >> (8u * (byte - 1u))))
             return false;
     const unsigned cycles = step->cycles +
-        ((step->site == 0x809c7eu || step->site == 0x809c83u) && cpu->_flag_Z) +
+        ((step->site == 0x809c7eu || step->site == 0x809c83u ||
+          step->site == 0x809d4fu) && cpu->_flag_Z) +
         (step->site == 0x80b2f0u && !cpu->_flag_Z);
     RunDirectFieldBoundary(cpu, &registers, step->site, step->opcode, cycles,
         steps, write_epoch, dynamic_epoch, RunDirectTextOpcode);
@@ -83,6 +85,8 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         {0x80bd35u, 0xe078u, 0x82u, 3u, 4u},
         {0x809d31u, 0x0000u, 0x7bu, 1u, 2u},
         {0x809d3bu, 0xca14u, 0x7cu, 3u, 6u},
+        {0x809d4cu, 0x1254u, 0xadu, 3u, 4u},
+        {0x809d4fu, 0x0018u, 0xf0u, 2u, 2u},
         {0x80a80fu, 0x1269u, 0xadu, 3u, 4u},
         {0x80a812u, 0x0020u, 0x30u, 2u, 2u},
         {0x80a814u, 0x0000u, 0x7bu, 1u, 2u},
@@ -178,7 +182,7 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
               cpu->ram[cpu->S + 1u] != 0x07u || cpu->ram[cpu->S + 2u] != 0xbdu)) ||
             !RunDirectTextStep(cpu, &local[step], pc, steps, step_cap, write_epoch, dynamic_epoch))
             return DIRECT_FIELD_CALL_HANDOFF;
-        if (dispatch_only) {
+        if (dispatch_only && *pc != 0x809d4cu) {
             if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
                 return DIRECT_FIELD_CALL_FINISHED;
             return DIRECT_FIELD_CALL_HANDOFF;
