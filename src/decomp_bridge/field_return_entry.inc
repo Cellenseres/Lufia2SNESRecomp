@@ -1137,6 +1137,8 @@ static bool BattleEffectReturnHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK)
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
+#include "lufia2/battle_effect_slot_steps.h"
+
 static bool RunDirectBattleEffectSlotHead(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (!cpu->m_flag || cpu->x_flag || cpu->Y < 0x100u ||
@@ -1278,7 +1280,15 @@ static bool RunDirectBattleInput(CpuState *cpu, uint32_t *pc, long *steps,
             if (*pc == 0x818a7eu) {
                 if (RunDirectFieldHook(cpu, pc, steps,
                         write_epoch, dynamic_epoch, Lufia2DecompEffectSlotHookOwned)) {
-                    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+                    if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+                        return true;
+#if defined(LUFIA2_BATTLE_EFFECT_SLOT_BEGIN_API)
+                    if (*pc == 0x818a8cu &&
+                        RunDirectFieldHook(cpu, pc, steps,
+                            write_epoch, dynamic_epoch, Lufia2DecompEffectBeginSlotHookOwned))
+                        return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+#endif
+                    return false;
                 }
                 return RunDirectBattleEffectSlotHead(
                     cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);

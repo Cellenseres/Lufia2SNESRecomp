@@ -39,7 +39,7 @@ static unsigned EffectBeginSlotOpcodes(bool actor, bool motion) {
     return actor ? (motion ? 23u : 6u) : 4u;
 }
 
-static bool EffectBeginSlotHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+bool Lufia2DecompEffectBeginSlotHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return hook == ActorBridgeEffectBeginSlot &&
         (pc == 0x818a8cu || pc == 0x818acfu);
 }
@@ -86,7 +86,7 @@ static bool EffectBeginSlotSupported(const CpuState *cpu, uint32_t entry,
     snes_refresh_state_get(&phase, &clock);
     const uint32_t end = actor ? 0x818b08u : 0x818a95u;
     return phase < 1364u && clock == cpu->master_cycles &&
-        Lufia2DecompFrameRangeAllows(entry, end, EffectBeginSlotHookOwned) &&
+        Lufia2DecompFrameRangeAllows(entry, end, Lufia2DecompEffectBeginSlotHookOwned) &&
         Lufia2DecompFrameSpanBudget(entry,
             end, ActorBridgeEffectBeginSlot) >=
             EffectBeginSlotOpcodes(actor, motion);

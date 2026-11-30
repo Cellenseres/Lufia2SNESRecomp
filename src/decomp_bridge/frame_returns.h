@@ -58,6 +58,8 @@ bool Lufia2DecompActorSlotPhaseHookOwned(
     uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompEffectSlotHookOwned(
     uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
+bool Lufia2DecompEffectBeginSlotHookOwned(
+    uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompPlayerStepHookOwned(
     uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompFieldTriggerFrontHookOwned(
