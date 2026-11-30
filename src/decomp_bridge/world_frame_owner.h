@@ -32,6 +32,19 @@ bool Lufia2DecompWorldFrameCanResumeFrom(CpuState *cpu, uint32_t entry);
 bool Lufia2DecompWorldFrameCanResume(CpuState *cpu);
 RecompReturn Lufia2DecompWorldFrameResume(CpuState *cpu, uint32_t *next_pc);
 
+#if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER)
+#include "interp816.h"
+
+typedef enum WorldFrameOwnerFlow {
+    WORLD_FRAME_OWNER_DECLINED,
+    WORLD_FRAME_OWNER_CONTINUE,
+    WORLD_FRAME_OWNER_FINISHED,
+} WorldFrameOwnerFlow;
+
+static WorldFrameOwnerFlow RunNativeWorldFrameOwner(
+    CpuState *, Interp816 *, uint32_t *, long *, bool, bool, int *);
+#endif
+
 #ifdef __cplusplus
 }
 #endif
