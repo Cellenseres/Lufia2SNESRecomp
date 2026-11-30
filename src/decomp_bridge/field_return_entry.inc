@@ -206,6 +206,8 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     if (site == 0x83bba5u || site == 0x83bbd1u)
         owns_hook = Lufia2DecompActorSlotPhaseHookOwned;
 #endif
+    if (site == 0x868b52u)
+        owns_hook = Lufia2DecompFrameRestoreHookOwned;
     return steps < step_cap && cpu->master_cycles < s_lle_master_deadline &&
         !g_snes->inNmi && !g_snes->inIrq && !g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&
         !cpu->emulation && cpu->S >= 0x1f03u && cpu->S <= 0x1fffu &&
@@ -1115,6 +1117,26 @@ static bool RunDirectSpriteWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
 }
 #endif
 
+static void RunDirectMenuWaitRestore(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    if (*pc != 0x868b52u || cpu->S > 0x1ffau)
+        return;
+    for (uint32_t site = 0x868b52u; site < 0x868b54u; ++site) {
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, 1u, *steps, step_cap))
+            return;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        const bool restore_status = site == 0x868b52u;
+        const uint8_t opcode = restore_status ? 0x28u : 0x68u;
+        unsigned offset;
+        if (!Lufia2DecompPlainRomOpcode(&registers, site, opcode, 1u, &offset))
+            return;
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, 4u + (!restore_status && !registers.mf),
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunFrameRegisterBoundary);
+        *pc = (uint32_t)registers.k << 16 | registers.pc;
+        ++*steps;
+    }
+}
+
 static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = *pc;
@@ -1129,10 +1151,11 @@ static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     default: return false;
     }
     if (*pc != return_site) {
-        if (!Lufia2DecompFrameRangeAllows(site, return_site, Lufia2DecompFrameRestoreHookOwned) ||
-            !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompFrameRestoreHookOwned))
+        if (!Lufia2DecompFrameRangeAllows(site, return_site, Lufia2DecompFrameRestoreHookOwned))
             return false;
+        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                Lufia2DecompFrameRestoreHookOwned))
+            RunDirectMenuWaitRestore(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
         if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
             return true;
     }
