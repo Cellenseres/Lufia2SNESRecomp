@@ -203,6 +203,8 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
     if (site == 0x83ab4fu)
         owns_hook = Lufia2DecompActorRecordOffsetsHookOwned;
+    if (site == 0x83bba5u)
+        owns_hook = Lufia2DecompActorSlotPhaseHookOwned;
 #endif
     return steps < step_cap && cpu->master_cycles < s_lle_master_deadline &&
         !g_snes->inNmi && !g_snes->inIrq && !g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&
@@ -395,6 +397,61 @@ static bool ResumeDirectActorRecord(CpuState *cpu, uint32_t *pc, long *steps,
     return *pc == 0x83bba5u && cpu->S == parent_stack;
 }
 
+static bool RunDirectActorSlotSelection(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    static const struct {
+        uint16_t address;
+        uint32_t operand;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+    } selection[] = {
+        {0xbba5u, 0x00a7u, 0xa4u, 2u, 3u},
+        {0xbba7u, 0x0622u, 0xb9u, 3u, 4u},
+        {0xbbaau, 0x0004u, 0x89u, 2u, 2u},
+        {0xbbacu, 0x0023u, 0xd0u, 2u, 2u},
+        {0xbbaeu, 0x0018u, 0x89u, 2u, 2u},
+        {0xbbb0u, 0x000cu, 0xd0u, 2u, 2u},
+        {0xbbb2u, 0x0001u, 0x89u, 2u, 2u},
+        {0xbbb4u, 0x0016u, 0xd0u, 2u, 2u},
+        {0xbbb6u, 0x0000u, 0x98u, 1u, 2u},
+        {0xbbb7u, 0x0005u, 0xd0u, 2u, 2u},
+        {0xbbbeu, 0x7fd0a1u, 0xafu, 4u, 5u},
+        {0xbbc2u, 0x002cu, 0x89u, 2u, 2u},
+        {0xbbc4u, 0x0003u, 0xf0u, 2u, 2u},
+        {0xbbc6u, 0x0000u, 0x98u, 1u, 2u},
+        {0xbbc7u, 0x0003u, 0xd0u, 2u, 2u},
+    };
+    if (!cpu->m_flag || !cpu->x_flag || cpu->D || cpu->DB != 0x83u || cpu->ram[0xa7u] >= 40u)
+        return false;
+    for (unsigned i = 0; i < sizeof selection / sizeof selection[0]; ++i) {
+        const uint32_t site = 0x830000u | selection[i].address;
+        if (site < *pc)
+            continue;
+        if (site != *pc)
+            break;
+        const unsigned length = selection[i].length;
+        if (!DirectFieldBoundaryReady(cpu, site, length, *steps, step_cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const uint8_t opcode = selection[i].opcode;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
+        if (!cart)
+            return false;
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (cart->rom[offset + byte] != (uint8_t)(selection[i].operand >> (8u * (byte - 1u))))
+                return false;
+
+        const bool taken = (opcode == 0xd0u && !registers.z) || (opcode == 0xf0u && registers.z);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, selection[i].cycles + taken,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = (uint32_t)registers.k << 16 | registers.pc;
+        ++*steps;
+    }
+    return *pc == 0x83bbb9u || *pc == 0x83bbc9u || *pc == 0x83bbccu || *pc == 0x83bbd1u;
+}
+
 static bool RunDirectActorSlotBranch(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch) {
     if (!DirectFieldBoundaryReady(cpu, *pc, 2u, *steps, step_cap))
@@ -552,6 +609,11 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
             frame_size = 3u;
             break;
         case 0x83bba5u:
+            if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                    Lufia2DecompActorSlotPhaseHookOwned) &&
+                !RunDirectActorSlotSelection(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
+                return DIRECT_FIELD_CALL_HANDOFF;
+            continue;
         case 0x83bbcfu:
         case 0x83bbd1u:
         case 0x83bbdau:
