@@ -75,7 +75,7 @@ static void RunDirectNmiStackOpcode(CpuState *cpu, Interp816 *registers, uint32_
     cpu->coprocessor_master_cycles = cpu->master_cycles;
     const unsigned cycles = Lufia2DecompNmiRunCallBoundary(registers, site, opcode, 1, 0, 0);
     s_interp_bus_timing_active = 0;
-    assert(cycles == (opcode == 0x40u ? 7u : 6u));
+    assert(cycles == (opcode == 0x22u ? 8u : opcode == 0x40u ? 7u : 6u));
     const unsigned internal = cycles > s_interp_bus_cycles ? cycles - s_interp_bus_cycles : 0u;
     ++g_interp_bridge_steps;
     Lufia2DecompNmiAccountCycles(cpu, cycles, s_interp_bus_master + (uint64_t)internal * 6u);
@@ -92,7 +92,9 @@ static int RunDirectNmiCall(CpuState *cpu, uint32_t *pc, long *steps, uint32_t t
     return 0;
 #else
     const uint32_t site = *pc;
-    const uint32_t return_pc = site + 3u;
+    const bool far = site == 0x800067u || site == 0x80006cu;
+    const uint8_t frame_size = far ? 3u : 2u;
+    const uint32_t return_pc = site + frame_size + 1u;
     static int traced = -1;
     if (traced < 0)
         traced = getenv("SNESRECOMP_IBRWATCH") || getenv("SNESRECOMP_CYC_WATCH") ||
@@ -103,7 +105,10 @@ static int RunDirectNmiCall(CpuState *cpu, uint32_t *pc, long *steps, uint32_t t
         !Lufia2DecompFrameRangeQuiet(site, return_pc) || *steps >= interp_step_cap())
         return 0;
     const bool compiled = cpu_dispatch_has_entry(cpu, target);
-    if (compiled ? (!FramePairedCallTracks(target) || lle_bounce_target_excluded(target) ||
+    const bool tracked = FramePairedCallTracks(target);
+    if (far && (!compiled || tracked))
+        return 0;
+    if (compiled ? ((!far && !tracked) || lle_bounce_target_excluded(target) ||
                     FramePairedCallBlocked(target, true, false, false, interp_step_cap() - *steps) ||
                     cpu_dispatch_inline_arg_bytes(target))
                  : (target != 0x800067u && target != 0x80006cu))
@@ -115,15 +120,18 @@ static int RunDirectNmiCall(CpuState *cpu, uint32_t *pc, long *steps, uint32_t t
     registers.mem = cpu;
     registers.read = bridge_bus_read;
     registers.write = bridge_bus_write;
-    unsigned rom_offset;
-    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x20u, 3u, &rom_offset);
-    if (!cart || cart->rom[rom_offset + 1u] != (uint8_t)target ||
-        cart->rom[rom_offset + 2u] != (uint8_t)(target >> 8) ||
-        (compiled && Lufia2DecompNeedsTimedCall(site, target, &registers)))
+    if (compiled && Lufia2DecompNeedsTimedCall(site, target, &registers))
         return 0;
+    if (!far) {
+        unsigned rom_offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x20u, 3u, &rom_offset);
+        if (!cart || cart->rom[rom_offset + 1u] != (uint8_t)target ||
+            cart->rom[rom_offset + 2u] != (uint8_t)(target >> 8))
+            return 0;
+    }
 
     RunDirectNmiStackOpcode(cpu, &registers, site);
-    assert(registers.pc == (uint16_t)target);
+    assert(((uint32_t)registers.k << 16 | registers.pc) == target);
     if (!compiled) {
         tier2_record(site, target, tier2_entry_mx(cpu), TIER2_KIND_CALL_GAP, 1);
         *pc = target;
@@ -145,15 +153,19 @@ static int RunDirectNmiCall(CpuState *cpu, uint32_t *pc, long *steps, uint32_t t
     s_interp_bounce_recomp_base = g_recomp_stack_top;
     s_interp_bounce_owner_depth = s_interp_bridge_depth;
     ++g_interp_bridge_bounces;
-    s_frame_return_auto_quiescent = 0;
-    s_frame_paired_call = (FramePairedCallContext){cpu, target & 0x7fffffu, false,
-        steps, &write_epoch, &dynamic_epoch};
-    s_frame_paired_return_pc = UINT32_MAX;
+    if (tracked) {
+        s_frame_return_auto_quiescent = 0;
+        s_frame_paired_call = (FramePairedCallContext){cpu, target & 0x7fffffu, false,
+            steps, &write_epoch, &dynamic_epoch};
+        s_frame_paired_return_pc = UINT32_MAX;
+    }
     s_lle_next_unwind_is_deadline = 0;
-    const RecompReturn returned = cpu_dispatch_pc_paired(cpu, target, 2u);
-    s_frame_paired_call = previous;
-    s_frame_paired_return_pc = previous_return;
-    s_frame_return_auto_quiescent = auto_quiescent;
+    const RecompReturn returned = cpu_dispatch_pc_paired(cpu, target, frame_size);
+    if (tracked) {
+        s_frame_paired_call = previous;
+        s_frame_paired_return_pc = previous_return;
+        s_frame_return_auto_quiescent = auto_quiescent;
+    }
     s_interp_bounce_owner_depth = bounce_owner;
     s_interp_bounce_recomp_base = bounce_base;
     g_interp_apu_driving = apu_driving;
@@ -222,6 +234,55 @@ static bool Lufia2DecompDirectNmiContinuationAvailable(void) {
 #endif
 }
 
+#if defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_BOUNDARIES) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool DirectNmiWramReady(const CpuState *cpu) {
+    return g_snes && g_snes->inNmi && !g_snes->inIrq &&
+        cpu->ram && cpu->ram == g_snes->ram && !cpu->emulation;
+}
+
+static uint32_t DirectNmiCallbackTarget(const CpuState *cpu, uint32_t pc) {
+    if (!DirectNmiWramReady(cpu) || cpu->PB != 0x80u)
+        return 0u;
+    const uint8_t *code = cpu->ram + (uint16_t)pc;
+    if (code[0] != 0x22u || code[4] != 0x60u)
+        return 0u;
+    const uint32_t target = (uint32_t)code[3] << 16 | (uint16_t)(code[2] << 8 | code[1]);
+    switch (target) {
+    case 0x8092a4u: case 0x82939cu: case 0x839fa9u:
+    case 0x858dc5u: case 0x8681a9u: case 0x86cef6u:
+        return target;
+    default:
+        return 0u;
+    }
+}
+
+static bool RunDirectNmiCallbackReturn(CpuState *cpu, uint32_t *pc, long *steps) {
+    const uint16_t return_pc = *pc == 0x80006bu ? 0x8653u : 0x865au;
+    const uint16_t stack = cpu->S;
+    if (!DirectNmiWramReady(cpu) || stack < 0x1f02u || stack >= 0x1ffcu ||
+        *steps >= interp_step_cap() || cpu->ram[(uint16_t)*pc] != 0x60u ||
+        !Lufia2DecompFrameRangeQuiet(*pc, *pc + 1u))
+        return false;
+    const uint16_t stacked_return = cpu->ram[stack + 1u] | (uint16_t)(cpu->ram[stack + 2u] << 8);
+    if (stacked_return + 1u != return_pc)
+        return false;
+
+    Interp816 registers = {0};
+    sync_cpu_to_interp(cpu, &registers);
+    registers.k = 0x80u;
+    registers.pc = (uint16_t)*pc;
+    registers.mem = cpu;
+    registers.read = bridge_bus_read;
+    registers.write = bridge_bus_write;
+    RunDirectNmiStackOpcode(cpu, &registers, *pc);
+    assert(registers.k == 0x80u && registers.pc == return_pc);
+    *pc = 0x800000u | return_pc;
+    ++*steps;
+    return true;
+}
+#endif
+
 static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *steps) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
     (void)cpu;
@@ -244,6 +305,17 @@ static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *
         case 0x808699u:
             return Lufia2DecompRunDirectNmiReturn(cpu, pc, steps);
 #endif
+#if defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_BOUNDARIES)
+        case 0x800067u: case 0x80006cu:
+            target = DirectNmiCallbackTarget(cpu, site);
+            if (!target)
+                return 0;
+            break;
+        case 0x80006bu: case 0x800070u:
+            if (RunDirectNmiCallbackReturn(cpu, pc, steps))
+                continue;
+            return 0;
+#endif
         case 0x808650u: target = 0x800067u; break;
         case 0x808657u: target = 0x80006cu; break;
         case 0x80865eu: target = 0x8087a7u; break;
@@ -251,7 +323,7 @@ static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *
         default: return 0;
         }
         const int done = RunDirectNmiCall(cpu, pc, steps, target);
-        if (done || *pc != site + 3u)
+        if (done || *pc == site)
             return done;
     }
 #endif
