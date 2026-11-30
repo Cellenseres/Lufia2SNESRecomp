@@ -42,7 +42,7 @@ typedef struct DirectFieldTextStep {
 
 static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
     uint32_t *pc, long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
-    if ((step->site == 0x809d3bu && cpu->X != 0x66u && cpu->X != 0x6eu) ||
+    if ((step->site == 0x809d3bu && (cpu->X > 0xfeu || (cpu->X & 1u))) ||
         (step->site == 0x80a812u && cpu->_flag_N) ||
         (step->site == 0x80a81eu && cpu->_flag_Z) ||
         (step->site == 0x80c0edu && !cpu->_flag_N) ||
@@ -139,7 +139,8 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
                 if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
                     return DIRECT_FIELD_CALL_FINISHED;
             } while (*pc == 0x809cd9u || *pc == 0x809d00u);
-            return DIRECT_FIELD_CALL_HANDOFF;
+            if (*pc != 0x809d32u)
+                return DIRECT_FIELD_CALL_HANDOFF;
         }
         if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
             Lufia2DecompTextStepHookOwned))
@@ -168,6 +169,7 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
             if (saved_return != 0xa822u && saved_return != 0xb2fdu)
                 return DIRECT_FIELD_CALL_HANDOFF;
         }
+        const bool dispatch_only = *pc == 0x809d3bu && cpu->X != 0x66u && cpu->X != 0x6eu;
         if ((*pc == 0x809db0u && cpu->S != field_stack - 2u) ||
             (*pc == 0x809db1u && cpu->S != field_stack - 1u) ||
             (*pc == 0x809db2u && (cpu->S != field_stack ||
@@ -176,5 +178,10 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
               cpu->ram[cpu->S + 1u] != 0x07u || cpu->ram[cpu->S + 2u] != 0xbdu)) ||
             !RunDirectTextStep(cpu, &local[step], pc, steps, step_cap, write_epoch, dynamic_epoch))
             return DIRECT_FIELD_CALL_HANDOFF;
+        if (dispatch_only) {
+            if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+                return DIRECT_FIELD_CALL_FINISHED;
+            return DIRECT_FIELD_CALL_HANDOFF;
+        }
     }
 }
