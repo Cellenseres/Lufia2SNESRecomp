@@ -3290,6 +3290,16 @@ static bool ActorBridgeTimedStepSupported(const CpuState *cpu, uint32_t entry,
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_PARTY_INPUT_STEPS)
 #include "party_input_clock.inc"
 #endif
+
+bool Lufia2DecompBattlePartyInputHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_PARTY_INPUT_STEPS)
+    return PartyInputHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TILEMAP_SPANS)
 #include "battle_tilemap_clock.inc"
 #endif
