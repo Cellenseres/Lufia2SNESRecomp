@@ -706,20 +706,21 @@ static bool MenuWorldWaitHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
         Lufia2DecompFramePollHookIsNative(hook);
 }
 
-static bool MenuWorldWaitHasHook(uint32_t pc) {
+static bool SchedulerWaitHasHook(uint32_t pc,
+    bool (*owns)(uint32_t, InterpPreOpcodeHook)) {
     const uint32_t key = pc & 0x7fffffu;
     for (unsigned link = s_pre_opcode_hook_heads[key >> 8]; link;
          link = s_pre_opcode_hook_next[link - 1u]) {
         const unsigned slot = link - 1u;
         if (s_pre_opcode_hooks[slot].pc24 == key)
-            return MenuWorldWaitHookOwned(pc, s_pre_opcode_hooks[slot].hook);
+            return owns(pc, s_pre_opcode_hooks[slot].hook);
     }
     return false;
 }
 
 #endif
 
-static bool Lufia2DecompRunDirectMenuWorldWait(CpuState *cpu, uint32_t *pc, long *steps,
+static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
     (void)cpu;
@@ -731,26 +732,42 @@ static bool Lufia2DecompRunDirectMenuWorldWait(CpuState *cpu, uint32_t *pc, long
     return false;
 #else
     uint32_t poll;
+    bool (*owns)(uint32_t, InterpPreOpcodeHook) = MenuWorldWaitHookOwned;
     switch (*pc) {
+#if defined(LUFIA2_HAVE_NATIVE_BOOT_NMI_WAIT) && defined(LUFIA2_HAVE_LOGO_WAIT_BATCH)
+    case 0x808084u: case 0x808086u:
+        poll = 0x808084u;
+        owns = Lufia2DecompBootNmiWaitHookOwned;
+        break;
+#endif
     case 0x868b4eu: case 0x868b50u: poll = 0x868b4eu; break;
     case 0x869752u: case 0x869754u: poll = 0x869752u; break;
     default: return false;
     }
     if (cpu != &g_cpu || !g_snes || !cpu->ram || g_snes->ram != cpu->ram ||
-        cpu->PB != 0x86u || cpu->emulation || g_snes->inNmi || g_snes->inIrq ||
+        cpu->PB != poll >> 16 || cpu->emulation || g_snes->inNmi || g_snes->inIrq ||
         g_snes->hIrqEnabled || g_snes->vIrqEnabled ||
         s_interp_bridge_depth != 1 || s_lle_sched_depth != 1 ||
         s_interp_bounce_owner_depth || s_lle_unwind_active || s_pre_opcode_redirect_valid ||
         !s_lle_master_deadline || itrace_enabled() || s_interp_pctrace ||
-        !MenuWorldWaitHasHook(poll) || !MenuWorldWaitHasHook(poll + 2u) ||
-        !Lufia2DecompFrameRangeAllows(poll, poll + 4u, MenuWorldWaitHookOwned))
+        !SchedulerWaitHasHook(poll, owns) || !SchedulerWaitHasHook(poll + 2u, owns) ||
+        !Lufia2DecompFrameRangeAllows(poll, poll + 4u, owns))
         return false;
 
     const long step_cap = interp_step_cap();
     while (!FinishDirectWait(cpu, *pc, *steps, step_cap, result)) {
         if (*pc != poll && *pc != poll + 2u)
             return false;
-        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, MenuWorldWaitHookOwned))
+#if defined(LUFIA2_HAVE_NATIVE_BOOT_NMI_WAIT) && defined(LUFIA2_HAVE_LOGO_WAIT_BATCH)
+        if (*pc == 0x808084u) {
+            Interp816 registers = DirectFieldRegisters(cpu, *pc);
+            if (Lufia2RunLogoWaitBatch(cpu, &registers, steps, step_cap)) {
+                sync_interp_to_cpu(&registers, cpu);
+                continue;
+            }
+        }
+#endif
+        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, owns))
             return false;
     }
     return true;

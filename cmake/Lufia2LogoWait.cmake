@@ -12,86 +12,11 @@ function(lufia2_prepare_logo_wait sources_var)
         file(READ "${_file}" _text)
         set(_anchor "        /* Star Ocean battle $00D9 work-wait specialization. This does not skip")
         set(_batch [=[
-        /* $80:8084 waits for NMI to clear the logo frame flag. Retain the
-         * last complete pair for the original instruction/deadline path.
-         * No IRQ, observer, opcode hook or APU-port wait may be batched. */
-#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && \
-    (!defined(SNESRECOMP_REVERSE_DEBUG) || !SNESRECOMP_REVERSE_DEBUG)
-        if (lufia2_frame_wait_fastforward_enabled && auto_quiescent &&
-            pc_before == 0x808084u && in.pc == 0x8084u &&
-            !stop_on_rti && s_interp_bridge_depth == 1 &&
-            !s_interp_bus_timing_active && g_snes && g_snes->cart &&
-            g_snes->cart->type == CART_LOROM && cpu->ram &&
-            !in.e && in.mf && in.dp == 0 && !in.waiting && !in.stopped &&
-            !in.nmiWanted && !in.irqWanted && !g_snes->inNmi &&
-            !g_snes->inIrq && g_snes->nmiEnabled &&
-            !g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&
-            !trace && !dtrace && !wlog_state_sync && cpu->ram[0x6a]) {
-            static int observers = -1;
-            if (observers < 0)
-                observers = getenv("SNESRECOMP_CYC_WATCH") != NULL ||
-                    getenv("SNESRECOMP_IBRWATCH") != NULL ||
-                    getenv("SNESRECOMP_INTERP_DTRACE") != NULL ||
-                    getenv("SNESRECOMP_INTERP_MS_PROF") != NULL ||
-                    getenv("SNESRECOMP_INTERP_RATE_LOG") != NULL ||
-                    getenv("SNESRECOMP_WLOG_STATE") != NULL;
-            bool hooked = false;
-#if defined(LUFIA2_HAVE_NATIVE_BOOT_NMI_WAIT)
-            hooked = s_lufia2_logo_wait_hooked[0] || s_lufia2_logo_wait_hooked[1];
-#else
-            /* Registry keys are normalized to 23 bits. Only page $00:80
-             * can contain either opcode; follow its maintained slot chain
-             * instead of scanning every registered continuation each pair. */
-            for (int h = (int)s_pre_opcode_hook_heads[0x80u] - 1; h >= 0;
-                 h = (int)s_pre_opcode_hook_next[h] - 1) {
-                if (s_pre_opcode_hooks[h].pc24 == 0x008084u ||
-                    s_pre_opcode_hooks[h].pc24 == 0x008086u) {
-                    hooked = true;
-                    break;
-                }
-            }
-#endif
-            const Cart *cart = g_snes->cart;
-            if (!observers && !hooked && cart->rom && cart->romSize >= 0x88u &&
-                cart->rom[0x84] == 0xa5 && cart->rom[0x85] == 0x6a &&
-                cart->rom[0x86] == 0xd0 && cart->rom[0x87] == 0xfc) {
-                const uint64_t pair_master =
-                    2ull * bridge_region_speed(0x808084u) +
-                    bridge_region_speed(0x6au) +
-                    2ull * bridge_region_speed(0x808086u) + 6ull;
-                /* At most 1200 execution clocks: one refresh tax at most.
-                 * Reserve another 80 clocks before the deadline so charging
-                 * that tax cannot consume the reference crossing pair. */
-                const uint64_t pairs = Lufia2LogoWaitPairs(
-                    cpu->master_cycles, s_lle_master_deadline, pair_master,
-                    step_cap > steps ? (uint64_t)(step_cap - steps) : 0u);
-                if (pairs) {
-                    (void)bridge_bus_read(cpu, 0x808084u);
-                    (void)bridge_bus_read(cpu, 0x808085u);
-                    const uint8_t value = bridge_bus_read(cpu, 0x6au);
-                    (void)bridge_bus_read(cpu, 0x808086u);
-                    (void)bridge_bus_read(cpu, 0x808087u);
-                    s_interp_continuous_read_epoch += pairs - 1u;
-                    Lufia2LogoWaitState(&in, value);
-                    g_interp816_cur_pc = 0x808086u;
-                    const uint64_t master = pairs * pair_master;
-                    cpu->cycles += pairs * 6u;
-                    cpu->master_cycles += master;
-                    snes_refresh_charge();
-                    cpu->coprocessor_master_cycles = cpu->master_cycles;
-                    snes_sync_master_clock(g_snes, cpu->master_cycles);
-                    cart_sync_coprocessors(g_snes->cart, cpu->master_cycles);
-                    if (rtl_apu_extended_frame_timing() ||
-                        !interp_bridge_use_absolute_apu_timeline(
-                            rtl_apu_frame_timeline_active(),
-                            cart_has_sa1(g_snes->cart), false))
-                        s_apu_pending_master += master;
-                    bridge_apu_flush(cpu);
-                    s_lufia2_logo_wait_pairs += pairs;
-                    steps += (long)(pairs * 2u - 1u);
-                    continue;
-                }
-            }
+#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+        if (auto_quiescent && !stop_on_rti && !trace && !dtrace && !wlog_state_sync &&
+            pc_before == 0x808084u && Lufia2RunLogoWaitBatch(cpu, &in, &steps, step_cap)) {
+            --steps;
+            continue;
         }
 #endif
 
@@ -107,7 +32,16 @@ function(lufia2_prepare_logo_wait sources_var)
         set(_ownership "")
         if(LUFIA2_ENABLE_FRAME_WAIT_FASTFORWARD AND LUFIA2_ENABLE_LOGO_WAIT_FASTFORWARD)
             set(_ownership "#if defined(LUFIA2_HAVE_NATIVE_BOOT_NMI_WAIT)\n#include \"src/decomp_bridge/boot_nmi_wait.h\"\nstatic unsigned s_lufia2_logo_wait_hooked[2];\n#endif\n")
+            string(APPEND _ownership [=[
+#define LUFIA2_HAVE_LOGO_WAIT_BATCH 1
+#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "cpu_state.h"
+#include "interp816.h"
+static bool Lufia2RunLogoWaitBatch(CpuState *, Interp816 *, long *, long);
+#endif
+]=])
             string(REPLACE "${_anchor}" "${_batch}${_anchor}" _text "${_text}")
+            string(APPEND _text "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/logo_wait_clock.inc\"\n")
             set(_hook_update [=[
 #if defined(LUFIA2_HAVE_NATIVE_BOOT_NMI_WAIT)
             if (key == 0x008084u || key == 0x008086u)
