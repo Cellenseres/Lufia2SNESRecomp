@@ -43,8 +43,10 @@ static void ActorBridgeNmiScrollFront(CpuState *cpu, uint32_t entry) {
         !NmiClockWindowWithDeferredHdma(cpu, cpu->x_flag != 0u, entry, end, 256u, 256u, true,
             NmiScrollFrontHookOwned, true))
         return;
-    if (finish && (cpu->ram[0x81u] || cpu->ram[cpu->S + 2u] != 0x60u ||
-        cpu->ram[cpu->S + 3u] != 0x86u))
+    const bool writes_hdma = finish && cpu->ram[0x81u];
+    if (finish && (cpu->ram[cpu->S + 2u] != 0x60u || cpu->ram[cpu->S + 3u] != 0x86u))
+        return;
+    if (writes_hdma && (!g_snes->hdmaBeamOff || g_snes->dma->hdmaPendingInit))
         return;
     FixedSpanOpcode timing[LUFIA2_NMI_SCROLL_SETUP_OPCODES];
     unsigned count;
@@ -56,12 +58,13 @@ static void ActorBridgeNmiScrollFront(CpuState *cpu, uint32_t entry) {
     } else
 #endif
     if (finish) {
-        static const FixedSpanOpcode completion[] = {
-            {0x87f3u, 2u, 3u, 1u}, {0x87f5u, 2u, 3u, 0u},
-            {0x87fau, 1u, 4u, 1u}, {0x87fbu, 1u, 6u, 2u}
-        };
-        memcpy(timing, completion, sizeof completion);
-        count = LUFIA2_NMI_SCROLL_FINISH_OPCODES;
+        timing[0] = (FixedSpanOpcode){0x87f3u, 2u, 3u, 1u};
+        timing[1] = (FixedSpanOpcode){0x87f5u, 2u, writes_hdma ? 2u : 3u, 0u};
+        count = 2u;
+        if (writes_hdma)
+            timing[count++] = (FixedSpanOpcode){0x87f7u, 3u, 4u, 1u};
+        timing[count++] = (FixedSpanOpcode){0x87fau, 1u, 4u, 1u};
+        timing[count++] = (FixedSpanOpcode){0x87fbu, 1u, 6u, 2u};
     } else if (setup) {
         static const FixedSpanOpcode preparation[] = {
             {0x87a7u, 1u, 3u, 1u}, {0x87a8u, 2u, 3u, 0u},
@@ -78,8 +81,10 @@ static void ActorBridgeNmiScrollFront(CpuState *cpu, uint32_t entry) {
         count = LUFIA2_NMI_DMA_SELECT_OPCODES;
     }
     FixedSpanClock clock = {.cpu = cpu, .bank = 0x800000u,
-        .timing = timing, .count = count};
-    const Lufia2Memory memory = {NmiClockRead, NmiClockWrite, &clock, NULL, NULL};
+        .timing = timing, .count = count, .fetch_dispatch_opcode = writes_hdma};
+    const Lufia2Memory memory = {
+        writes_hdma ? FixedSpanRead : NmiClockRead,
+        writes_hdma ? FixedSpanWrite : NmiClockWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
     Lufia2ExecutionResult result;
@@ -95,7 +100,10 @@ static void ActorBridgeNmiScrollFront(CpuState *cpu, uint32_t entry) {
 #endif
         result = setup ? Lufia2NmiPrepareScrollWrites(&memory, &state)
             : Lufia2NmiSelectListedDma(&memory, &state, entry);
-    NmiClockBeginOpcode(&clock);
+    if (writes_hdma)
+        BeginFixedSpanOpcode(&clock);
+    else
+        NmiClockBeginOpcode(&clock);
     assert(result.flow == LUFIA2_EXECUTION_BOUNDARY);
     assert(clock.index == count && !clock.remaining);
     ActorBridgeStore(cpu, &state);
