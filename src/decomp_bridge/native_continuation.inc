@@ -1,4 +1,6 @@
 static uint8_t Lufia2NativeDispatchOpcode(const CpuState *cpu, uint32_t pc) {
+    if (!g_snes)
+        return 0u;
     const Cart *cart = g_snes->cart;
     if (!cart || !cart->rom || cart->type != CART_LOROM ||
         cart->superfx || cart->cx4 || cart->dsp1 || cart->sdd1 || cart->sa1 ||
