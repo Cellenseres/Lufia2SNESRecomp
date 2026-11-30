@@ -385,6 +385,75 @@ static void RunDirectActorPlayerProbe(CpuState *cpu, uint32_t *pc, long *steps, 
 }
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_SLOT_CONTINUATION)
+static bool RunDirectPlayerSlotEpilogue(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    const bool change_width = *pc == 0x83bc25u;
+    const unsigned length = change_width ? 2u : 1u;
+    const uint8_t opcode = change_width ? 0xe2u : 0x60u;
+    if (!DirectFieldBoundaryReady(cpu, *pc, length, *steps, step_cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned rom_offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, opcode, length, &rom_offset);
+    if (!cart || (change_width && cart->rom[rom_offset + 1u] != 0x10u))
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, *pc, opcode, change_width ? 3u : 6u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunFrameRegisterBoundary);
+    *pc = (uint32_t)registers.k << 16 | registers.pc;
+    ++*steps;
+    return true;
+}
+
+static DirectFieldCallFlow RunDirectPlayerSlotContinuation(CpuState *cpu, uint32_t *pc,
+    long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch,
+    uint16_t parent_stack, int *result) {
+    if (parent_stack < 0x1f07u || cpu->S != parent_stack - 4u)
+        return DIRECT_FIELD_CALL_HANDOFF;
+    const uint8_t *const frames = cpu->ram + cpu->S + 1u;
+    for (unsigned boundary = 0; boundary < 10u; ++boundary) {
+        if (cpu->PB != 0x83u || frames[2] != 0xbbu || frames[3] != 0xbbu)
+            return DIRECT_FIELD_CALL_HANDOFF;
+        uint32_t target;
+        switch (*pc) {
+        case 0x83c202u: case 0x83c206u: case 0x83c217u: case 0x83c243u:
+            if (cpu->S != parent_stack - 4u ||
+                !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                    Lufia2DecompPlayerStepHookOwned))
+                return DIRECT_FIELD_CALL_HANDOFF;
+            continue;
+        case 0x83c245u:
+            if (cpu->S != parent_stack - 4u || frames[0] != 0x24u || frames[1] != 0xbcu ||
+                !RunDirectPlayerSlotEpilogue(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
+                return DIRECT_FIELD_CALL_HANDOFF;
+            continue;
+        case 0x83bc25u:
+            if (cpu->S != parent_stack - 2u ||
+                !RunDirectPlayerSlotEpilogue(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
+                return DIRECT_FIELD_CALL_HANDOFF;
+            continue;
+        case 0x83bc27u:
+            if (cpu->S != parent_stack - 2u ||
+                !RunDirectPlayerSlotEpilogue(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
+                return DIRECT_FIELD_CALL_HANDOFF;
+            assert(cpu->S == parent_stack && *pc == 0x83bbbcu);
+            return DIRECT_FIELD_CALL_NEXT;
+        case 0x83c1feu: target = 0x8ebbafu; break;
+        case 0x83c20fu: target = 0x83d350u; break;
+        case 0x83c213u: target = 0x8eb63bu; break;
+        default: return DIRECT_FIELD_CALL_HANDOFF;
+        }
+        if (cpu->S != parent_stack - 4u)
+            return DIRECT_FIELD_CALL_HANDOFF;
+        const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, target, 3u,
+            steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+        if (flow != DIRECT_FIELD_CALL_NEXT)
+            return flow;
+    }
+    return DIRECT_FIELD_CALL_HANDOFF;
+}
+#endif
+
 static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t parent_stack = cpu->S;
@@ -429,9 +498,17 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
             steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunActorSlotCall);
         if (flow != DIRECT_FIELD_CALL_NEXT) {
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
-            if (flow == DIRECT_FIELD_CALL_HANDOFF && target == 0x83bbf3u && *pc == 0x83c0efu)
+            if (flow == DIRECT_FIELD_CALL_HANDOFF && target == 0x83bbf3u && *pc == 0x83c0efu) {
                 RunDirectActorPlayerProbe(cpu, pc, steps, step_cap,
                     write_epoch, dynamic_epoch, parent_stack);
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_SLOT_CONTINUATION)
+                const DirectFieldCallFlow player = RunDirectPlayerSlotContinuation(cpu, pc,
+                    steps, step_cap, write_epoch, dynamic_epoch, parent_stack, result);
+                if (player == DIRECT_FIELD_CALL_NEXT)
+                    continue;
+                return player;
+#endif
+            }
 #endif
             return flow;
         }
