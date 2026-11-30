@@ -937,7 +937,48 @@ static int RunDirectFieldContactBoundary(Interp816 *registers, uint32_t site, ui
             registers, site, opcode, 0x8380cdu, false, true, true);
     if (site == 0x8381f6u)
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x83b8bfu, false);
+    if (site == 0x83822au)
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x83c0efu, false);
+    if (site == 0x838233u)
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80e722u, true);
+    if (site == 0x838237u)
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80cbaeu, true);
     return Lufia2DecompRunNativeRomControl(registers, site, opcode);
+}
+
+static DirectFieldCallFlow RunDirectPendingFieldTrigger(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x83822au || cpu->PB != 0x83u || cpu->DB != 0x83u || cpu->D || cpu->_flag_D ||
+        !cpu->m_flag || cpu->x_flag)
+        return DIRECT_FIELD_CALL_HANDOFF;
+    DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x83c0efu, 2u,
+        steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectFieldContactBoundary);
+    if (flow != DIRECT_FIELD_CALL_NEXT)
+        return flow == DIRECT_FIELD_CALL_DECLINED ? DIRECT_FIELD_CALL_HANDOFF : flow;
+
+    static const uint8_t load_index[] = {0xa2u, 0xa0u};
+    for (unsigned index = 0u; index < sizeof load_index / sizeof load_index[0]; ++index) {
+        const uint32_t site = 0x83822du + 3u * index;
+        if (*pc != site || cpu->x_flag ||
+            !DirectFieldBoundaryReady(cpu, site, 3u, *steps, step_cap))
+            return DIRECT_FIELD_CALL_HANDOFF;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, load_index[index], 3u, &offset);
+        if (!cart || cart->rom[offset + 1u] || cart->rom[offset + 2u])
+            return DIRECT_FIELD_CALL_HANDOFF;
+        RunDirectFieldBoundary(cpu, &registers, site, load_index[index], 3u, steps,
+            write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+    }
+    flow = RunDirectFieldCall(cpu, pc, 0x80e722u, 3u,
+        steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectFieldContactBoundary);
+    if (flow != DIRECT_FIELD_CALL_NEXT)
+        return flow == DIRECT_FIELD_CALL_DECLINED ? DIRECT_FIELD_CALL_HANDOFF : flow;
+    flow = RunDirectFieldCall(cpu, pc, 0x80cbaeu, 3u,
+        steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectFieldContactBoundary);
+    return flow == DIRECT_FIELD_CALL_DECLINED ? DIRECT_FIELD_CALL_HANDOFF : flow;
 }
 
 static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
@@ -988,6 +1029,12 @@ static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *p
     if (*pc == 0x8381fau)
         RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
             Lufia2DecompFieldTriggerFrontHookOwned);
+    if (*pc == 0x83822au) {
+        const DirectFieldCallFlow pending = RunDirectPendingFieldTrigger(
+            cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+        if (pending != DIRECT_FIELD_CALL_NEXT)
+            return pending;
+    }
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
     if (*pc == 0x83823bu)
         return RunDirectFieldTriggerReturn(cpu, pc, steps, step_cap,
