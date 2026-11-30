@@ -1348,6 +1348,12 @@ static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     switch (site) {
     case 0x868b52u: return_site = 0x868b54u; break;
     case 0x869756u: return_site = 0x869757u; break;
+    case 0x839012u:
+        if (cpu != &g_cpu || !cpu->ram || !g_snes || g_snes->ram != cpu->ram ||
+            cpu->PB != 0x83u || s_interp_bridge_depth != 1 || s_lle_sched_depth != 1 ||
+            s_interp_bounce_owner_depth || cpu->S > 0x1ffdu || interp_owner_crossed(cpu->S + 2u))
+            return false;
+        break;
     case 0x848d53u: case 0x868b54u: case 0x869757u: break;
     default: return false;
     }
@@ -1684,6 +1690,9 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
             return false;
     }
 #endif
+    if (*pc == 0x839012u)
+        return RunDirectFrameWaitReturn(cpu, pc, steps, interp_step_cap(),
+            write_epoch, dynamic_epoch, result);
     uint32_t poll;
     bool (*owns)(uint32_t, InterpPreOpcodeHook) = MenuWorldWaitHookOwned;
     switch (*pc) {
