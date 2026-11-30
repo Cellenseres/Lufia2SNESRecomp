@@ -200,6 +200,10 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     if (site == 0x818a7eu)
         owns_hook = Lufia2DecompEffectSlotHookOwned;
 #endif
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+    if (site == 0x83ab4fu)
+        owns_hook = Lufia2DecompActorRecordOffsetsHookOwned;
+#endif
     return steps < step_cap && cpu->master_cycles < s_lle_master_deadline &&
         !g_snes->inNmi && !g_snes->inIrq && !g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&
         !cpu->emulation && cpu->S >= 0x1f03u && cpu->S <= 0x1fffu &&
@@ -337,6 +341,60 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
 
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static int RunActorRecordReturn(
+    Interp816 *registers, uint32_t pc, uint8_t opcode) {
+    return Lufia2DecompRunReturn(registers, pc, opcode, true, true, true);
+}
+
+static bool ResumeDirectActorRecord(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, uint16_t parent_stack) {
+    static const struct {
+        uint16_t address;
+        uint8_t opcode;
+        uint8_t operand;
+        uint8_t length;
+        uint8_t cycles;
+    } record[] = {
+        {0xab4fu, 0x64u, 0xa8u, 2u, 3u},
+        {0xab51u, 0xa5u, 0xa7u, 2u, 3u},
+        {0xab53u, 0x0au, 0u, 1u, 2u},
+        {0xab54u, 0x85u, 0xa9u, 2u, 3u},
+        {0xab56u, 0x64u, 0xaau, 2u, 3u},
+        {0xab58u, 0x65u, 0xa7u, 2u, 3u},
+        {0xab5au, 0x85u, 0xabu, 2u, 3u},
+        {0xab5cu, 0x64u, 0xacu, 2u, 3u},
+        {0xab5eu, 0x64u, 0xadu, 2u, 3u},
+        {0xab60u, 0x6bu, 0u, 1u, 6u},
+    };
+    if (cpu->PB != 0x83u || cpu->S + 3u != parent_stack || !cpu->m_flag || !cpu->x_flag ||
+        cpu->D || cpu->_flag_D ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x83bba4u)
+        return false;
+    RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+        Lufia2DecompActorRecordOffsetsHookOwned);
+    for (unsigned i = 0; i < sizeof record / sizeof record[0]; ++i) {
+        const uint32_t site = 0x830000u | record[i].address;
+        if (site < *pc)
+            continue;
+        if (site != *pc || !DirectFieldBoundaryReady(cpu, site, record[i].length, *steps, step_cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const uint8_t opcode = record[i].opcode;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(
+            &registers, site, opcode, record[i].length, &offset);
+        if (!cart || (record[i].length == 2u && cart->rom[offset + 1u] != record[i].operand))
+            return false;
+
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, record[i].cycles, steps,
+            write_epoch, dynamic_epoch, opcode == 0x6bu
+                ? RunActorRecordReturn : Lufia2DecompRunNativeRomControl);
+        *pc = (uint32_t)registers.k << 16 | registers.pc;
+        ++*steps;
+    }
+    return *pc == 0x83bba5u && cpu->S == parent_stack;
+}
+
 static bool RunDirectActorSlotBranch(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch) {
     if (!DirectFieldBoundaryReady(cpu, *pc, 2u, *steps, step_cap))
@@ -516,6 +574,10 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
         const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, target, frame_size,
             steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunActorSlotCall);
         if (flow != DIRECT_FIELD_CALL_NEXT) {
+            if (flow == DIRECT_FIELD_CALL_HANDOFF && target == 0x83ab4fu && *pc == target &&
+                ResumeDirectActorRecord(cpu, pc, steps, step_cap,
+                    write_epoch, dynamic_epoch, parent_stack))
+                continue;
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
             if (flow == DIRECT_FIELD_CALL_HANDOFF && target == 0x83bbf3u && *pc == 0x83c0efu) {
                 RunDirectActorPlayerProbe(cpu, pc, steps, step_cap,
