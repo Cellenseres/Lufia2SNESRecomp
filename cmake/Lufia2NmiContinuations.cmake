@@ -5597,7 +5597,7 @@ function(lufia2_add_nmi_continuations target core_root)
             _r = Lufia2DecompRunDirectNmiUpload(cpu, &start_pc, &entry_steps);
 #endif
 #ifdef LUFIA2_HAVE_DIRECT_NMI_CALLBACKS
-        if (!_r && start_pc == 0x80864cu && Lufia2DecompDirectNmiCallbacksAvailable())
+        if (!_r && start_pc == 0x80864cu && Lufia2DecompDirectNmiContinuationAvailable())
             _r = Lufia2DecompRunDirectNmiCallbacks(cpu, &start_pc, &entry_steps);
 #endif
     }
@@ -5612,7 +5612,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 endif()
                 if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls AND _nmi_restore_width)
                     string(PREPEND _text
-                        "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_CALLBACKS 1\nstatic bool Lufia2DecompDirectNmiCallbacksAvailable(void);\nstatic int Lufia2DecompRunDirectNmiCallbacks(CpuState *, uint32_t *, long *);\n")
+                        "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_CALLBACKS 1\nstatic bool Lufia2DecompDirectNmiContinuationAvailable(void);\nstatic int Lufia2DecompRunDirectNmiCallbacks(CpuState *, uint32_t *, long *);\n")
                     set(_callback_rts "        if (is_ret && !yield_pc && !stop_on_rti) {")
                     string(FIND "${_text}" "${_callback_rts}" _position)
                     if(_position LESS 0)
@@ -5622,9 +5622,13 @@ function(lufia2_add_nmi_continuations target core_root)
         if (stop_on_rti && entry_pc24 == 0x00862du && !yield_pc && !n_stop &&
             op == 0x60u && ((pc_before == 0x8087a6u && in.pc == 0x864cu) ||
                             (pc_before == 0x80006bu && in.pc == 0x8653u) ||
-                            (pc_before == 0x800070u && in.pc == 0x865au)) &&
+                            (pc_before == 0x800070u && in.pc == 0x865au)
+#ifdef LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK
+                            || (pc_before == 0x808702u && in.pc == 0x8664u)
+#endif
+                            ) &&
             in.k == 0x80u && !in.waiting && !in.stopped && !in.nmiWanted && !in.irqWanted &&
-            Lufia2DecompDirectNmiCallbacksAvailable()) {
+            Lufia2DecompDirectNmiContinuationAvailable()) {
             uint32_t callback_pc = 0x800000u | in.pc;
             const uint32_t resume_pc = callback_pc;
             long callback_steps = steps + 1;
@@ -5639,6 +5643,62 @@ function(lufia2_add_nmi_continuations target core_root)
             }
         }
         if (is_ret && !yield_pc && !stop_on_rti) {
+]=] _text "${_text}")
+                endif()
+                if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls AND
+                   _nmi_restore_width AND _nmi_display_clock)
+                    string(PREPEND _text
+                        "#include \"cpu_state.h\"\n#include \"interp816.h\"\nstatic void Lufia2DecompResumeDirectNmiDisplay(Interp816 *, CpuState *, long *);\n")
+                    set(_nmi_fade_return [=[
+                in.k  = (uint8)((ret >> 16) & 0xFF);
+                in.pc = (uint16)(ret & 0xFFFF);
+]=])
+                    string(FIND "${_text}" "${_nmi_fade_return}" _position)
+                    if(_position LESS 0)
+                        message(FATAL_ERROR "Missing paired NMI fade return seam")
+                    endif()
+                    string(REPLACE "${_nmi_fade_return}" [=[
+                in.k  = (uint8)((ret >> 16) & 0xFF);
+                in.pc = (uint16)(ret & 0xFFFF);
+                if (stop_on_rti && entry_pc24 == 0x00862du && !yield_pc && !n_stop &&
+                    pc_before == 0x808661u && ret == 0x808664u &&
+                    !in.waiting && !in.stopped && !in.nmiWanted && !in.irqWanted &&
+                    Lufia2DecompDirectNmiContinuationAvailable())
+                    Lufia2DecompResumeDirectNmiDisplay(&in, cpu, &steps);
+]=] _text "${_text}")
+                endif()
+                if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls AND
+                   _nmi_restore_width AND _nmi_restore_clock)
+                    string(PREPEND _text
+                        "#include \"cpu_state.h\"\nstatic bool Lufia2DecompRunDirectNmiReturn(CpuState *, uint32_t *, long *);\n")
+                    set(_nmi_redirect [=[
+                Lufia2DecompFrameReturnContinue(&steps, auto_quiescent,
+                    &progress_write_epoch, &progress_dynamic_epoch);
+                continue;
+]=])
+                    string(FIND "${_text}" "${_nmi_redirect}" _position)
+                    if(_position LESS 0)
+                        message(FATAL_ERROR "Missing NMI restore redirect seam")
+                    endif()
+                    string(REPLACE "${_nmi_redirect}" [=[
+                Lufia2DecompFrameReturnContinue(&steps, auto_quiescent,
+                    &progress_write_epoch, &progress_dynamic_epoch);
+                if (stop_on_rti && entry_pc24 == 0x00862du && !yield_pc && !n_stop &&
+                    pc_before == 0x808699u && in.k == 0x80u && in.pc == 0x869bu &&
+                    !in.waiting && !in.stopped && !in.nmiWanted && !in.irqWanted &&
+                    Lufia2DecompDirectNmiContinuationAvailable()) {
+                    uint32_t restore_pc = 0x80869bu;
+                    long restore_steps = steps + 1;
+                    if (Lufia2DecompRunDirectNmiReturn(cpu, &restore_pc, &restore_steps))
+                        return 1;
+                    if (restore_pc != 0x80869bu) {
+                        sync_cpu_to_interp(cpu, &in);
+                        in.k = (uint8_t)(restore_pc >> 16);
+                        in.pc = (uint16_t)restore_pc;
+                        steps = restore_steps - 1;
+                    }
+                }
+                continue;
 ]=] _text "${_text}")
                 endif()
                 string(APPEND _timing_suffix
