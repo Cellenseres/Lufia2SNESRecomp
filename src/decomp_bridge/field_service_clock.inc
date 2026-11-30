@@ -3,7 +3,10 @@ enum {
     FIELD_TICK_EFFECT_FLAGS = 0x1261u,
     FIELD_TICK_PALETTE_FLAGS = 0x1262u,
     FIELD_TICK_WINDOW_TIMER = 0x1d0c1u,
-    FIELD_TICK_TEXT_STATE = 0x099bu
+    FIELD_TICK_TEXT_STATE = 0x099bu,
+    FIELD_TICK_PROMPT_TIMER = 0x1265u,
+    FIELD_TICK_PROMPT_ELAPSED = 0x1266u,
+    FIELD_TICK_PROMPT_CLOCK_RESERVE = 320u
 };
 
 static const FixedSpanOpcode field_tick_effect_call[] = {
@@ -20,9 +23,16 @@ static const FixedSpanOpcode field_tick_idle_text[] = {
     {0x9cb5u, 2u, 2u, 0u}
 };
 
+static const FixedSpanOpcode field_tick_prompt_timer[] = {
+    {0x9c79u, 3u, 4u, 1u}, {0x9c7cu, 2u, 2u, 0u},
+    {0x9c7eu, 2u, 2u, 0u}, {0x9c80u, 3u, 4u, 1u},
+    {0x9c83u, 2u, 2u, 0u}, {0x9c85u, 3u, 6u, 2u},
+    {0x9c88u, 3u, 4u, 1u}, {0x9c8bu, 2u, 3u, 0u}
+};
+
 _Static_assert(sizeof field_tick_effect_call / sizeof *field_tick_effect_call +
     sizeof field_tick_timer_call / sizeof *field_tick_timer_call +
-    sizeof field_tick_idle_text / sizeof *field_tick_idle_text + 1u ==
+    sizeof field_tick_prompt_timer / sizeof *field_tick_prompt_timer + 1u ==
     LUFIA2_FIELD_TICK_OPCODES, "review field caller opcode budget");
 
 
@@ -33,16 +43,16 @@ typedef struct FieldTickClock {
     uint8_t index_width;
 } FieldTickClock;
 
-static bool FieldTickClockSupported(const CpuState *cpu) {
+static bool FieldTickClockSupported(const CpuState *cpu, unsigned reserve) {
     if (cpu != &g_cpu || !cpu->ram || cpu->emulation || cpu->D || cpu->_flag_D ||
         cpu->PB != 0x80u || !ActorBridgeSystemBank(cpu->DB) ||
         cpu->m_flag != 1u || cpu->x_flag > 1u ||
         cpu->S < 0x1f20u || cpu->S > 0x1ffcu || g_interp_apu_driving ||
         !Lufia2DecompFramePairedCallReady(cpu, 0x809c72u) ||
         cpu->coprocessor_master_cycles != cpu->master_cycles ||
-        cpu->master_cycles > UINT64_MAX - FIELD_TICK_CLOCK_RESERVE ||
+        cpu->master_cycles > UINT64_MAX - reserve ||
         !ActorBridgeTimedStepSupportedWindow(cpu, 0x809c72u, 0x1ffcu,
-            false, 1363u, FIELD_TICK_CLOCK_RESERVE) ||
+            false, 1363u, reserve) ||
         !g_snes->apu || (!g_snes->hdmaBeamOff && ActorBridgeHdmaMayTransfer()) ||
         g_snes->dma->hdmaPendingInit ||
         g_snes->vPos >= 262u || !g_snes->cart || !g_snes->cart->rom ||
@@ -50,7 +60,7 @@ static bool FieldTickClockSupported(const CpuState *cpu) {
         !Lufia2DecompFrameRangeQuiet(0x809c72u, 0x809cb8u))
         return false;
     const unsigned end_line = g_snes->vPos < 225u ? 225u : 262u;
-    if ((end_line - g_snes->vPos) * 1364u - g_snes->hPos < FIELD_TICK_CLOCK_RESERVE)
+    if ((end_line - g_snes->vPos) * 1364u - g_snes->hPos < reserve)
         return false;
     uint64_t phase, current;
     snes_refresh_state_get(&phase, &current);
@@ -59,12 +69,13 @@ static bool FieldTickClockSupported(const CpuState *cpu) {
 
 static bool PrepareFieldTickClock(FieldTickClock *clock, uint32_t landing) {
     CpuState *cpu = clock->call.cpu;
-    if (!FieldTickClockSupported(cpu) || cpu->S != clock->call.frame.entry_s ||
+    if (!cpu->ram || cpu->S != clock->call.frame.entry_s ||
         cpu->DB != clock->data_bank || cpu->x_flag != clock->index_width)
         return false;
     clock->span = (FixedSpanClock){0};
     clock->span.cpu = cpu;
     clock->span.bank = 0x800000u;
+    unsigned reserve = FIELD_TICK_CLOCK_RESERVE;
     if (landing == 0x809c72u) {
         /* Only JSL $83:8073 with inactive child services is certified here. */
         if (cpu->host_return_valid != 3u ||
@@ -80,14 +91,25 @@ static bool PrepareFieldTickClock(FieldTickClock *clock, uint32_t landing) {
         clock->span.timing = field_tick_timer_call;
         clock->span.count = sizeof field_tick_timer_call / sizeof *field_tick_timer_call;
     } else if (landing == 0x809c79u) {
-        if (cpu->host_return_valid != 2u || (cpu->ram[FIELD_TICK_TEXT_STATE] & 0x8au))
+        if (cpu->host_return_valid != 2u)
             return false;
-        clock->span.timing = field_tick_idle_text;
-        clock->span.count = sizeof field_tick_idle_text / sizeof *field_tick_idle_text;
+        const uint8_t text_state = cpu->ram[FIELD_TICK_TEXT_STATE];
+        if (!(text_state & 0x8au)) {
+            clock->span.timing = field_tick_idle_text;
+            clock->span.count = sizeof field_tick_idle_text / sizeof *field_tick_idle_text;
+        } else {
+            const uint8_t timer = cpu->ram[FIELD_TICK_PROMPT_TIMER];
+            const uint8_t next_elapsed = (uint8_t)(cpu->ram[FIELD_TICK_PROMPT_ELAPSED] + 1u);
+            if (!(text_state & 0x0au) || !timer || timer < next_elapsed)
+                return false;
+            clock->span.timing = field_tick_prompt_timer;
+            clock->span.count = sizeof field_tick_prompt_timer / sizeof *field_tick_prompt_timer;
+            reserve = FIELD_TICK_PROMPT_CLOCK_RESERVE;
+        }
     } else {
         return false;
     }
-    return true;
+    return FieldTickClockSupported(cpu, reserve);
 }
 
 static uint8_t FieldTickChild(void *context, Lufia2CpuState *state,
