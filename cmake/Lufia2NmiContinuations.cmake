@@ -5664,6 +5664,12 @@ function(lufia2_add_nmi_continuations target core_root)
         finished = Lufia2DecompRunDirectSchedulerWait(cpu, &start_pc, &entry_steps,
             &entry_write_epoch, &entry_dynamic_epoch, &_r);
 #endif
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+    if (!finished && entry_pc24 == 0x839012u && entry_steps && start_pc == 0x83ab4fu)
+        Lufia2DecompResumeNestedActorRecord(cpu, &start_pc, &entry_steps,
+            &entry_write_epoch, &entry_dynamic_epoch);
+#endif
     if (!finished)
         _r = _interp_run_core(cpu, entry_pc24, start_pc, entry_steps,
             entry_write_epoch, entry_dynamic_epoch, s_exit, out_landing,
@@ -5792,7 +5798,7 @@ function(lufia2_add_nmi_continuations target core_root)
                             if(_actor_slot_boundaries AND _have_actor_slot_traversal)
                                 string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_ACTOR_SLOT_ENTRY 1\n")
                                 if(_actor_slot_calls)
-                                    string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS 1\n")
+                                    string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS 1\nstatic void Lufia2DecompResumeNestedActorRecord(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *);\n")
                                     if(_player_continuations)
                                         string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_PLAYER_PROBE 1\n")
                                         if(_frame_register_boundaries AND _field_control_steps)

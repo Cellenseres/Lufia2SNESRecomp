@@ -349,7 +349,7 @@ static int RunActorRecordReturn(
 }
 
 static bool ResumeDirectActorRecord(CpuState *cpu, uint32_t *pc, long *steps,
-    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, uint16_t parent_stack) {
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, uint16_t parent_stack, uint32_t return_pc) {
     static const struct {
         uint16_t address;
         uint8_t opcode;
@@ -368,9 +368,9 @@ static bool ResumeDirectActorRecord(CpuState *cpu, uint32_t *pc, long *steps,
         {0xab5eu, 0x64u, 0xadu, 2u, 3u},
         {0xab60u, 0x6bu, 0u, 1u, 6u},
     };
-    if (cpu->PB != 0x83u || cpu->S + 3u != parent_stack || !cpu->m_flag || !cpu->x_flag ||
-        cpu->D || cpu->_flag_D ||
-        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x83bba4u)
+    if (cpu->PB != 0x83u || cpu->S + 3u != parent_stack || !cpu->m_flag ||
+        cpu->x_flag != (return_pc == 0x83bba5u) || cpu->D || cpu->_flag_D ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) + 1u != return_pc)
         return false;
     RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
         Lufia2DecompActorRecordOffsetsHookOwned);
@@ -394,7 +394,27 @@ static bool ResumeDirectActorRecord(CpuState *cpu, uint32_t *pc, long *steps,
         *pc = (uint32_t)registers.k << 16 | registers.pc;
         ++*steps;
     }
-    return *pc == 0x83bba5u && cpu->S == parent_stack;
+    return *pc == return_pc && cpu->S == parent_stack;
+}
+
+static void Lufia2DecompResumeNestedActorRecord(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    if (cpu->S < 0x1f03u || cpu->S > 0x1ffcu)
+        return;
+    const uint16_t parent_stack = cpu->S + 3u;
+    const uint32_t return_pc = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) + 1u;
+    if (return_pc != 0x83bcc1u && return_pc != 0x83bb14u)
+        return;
+
+    const uint32_t caller = return_pc - 4u;
+    Interp816 registers = DirectFieldRegisters(cpu, caller);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, caller, 0x22u, 4u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0x4fu ||
+        cart->rom[offset + 2u] != 0xabu || cart->rom[offset + 3u] != 0x83u)
+        return;
+    ResumeDirectActorRecord(cpu, pc, steps, interp_step_cap(),
+        write_epoch, dynamic_epoch, parent_stack, return_pc);
 }
 
 static bool RunDirectActorSlotPhase(CpuState *cpu, uint32_t *pc, long *steps,
@@ -648,7 +668,7 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
         if (flow != DIRECT_FIELD_CALL_NEXT) {
             if (flow == DIRECT_FIELD_CALL_HANDOFF && target == 0x83ab4fu && *pc == target &&
                 ResumeDirectActorRecord(cpu, pc, steps, step_cap,
-                    write_epoch, dynamic_epoch, parent_stack))
+                    write_epoch, dynamic_epoch, parent_stack, 0x83bba5u))
                 continue;
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
             if (flow == DIRECT_FIELD_CALL_HANDOFF && target == 0x83bbf3u && *pc == 0x83c0efu) {
