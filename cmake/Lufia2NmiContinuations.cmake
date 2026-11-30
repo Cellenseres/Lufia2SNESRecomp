@@ -5589,12 +5589,23 @@ function(lufia2_add_nmi_continuations target core_root)
                 string(REPLACE "${_nmi_core_call}" [=[
     uint32_t start_pc = entry_pc24;
     long entry_steps = 0;
-    if (stop_on_rti && entry_pc24 == 0x00862du && !yield_pc && !n_stop)
+    int _r = 0;
+    if (stop_on_rti && entry_pc24 == 0x00862du && !yield_pc && !n_stop) {
         entry_steps = Lufia2DecompRunDirectNmiEntry(cpu, &start_pc);
-    int _r = _interp_run_core(cpu, entry_pc24, start_pc, entry_steps, s_exit, out_landing,
+#ifdef LUFIA2_HAVE_DIRECT_NMI_UPLOAD
+        if (entry_steps == 2 && start_pc == 0x808649u)
+            _r = Lufia2DecompRunDirectNmiUpload(cpu, &start_pc, &entry_steps);
+#endif
+    }
+    if (!_r)
+        _r = _interp_run_core(cpu, entry_pc24, start_pc, entry_steps, s_exit, out_landing,
 ]=] _text "${_text}")
                 string(PREPEND _text
                     "#include <stdint.h>\n#include \"decomp_bridge/nmi_resume.h\"\nstatic long Lufia2DecompRunDirectNmiEntry(CpuState *, uint32_t *);\n")
+                if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls)
+                    string(PREPEND _text
+                        "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_UPLOAD 1\nstatic int Lufia2DecompRunDirectNmiUpload(CpuState *, uint32_t *, long *);\n")
+                endif()
                 string(APPEND _timing_suffix
                     "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_entry.inc\"\n")
             endif()
