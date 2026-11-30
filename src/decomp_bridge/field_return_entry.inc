@@ -980,6 +980,12 @@ static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
 #endif
 }
 
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS)
+static bool BattleEffectReturnHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return pc == 0x818bcbu && Lufia2DecompEffectFrameHookEnd(pc, hook) != 0u;
+}
+#endif
+
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK)
 static bool RunDirectBattleInput(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
@@ -997,8 +1003,9 @@ static bool RunDirectBattleInput(CpuState *cpu, uint32_t *pc, long *steps,
 
     const uint16_t stack = cpu->S;
     const uint32_t after_return = Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) + 1u;
-    if ((after_return >> 16) != 0x81u || (uint16_t)after_return < 0x8000u ||
-        !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+    const bool known_caller = ((after_return >> 16) == 0x81u && (uint16_t)after_return >= 0x8000u) ||
+        after_return == 0x85e7bbu || after_return == 0x859665u;
+    if (!known_caller || !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
             Lufia2DecompBattleInputHookOwned))
         return false;
 
@@ -1014,7 +1021,14 @@ static bool RunDirectBattleInput(CpuState *cpu, uint32_t *pc, long *steps,
     *pc = (uint32_t)registers.k << 16 | registers.pc;
     assert(*pc == after_return && cpu->S == stack + 3u);
     ++*steps;
-    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+        return true;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS)
+    if (*pc == 0x818bcbu &&
+        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, BattleEffectReturnHookOwned))
+        return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+#endif
+    return false;
 }
 #endif
 
