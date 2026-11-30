@@ -899,7 +899,9 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     case 0x40a9u:
     case 0x4217u:
         return SpcResumeAt(spc, 0xa8u);
+    case 0x0583u:
     case 0x058cu:
+    case 0x05dcu:
     case 0x05e5u:
     case 0x3983u:
     case 0x399eu:
