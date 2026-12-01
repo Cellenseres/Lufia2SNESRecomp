@@ -308,7 +308,9 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
     called.k = (uint8_t)(target >> 16);
     called.pc = (uint16_t)target;
     const bool timed = Lufia2DecompNeedsTimedCall(site, target, &called);
-    if (timed && (site != 0x828b1cu || target != 0x828b4bu))
+    if (timed &&
+        !((site == 0x828b1cu && target == 0x828b4bu) ||
+          (site == 0x828b36u && target == 0x829313u)))
         return DIRECT_FIELD_CALL_DECLINED;
 
     RunDirectFieldBoundary(cpu, &registers, site, opcode, frame_size == 2u ? 6u : 8u,
@@ -1264,6 +1266,53 @@ static bool RunDirectMenuWait(CpuState *cpu, uint32_t *pc, long *steps,
 }
 #endif
 
+static int RunDirectMenuWindowRequestOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    if (site == 0x82932fu)
+        return Lufia2DecompRunReturn(registers, site, opcode, false, true, false);
+    return Lufia2DecompRunNativeRomControl(registers, site, opcode);
+}
+
+static bool RunDirectMenuWindowRequest(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x829313u || cpu->PB != 0x82u || !cpu->m_flag || cpu->x_flag ||
+        !cpu->ram || cpu->S > 0x1ffdu || cpu->ram[cpu->S + 1u] != 0x38u || cpu->ram[cpu->S + 2u] != 0x8bu ||
+        !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x156au))
+        return false;
+    static const struct {
+        uint32_t site;
+        uint16_t operand;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+    } request[] = {
+        {0x829313u, 0x156au, 0xadu, 3u, 4u},
+        {0x829316u, 0x17u, 0xf0u, 2u, 2u},
+        {0x82932fu, 0u, 0x60u, 1u, 6u},
+    };
+    for (unsigned index = 0u; index < sizeof request / sizeof request[0]; ++index) {
+        const uint32_t site = request[index].site;
+        const unsigned length = request[index].length;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, request[index].opcode, length, &offset);
+        if (!cart)
+            return false;
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (cart->rom[offset + byte] != (uint8_t)(request[index].operand >> (8u * (byte - 1u))))
+                return false;
+        const unsigned cycles = request[index].cycles + (site == 0x829316u && cpu->_flag_Z);
+        RunDirectFieldBoundary(cpu, &registers, site, request[index].opcode, cycles,
+            steps, write_epoch, dynamic_epoch, RunDirectMenuWindowRequestOpcode);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+
 static bool RunDirectMenuRedraw(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc != 0x828b20u || cpu->PB != 0x82u || cpu->m_flag != 1u ||
@@ -1298,6 +1347,13 @@ static bool RunDirectMenuRedraw(CpuState *cpu, uint32_t *pc, long *steps,
         const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, calls[i].target,
             calls[i].frame_size, steps, step_cap, write_epoch, dynamic_epoch, result,
             Lufia2DecompRunMenuInputBoundary);
+        if (flow == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x829313u) {
+            if (RunDirectMenuWindowRequest(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if (*pc == 0x828b39u)
+                continue;
+            return false;
+        }
 #if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
         if (flow == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x868b48u)
             return RunDirectMenuWait(cpu, pc, steps, step_cap,
