@@ -333,6 +333,7 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
     if (timed &&
         !((site == 0x828b1cu && target == 0x828b4bu) ||
           (site == 0x83afddu && target == 0x83aeb5u) ||
+          (site == 0x81a6d5u && target == 0x85dd63u) ||
           (site == 0x828b36u && target == 0x829313u) ||
           (site == 0x829327u && target == 0x808878u) ||
           (site == 0x818bc7u && target == 0x85ec81u) ||
@@ -2258,6 +2259,10 @@ static bool RunDirectBattleActiveSlotTimer(CpuState *cpu, uint32_t *pc, long *st
 }
 
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN)
+static int RunDirectBattleDecelerationVectorCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCall(registers, site, opcode, 0x85dd63u, true);
+}
+
 static bool RunDirectBattleEffectCommandTail(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     for (unsigned span = 0u; span < 2u; ++span) {
@@ -2305,6 +2310,12 @@ static bool RunDirectBattleEffectCommandTail(CpuState *cpu, uint32_t *pc, long *
         *pc = ((uint32_t)registers.k << 16) | registers.pc;
         if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
             return true;
+        if (displacement && *pc == 0x81a6d5u) {
+            const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x85dd63u, 3u,
+                steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectBattleDecelerationVectorCall);
+            return flow == DIRECT_FIELD_CALL_FINISHED ||
+                FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+        }
         if (returning || displacement)
             return false;
     }
