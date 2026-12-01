@@ -3437,6 +3437,10 @@ static bool RunDirectEventTimerBody(CpuState *cpu, uint32_t *pc, long *steps,
 #endif
 
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
+static int RunDirectRecoveryAnimationCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x838682u, false, true, true);
+}
+
 static bool RunDirectFieldTickEntry(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc != 0x809c72u || cpu->PB != 0x80u || !cpu->ram ||
@@ -3594,8 +3598,19 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
             FinishDirectWait(cpu, *pc, *steps, step_cap, result))
             return true;
     }
-    if (*pc == 0x809c72u)
-        return RunDirectFieldTickEntry(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+    if (*pc == 0x809c72u) {
+        if (RunDirectFieldTickEntry(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc != 0x8381a1u)
+            return false;
+    }
+    if (*pc == 0x8381a1u && cpu->PB == 0x83u && cpu->DB == 0x83u &&
+        cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D) {
+        const long cap = interp_step_cap();
+        const DirectFieldCallFlow animated = RunDirectFieldCall(cpu, pc, 0x838682u, 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryAnimationCall);
+        return animated == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+    }
 #endif
     if (*pc == 0x80cbaeu && cpu->PB == 0x80u && cpu->ram &&
         cpu->S >= 0x1f03u && cpu->S <= 0x1ffcu) {
