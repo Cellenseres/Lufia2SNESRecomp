@@ -662,9 +662,11 @@ static bool RunDirectActorSlotBranch(CpuState *cpu, uint32_t *pc, long *steps, l
 }
 
 static bool RunDirectActorSlotReturn(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
-    uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, uint32_t caller) {
     if (!DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, step_cap) ||
-        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x838080u)
+        cpu->S > 0x1ffcu ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != caller ||
+        (caller == 0x008381a7u && interp_owner_crossed(cpu->S + 3u)))
         return false;
     Interp816 registers = DirectFieldRegisters(cpu, *pc);
     unsigned rom_offset;
@@ -674,7 +676,7 @@ static bool RunDirectActorSlotReturn(CpuState *cpu, uint32_t *pc, long *steps, l
     RunDirectFieldBoundary(cpu, &registers, *pc, 0x6bu, 6u,
         steps, write_epoch, dynamic_epoch, Lufia2DecompRunActorSlotCall);
     *pc = (uint32_t)registers.k << 16 | registers.pc;
-    assert(*pc == 0x838081u && cpu->S == actor_stack + 3u);
+    assert(*pc == caller + 1u && cpu->S == actor_stack + 3u);
     ++*steps;
     return true;
 }
@@ -902,7 +904,7 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
                 return DIRECT_FIELD_CALL_HANDOFF;
             continue;
         case 0x83bbf2u:
-            return RunDirectActorSlotReturn(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch)
+            return RunDirectActorSlotReturn(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, caller)
                 ? DIRECT_FIELD_CALL_NEXT : DIRECT_FIELD_CALL_HANDOFF;
         case 0x83bbb9u: target = 0x83bbf3u; break;
         case 0x83bbc9u: target = 0x83c7f8u; break;
