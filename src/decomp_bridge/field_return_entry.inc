@@ -4536,6 +4536,35 @@ static bool RunDirectPlayerCellDirection(CpuState *cpu, uint32_t *pc, long *step
     return false;
 }
 
+static int RunDirectPlayerFacingCellCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x83fb12u, true, true, registers->xf);
+}
+
+static bool RunDirectPlayerFacingCellProbe(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t site = 0x83bf36u;
+    const long cap = interp_step_cap();
+    if (*pc != site || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+        !cpu->m_flag || cpu->D || !DirectFieldBoundaryReady(cpu, site, 3u, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0xadu, 3u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0x92u || cart->rom[offset + 2u] != 0x06u)
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, site, 0xadu, 4u, steps, write_epoch, dynamic_epoch,
+        Lufia2DecompRunNativeRomControl);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != 0x83bf39u)
+        return false;
+    const DirectFieldCallFlow cell = RunDirectFieldCall(cpu, pc, 0x83fb12u, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, RunDirectPlayerFacingCellCall);
+    return cell == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
 static int RunDirectPlayerCellProbeCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
     if (site == 0x83fb71u)
         return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x83f9d4u, false, true, registers->xf);
@@ -4609,6 +4638,14 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
     if (*pc == 0x83c0efu) {
         Lufia2DecompResumeFieldPlayerProbe(cpu, pc, steps, write_epoch, dynamic_epoch);
+        if (*pc == 0x83bf36u)
+            return RunDirectPlayerFacingCellProbe(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+        if (*pc == 0x83bd2bu && cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->m_flag && !cpu->D) {
+            const long cap = interp_step_cap();
+            const DirectFieldCallFlow cell = RunDirectFieldCall(cpu, pc, 0x83fb71u, 3u,
+                steps, cap, write_epoch, dynamic_epoch, result, RunDirectPlayerCellProbeCall);
+            return cell == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+        }
         if (*pc == 0x83bda2u && cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->m_flag && !cpu->D) {
             const long step_cap = interp_step_cap();
             const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x83fb71u, 3u,
