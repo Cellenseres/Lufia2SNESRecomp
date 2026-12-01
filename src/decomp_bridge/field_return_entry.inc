@@ -4479,40 +4479,58 @@ static bool RunDirectEventTimerReturn(CpuState *cpu, uint32_t *pc, long *steps,
             return true;
         const uint32_t region_entry = 0x83823bu;
         if (flow != DIRECT_FIELD_CALL_HANDOFF || *pc != region_entry ||
-            cpu->PB != 0x83u || cpu->DB != 0x83u || !cpu->m_flag ||
-            !DirectFieldBoundaryReady(cpu, region_entry, 3u, *steps, step_cap))
+            cpu->PB != 0x83u || cpu->DB != 0x83u)
             return false;
-        Interp816 region = DirectFieldRegisters(cpu, region_entry);
-        unsigned region_offset;
-        const Cart *region_cart = Lufia2DecompPlainRomOpcode(&region, region_entry, 0xadu, 3u, &region_offset);
-        if (!region_cart || region_cart->rom[region_offset + 1u] != 0xb5u ||
-            region_cart->rom[region_offset + 2u] != 0x05u)
-            return false;
-        RunDirectFieldBoundary(cpu, &region, region_entry, 0xadu, 4u,
-            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
-        *pc = ((uint32_t)region.k << 16) | region.pc;
-        ++*steps;
         static const struct {
+            uint32_t operand;
+            uint16_t address;
             uint8_t opcode;
-            uint8_t operand;
-        } branch[] = {
-            {0x89u, 0x10u},
-            {0xf0u, 0x5cu},
+            uint8_t length;
+            uint8_t cycles;
+        } region[] = {
+            {0x005b5u, 0x823bu, 0xadu, 3u, 4u},
+            {0x00010u, 0x823eu, 0x89u, 2u, 2u},
+            {0x0005cu, 0x8240u, 0xf0u, 2u, 2u},
+            {0x00622u, 0x8242u, 0xadu, 3u, 4u},
+            {0x00080u, 0x8245u, 0x89u, 2u, 2u},
+            {0x00055u, 0x8247u, 0xd0u, 2u, 2u},
+            {0x7fd0a1u, 0x8249u, 0xafu, 4u, 5u},
+            {0x00008u, 0x824du, 0x89u, 2u, 2u},
+            {0x0004du, 0x824fu, 0xd0u, 2u, 2u},
+            {0x00010u, 0x8251u, 0xa9u, 2u, 2u},
+            {0x005b5u, 0x8253u, 0x1cu, 3u, 6u},
+            {0x006bau, 0x8256u, 0xadu, 3u, 4u},
+            {0x0008fu, 0x8259u, 0x85u, 2u, 3u},
+            {0x006e2u, 0x825bu, 0xadu, 3u, 4u},
+            {0x00091u, 0x825eu, 0x85u, 2u, 3u},
+            {0x00000u, 0x8260u, 0x8bu, 1u, 3u},
+            {0x0007eu, 0x8261u, 0xa9u, 2u, 2u},
+            {0x00000u, 0x8263u, 0x48u, 1u, 3u},
+            {0x00000u, 0x8264u, 0xabu, 1u, 4u},
         };
-        for (unsigned index = 0u; index < sizeof branch / sizeof branch[0]; ++index) {
+        for (unsigned index = 0u; index < sizeof region / sizeof region[0]; ++index) {
             if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
                 return true;
-            const uint32_t site = region_entry + 3u + 2u * index;
-            if (*pc != site || !cpu->m_flag ||
-                !DirectFieldBoundaryReady(cpu, site, 2u, *steps, step_cap))
+            const uint32_t site = 0x830000u | region[index].address;
+            if (*pc != site)
+                break;
+            const uint8_t opcode = region[index].opcode;
+            const unsigned length = region[index].length;
+            if (!cpu->m_flag || (region[index].address >= 0x8251u && cpu->D) ||
+                !DirectFieldBoundaryReady(cpu, site, length, *steps, step_cap))
                 return false;
             Interp816 registers = DirectFieldRegisters(cpu, site);
             unsigned offset;
-            const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, branch[index].opcode, 2u, &offset);
-            if (!cart || cart->rom[offset + 1u] != branch[index].operand)
+            const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
+            if (!cart)
                 return false;
-            const unsigned cycles = 2u + (index == 1u && cpu->_flag_Z);
-            RunDirectFieldBoundary(cpu, &registers, site, branch[index].opcode, cycles,
+            for (unsigned byte = 1u; byte < length; ++byte) {
+                if (cart->rom[offset + byte] != (uint8_t)(region[index].operand >> (8u * (byte - 1u))))
+                    return false;
+            }
+            const bool taken = (opcode == 0xf0u && cpu->_flag_Z) ||
+                (opcode == 0xd0u && !cpu->_flag_Z);
+            RunDirectFieldBoundary(cpu, &registers, site, opcode, region[index].cycles + taken,
                 steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
             *pc = ((uint32_t)registers.k << 16) | registers.pc;
             ++*steps;
