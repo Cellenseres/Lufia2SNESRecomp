@@ -1060,8 +1060,8 @@ static int Lufia2DecompRunSpriteOverlayVisit(Interp816 *registers, CpuState *cpu
     return 15;
 }
 
-static int Lufia2DecompRunBattleSpriteSelection(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                              uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunBattleSpriteSelection(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                              uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const bool skip = pc == 0x858a81u;
     const bool frame_load = pc == 0x858a78u;
     const bool frame_branch = pc == 0x858a7bu;
@@ -1093,7 +1093,7 @@ static int Lufia2DecompRunBattleSpriteSelection(Interp816 *registers, CpuState *
     unsigned cycles = 0;
     uint32_t next = pc;
     if (skip) {
-        Lufia2SpanFetch(registers, pc, 2u, false);
+        Lufia2SpanFetch(registers, pc, 2u, probe_first);
         registers->pc = 0x8a95u;
         registers->cyclesUsed = 3u;
         Lufia2SpanAccountInstruction(cpu, 3u);
@@ -1101,7 +1101,7 @@ static int Lufia2DecompRunBattleSpriteSelection(Interp816 *registers, CpuState *
         return 3;
     }
     if (load) {
-        Lufia2SpanFetch(registers, pc, 3u, false);
+        Lufia2SpanFetch(registers, pc, 3u, probe_first);
         Lufia2DecompApplyOperand(registers, 0xa9u, registers->read(registers->mem, source), true);
         Lufia2SpanAccountInstruction(cpu, 4u);
         instructions = 1;
@@ -1112,7 +1112,7 @@ static int Lufia2DecompRunBattleSpriteSelection(Interp816 *registers, CpuState *
         next += 3u;
     }
     if (!records_start) {
-        Lufia2SpanFetch(registers, next, 2u, load);
+        Lufia2SpanFetch(registers, next, 2u, load || probe_first);
         const bool taken = records ? registers->z : !registers->z;
         registers->cyclesUsed = taken ? 3u : 2u;
         Lufia2SpanAccountInstruction(cpu, registers->cyclesUsed);
@@ -1125,7 +1125,7 @@ static int Lufia2DecompRunBattleSpriteSelection(Interp816 *registers, CpuState *
         }
         next += 2u;
     }
-    Lufia2SpanFetch(registers, next, 2u, !records_start);
+    Lufia2SpanFetch(registers, next, 2u, !records_start || probe_first);
     registers->write(registers->mem, 0x0du, (uint8_t)registers->a);
     Lufia2SpanAccountInstruction(cpu, 3u);
     ++instructions;
@@ -1140,6 +1140,11 @@ static int Lufia2DecompRunBattleSpriteSelection(Interp816 *registers, CpuState *
     ++instructions;
     *tail_steps = progress ? instructions - progress : 1 - instructions;
     return (int)(cycles + 6u);
+}
+
+static int Lufia2DecompRunBattleSpriteSelection(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleSpriteSelection(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }
 
 static int Lufia2DecompRunBattleSingleSpriteStart(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,

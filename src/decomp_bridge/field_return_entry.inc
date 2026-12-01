@@ -2691,6 +2691,13 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
         cap - *steps < 10 || !DirectFieldBoundaryReady(cpu, entry, 18u, *steps, cap) ||
         !RunDirectSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch, RunBattleTilemapSetup))
         return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t selection = 0x858b5du;
+    if (*pc != selection || cpu->PB != 0x85u || cpu->DB ||
+        cap - *steps < 4 || !DirectFieldBoundaryReady(cpu, selection, 10u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch, RunBattleSpriteSelection))
+        return false;
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 #else
     return false;
