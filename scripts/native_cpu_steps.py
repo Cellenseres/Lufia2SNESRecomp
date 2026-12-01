@@ -20,7 +20,17 @@ def generate(core):
     if [int(opcode, 16) for opcode, _ in instructions] != list(range(256)):
         raise ValueError("The 65816 cycle model must define one body for every opcode")
 
-    lines = [core, ""]
+    dispatch_marker = "static void interp816_doOpcode(Interp816* cpu, uint8_t opcode)"
+    reference_start = "int interp816_runOpcode(Interp816* cpu) {"
+    reference_end = "static uint8_t interp816_readOpcode(Interp816* cpu) {"
+    guarded = core.replace(dispatch_marker + ";",
+        "#if defined(LUFIA2_HAVE_CPU_REFERENCE)\n" + dispatch_marker + ";\n#endif", 1)
+    guarded = guarded.replace(reference_start, "#if defined(LUFIA2_HAVE_CPU_REFERENCE)\n" + reference_start, 1)
+    guarded = guarded.replace(reference_end, "#endif\n\n" + reference_end, 1)
+    guarded = guarded.replace(dispatch_marker + " {",
+        "#if defined(LUFIA2_HAVE_CPU_REFERENCE)\n" + dispatch_marker + " {", 1)
+    lines = ['#define LUFIA2_NATIVE_CPU_ONLY 1\n#include "decomp_bridge/cpu_reference.h"',
+             guarded, "#endif", ""]
     for opcode, body in instructions:
         if not body.endswith("      break;\n"):
             raise ValueError(f"Incomplete 65816 case {opcode}")

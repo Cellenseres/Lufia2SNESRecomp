@@ -1,3 +1,4 @@
+#include "decomp_bridge/cpu_reference.h"
 #define _GNU_SOURCE
 #include <inttypes.h>
 #include <stdint.h>
@@ -10,7 +11,9 @@
 #include "snes/spc.h"
 
 extern int snes_frame_counter;
+#if defined(LUFIA2_HAVE_CPU_REFERENCE)
 int __real_interp816_runOpcode(Interp816 *cpu);
+#endif
 #if !defined(LUFIA2_ENABLE_NATIVE_SPC) || defined(LUFIA2_ENABLE_SPC_REFERENCE)
 int __real_spc_runOpcode(Spc *spc);
 #endif
@@ -47,6 +50,7 @@ static void CloseDecoderTrace(void) {
         fputs("Lufia II interpreter trace: output incomplete\n", stderr);
 }
 
+#if defined(LUFIA2_HAVE_CPU_REFERENCE)
 int __wrap_interp816_runOpcode(Interp816 *cpu) {
     if (trace_file) {
         const uint64_t master = cpu->mem == &g_cpu ? g_cpu.master_cycles : 0;
@@ -57,6 +61,8 @@ int __wrap_interp816_runOpcode(Interp816 *cpu) {
     }
     return __real_interp816_runOpcode(cpu);
 }
+
+#endif
 
 #if !defined(LUFIA2_ENABLE_NATIVE_SPC) || defined(LUFIA2_ENABLE_SPC_REFERENCE)
 int __wrap_spc_runOpcode(Spc *spc) {
