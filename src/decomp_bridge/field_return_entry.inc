@@ -1642,8 +1642,17 @@ static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
         return true;
 #if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_CONTROL_STEPS)
-    if (*pc == 0x86929fu)
-        return RunDirectWorldWaitLoop(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+    if (*pc == 0x86929fu) {
+        if (RunDirectWorldWaitLoop(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc != 0x869282u || cpu->PB != 0x86u || cpu->DB != 0x86u ||
+            !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+            return false;
+        const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x86e11fu, 2u,
+            steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+        return flow == DIRECT_FIELD_CALL_FINISHED ||
+            FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    }
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN)
     return RunDirectSpriteWaitReturn(cpu, pc, steps, step_cap,
