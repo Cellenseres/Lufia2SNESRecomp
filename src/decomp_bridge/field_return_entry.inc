@@ -5256,9 +5256,10 @@ static int RunDirectRecoveryAnimationCall(Interp816 *registers, uint32_t site, u
 
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
 static int RunDirectRecoveryFieldService(Interp816 *registers, uint32_t site, uint8_t opcode) {
-    const bool resource = site == 0x008381abu;
-    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode,
-        resource ? 0x008ebd77u : 0x0083e03eu, resource, true, true);
+    const bool near_call = site == 0x008381a8u;
+    const uint32_t target = near_call ? 0x0083e03eu :
+        site == 0x008381abu ? 0x008ebd77u : 0x0083a21au;
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, target, !near_call, true, true);
 }
 
 static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long *steps,
@@ -5291,7 +5292,16 @@ static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long
                 return false;
             const DirectFieldCallFlow loaded = RunDirectFieldCall(cpu, pc, 0x008ebd77u, 3u,
                 steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryFieldService);
-            return loaded == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+            if (loaded == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            const uint32_t field_actor = 0x008381afu;
+            /* The paired resource call can leave its mirrored bank in PB. */
+            if (loaded != DIRECT_FIELD_CALL_NEXT || *pc != field_actor ||
+                (cpu->PB != 0x83u && cpu->PB != 0x8eu) || !cpu->m_flag || !cpu->x_flag)
+                return false;
+            const DirectFieldCallFlow updated = RunDirectFieldCall(cpu, pc, 0x0083a21au, 3u,
+                steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryFieldService);
+            return updated == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
         }
         return false;
     }
