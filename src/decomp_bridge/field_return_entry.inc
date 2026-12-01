@@ -3954,7 +3954,8 @@ static bool RunDirectBattlePartyInputScalar(CpuState *cpu, uint32_t *pc, long *s
 static bool RunDirectPartyCommandTileStart(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = 0x81cc93u;
-    if (*pc != entry || cpu->PB != 0x81u || cpu->DB != 0x97u ||
+    const bool next_slot = *pc == entry + 3u && cpu->X >= 3u && cpu->X <= 12u && cpu->X % 3u == 0u;
+    if ((*pc != entry && !next_slot) || cpu->PB != 0x81u || cpu->DB != 0x97u ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
     static const uint8_t signature[] = {
@@ -3972,8 +3973,8 @@ static bool RunDirectPartyCommandTileStart(CpuState *cpu, uint32_t *pc, long *st
     if (!cart || memcmp(cart->rom + offset, signature, sizeof signature) ||
         !Lufia2DecompIsLoRomDataByte(cart, 0x0097b567u) || !Lufia2DecompIsLoRomDataByte(cart, 0x0097b569u))
         return false;
-    unsigned position = 0u;
-    for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
+    unsigned position = next_slot ? 3u : 0u;
+    for (unsigned index = next_slot ? 1u : 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
         const uint32_t site = entry + position;
         if (*pc != site || !DirectFieldBoundaryReady(cpu, site, lengths[index], *steps, cap))
             return false;
@@ -4289,7 +4290,36 @@ static bool RunDirectPartyCommandTileIndexReturn(CpuState *cpu, uint32_t *pc, lo
         Lufia2DecompRunNativeRomControl);
     *pc = ((uint32_t)registers.k << 16) | registers.pc;
     ++*steps;
-    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t compare_slot = site + 1u;
+    if (*pc != compare_slot || !DirectFieldBoundaryReady(cpu, compare_slot, 3u, *steps, cap))
+        return false;
+    registers = DirectFieldRegisters(cpu, compare_slot);
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, compare_slot, 0xe0u, 3u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 15u || cart->rom[offset + 2u])
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, compare_slot, 0xe0u, 3u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t next_slot = compare_slot + 3u;
+    if (*pc != next_slot || !DirectFieldBoundaryReady(cpu, next_slot, 2u, *steps, cap))
+        return false;
+    registers = DirectFieldRegisters(cpu, next_slot);
+    cart = Lufia2DecompPlainRomOpcode(&registers, next_slot, 0xd0u, 2u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0xe1u)
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, next_slot, 0xd0u, cpu->_flag_Z ? 2u : 3u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    return *pc == 0x0081cc96u &&
+        RunDirectPartyCommandTileStart(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 #endif
 
