@@ -5862,9 +5862,12 @@ static bool RunDirectFieldPendingBranch(CpuState *cpu, uint32_t *pc, long *steps
     if (*pc != entry || cpu->PB != 0x83u || cpu->DB != 0x83u ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
-    static const uint8_t signature[] = {0xadu, 0x22u, 0x06u, 0x89u, 0x40u, 0xf0u, 0x3au};
+    static const uint8_t signature[] = {
+        0xadu, 0x22u, 0x06u, 0x89u, 0x40u, 0xf0u, 0x3au,
+        0x89u, 0x80u, 0xd0u, 0x36u,
+    };
     static const struct { uint8_t offset, length, cycles; } timing[] = {
-        {0u, 3u, 4u}, {3u, 2u, 2u}, {5u, 2u, 2u}
+        {0u, 3u, 4u}, {3u, 2u, 2u}, {5u, 2u, 2u}, {7u, 2u, 2u}, {9u, 2u, 2u}
     };
     Interp816 registers = DirectFieldRegisters(cpu, entry);
     unsigned offset;
@@ -5878,7 +5881,8 @@ static bool RunDirectFieldPendingBranch(CpuState *cpu, uint32_t *pc, long *steps
             return false;
         const uint8_t opcode = signature[position];
         registers = DirectFieldRegisters(cpu, site);
-        RunDirectFieldBoundary(cpu, &registers, site, opcode, timing[index].cycles + (opcode == 0xf0u && cpu->_flag_Z),
+        const bool taken = (opcode == 0xf0u && cpu->_flag_Z) || (opcode == 0xd0u && !cpu->_flag_Z);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, timing[index].cycles + taken,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
         *pc = ((uint32_t)registers.k << 16) | registers.pc;
         ++*steps;
