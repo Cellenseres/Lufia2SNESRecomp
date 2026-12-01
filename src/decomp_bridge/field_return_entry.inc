@@ -1563,6 +1563,10 @@ static bool RunDirectSpriteWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_CONTROL_STEPS)
+static int RunDirectWorldFrameSpriteCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCall(registers, site, opcode, 0x8699bfu, false);
+}
+
 static bool RunDirectWorldWaitLoop(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = 0x86929fu;
@@ -1650,7 +1654,26 @@ static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
             return false;
         const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x86e11fu, 2u,
             steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
-        return flow == DIRECT_FIELD_CALL_FINISHED ||
+        if (flow == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+        if (flow != DIRECT_FIELD_CALL_NEXT || *pc != 0x869285u || !cpu->m_flag || cpu->x_flag)
+            return false;
+#if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER)
+        if (s_interp_bridge_depth == 1 && s_lle_sched_depth == 1 &&
+            !s_interp_bounce_owner_depth && !s_lle_unwind_active &&
+            !s_interp_bus_timing_active && *steps >= 0 && step_cap - *steps >= 32) {
+            Interp816 registers = DirectFieldRegisters(cpu, *pc);
+            const WorldFrameOwnerFlow owner = RunNativeWorldFrameOwner(cpu, &registers,
+                pc, steps, false, true, result);
+            if (owner != WORLD_FRAME_OWNER_DECLINED) {
+                return owner == WORLD_FRAME_OWNER_FINISHED ||
+                    FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+            }
+        }
+#endif
+        const DirectFieldCallFlow sprites = RunDirectFieldCall(cpu, pc, 0x8699bfu, 2u,
+            steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectWorldFrameSpriteCall);
+        return sprites == DIRECT_FIELD_CALL_FINISHED ||
             FinishDirectWait(cpu, *pc, *steps, step_cap, result);
     }
 #endif
