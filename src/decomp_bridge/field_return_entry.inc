@@ -192,6 +192,8 @@ static bool BattleEffectReturnHookOwned(uint32_t, InterpPreOpcodeHook);
 static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
     bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
+    if (site == 0x848c91u)
+        owns_hook = Lufia2DecompSwirlRimHookOwned;
     if (site == 0x81d593u || site == 0x81d5b2u || site == 0x81d5b7u)
         owns_hook = Lufia2DecompTargetCursorHookOwned;
     if (site == 0x80cbaeu || site == 0x80cbbdu || site == 0x80cbf6u ||
@@ -1882,6 +1884,10 @@ static bool RunDirectBattleSwirlFramePrefix(CpuState *cpu, uint32_t *pc, long *s
         {0x848c7eu, 0x00ffu, 0x29u, 3u, 3u},
         {0x848c81u, 4u, 0x85u, 2u, 4u},
         {0x848c83u, 0x0020u, 0xe2u, 2u, 3u},
+        {0x848c85u, 0x211bu, 0x8fu, 4u, 5u},
+        {0x848c89u, 0u, 0xebu, 1u, 3u},
+        {0x848c8au, 0x211bu, 0x8fu, 4u, 5u},
+        {0x848c8eu, 0u, 0xa0u, 3u, 3u},
     };
     for (unsigned index = 0u; index < sizeof setup / sizeof setup[0]; ++index) {
         const uint32_t site = setup[index].site;
@@ -1904,7 +1910,24 @@ static bool RunDirectBattleSwirlFramePrefix(CpuState *cpu, uint32_t *pc, long *s
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }
-    return false;
+    const uint32_t row_entry = 0x848c91u;
+    while (*pc == row_entry &&
+        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompSwirlRimHookOwned)) {
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    if (*pc != row_entry || !DirectFieldBoundaryReady(cpu, row_entry, 4u, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, row_entry);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, row_entry, 0xbfu, 4u, &offset);
+    if (!cart || memcmp(cart->rom + offset + 1u, "\xed\x84\x80", 3u))
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, row_entry, 0xbfu, 5u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
 }
 
 static bool RunDirectCaveFrameTail(CpuState *cpu, uint32_t *pc, long *steps,
