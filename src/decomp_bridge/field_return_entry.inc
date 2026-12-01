@@ -2927,6 +2927,23 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
         return false;
     if (RunDirectBattleSpriteTileDraw(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t skip = 0x858c1cu;
+    if (*pc != skip || cpu->PB != 0x85u || cpu->DB ||
+        !DirectFieldBoundaryReady(cpu, skip, 2u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0x80u, steps, write_epoch, dynamic_epoch,
+            RunBattleTilemapSelect))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t publish_entry = 0x858c22u;
+    if (*pc != publish_entry || cpu->PB != 0x85u || cpu->DB || cap - *steps < 3 ||
+        interp_owner_crossed(cpu->S + 4u) ||
+        !DirectFieldBoundaryReady(cpu, publish_entry, 5u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0x8du, steps, write_epoch, dynamic_epoch,
+            RunBattleTilemapReturn))
+        return false;
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 #else
     return false;

@@ -651,7 +651,7 @@ static int RunBattleTilemapReturn(Interp816 *registers, CpuState *cpu, uint32_t 
     }
 
     if (publish_count) {
-        Lufia2SpanFetch(registers, pc, 3u, false);
+        Lufia2SpanFetch(registers, pc, 3u, probe_first);
         registers->write(registers->mem, bank + 0x15ceu, (uint8_t)registers->a);
         Lufia2SpanAccountInstruction(cpu, 4u);
         if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
