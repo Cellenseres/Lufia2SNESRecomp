@@ -207,7 +207,8 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
         owns_hook = Lufia2DecompEffectBeginSlotHookOwned;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS)
-    if (site == 0x818ab9u || site == 0x818bcbu)
+    if (site == 0x818ab9u || site == 0x818b2du || site == 0x818b3cu ||
+        site == 0x818b4bu || site == 0x818b5au || site == 0x818bcbu)
         owns_hook = BattleEffectReturnHookOwned;
 #endif
     if (site == 0x81dea2u)
@@ -1842,7 +1843,8 @@ static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
 
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS)
 static bool BattleEffectReturnHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
-    return (pc == 0x818bcbu || pc == 0x818a76u || pc == 0x818ab9u) &&
+    return (pc == 0x818bcbu || pc == 0x818a76u || pc == 0x818ab9u ||
+            pc == 0x818b2du || pc == 0x818b3cu || pc == 0x818b4bu || pc == 0x818b5au) &&
         Lufia2DecompEffectFrameHookEnd(pc, hook) != 0u;
 }
 #endif
@@ -2594,6 +2596,50 @@ static bool RunDirectBattleEffectFrameEnd(CpuState *cpu, uint32_t *pc, long *ste
     }
     return true;
 }
+
+static bool RunDirectBattleUploadRequests(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x818b2du || cpu->PB != 0x81u || cpu->DB != 0x7eu ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    static const uint16_t flags[] = {0x15b0u, 0x15aeu, 0x15adu, 0x15afu};
+    for (unsigned layer = 0u; layer < sizeof flags / sizeof flags[0]; ++layer) {
+        const uint32_t entry = 0x818b2du + 15u * layer;
+        if (*pc != entry)
+            return false;
+        if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, BattleEffectReturnHookOwned)) {
+            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            continue;
+        }
+        const uint8_t signature[] = {0xa9u, 0xffu, 0x1cu,
+            (uint8_t)flags[layer], (uint8_t)(flags[layer] >> 8), 0xf0u, 8u};
+        static const uint8_t lengths[] = {2u, 3u, 2u};
+        static const uint8_t cycles[] = {2u, 6u, 2u};
+        Interp816 registers = DirectFieldRegisters(cpu, entry);
+        unsigned offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
+        if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+            return false;
+        unsigned position = 0u;
+        for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
+            const uint32_t site = entry + position;
+            if (*pc != site || !DirectFieldBoundaryReady(cpu, site, lengths[index], *steps, cap))
+                return false;
+            const uint8_t opcode = signature[position];
+            const unsigned clocks = cycles[index] + (opcode == 0xf0u && cpu->_flag_Z);
+            registers = DirectFieldRegisters(cpu, site);
+            RunDirectFieldBoundary(cpu, &registers, site, opcode, clocks,
+                steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+            *pc = ((uint32_t)registers.k << 16) | registers.pc;
+            ++*steps;
+            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            position += lengths[index];
+        }
+    }
+    return false;
+}
 #endif
 
 static bool RunDirectBattleInput(CpuState *cpu, uint32_t *pc, long *steps,
@@ -3133,8 +3179,9 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
             const long cap = interp_step_cap();
             const DirectFieldCallFlow sprites = RunDirectFieldCall(cpu, pc, 0x818e92u, 2u,
                 steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunEffectDirectCall);
-            return sprites == DIRECT_FIELD_CALL_FINISHED ||
-                FinishDirectWait(cpu, *pc, *steps, cap, result);
+            if (sprites == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            return RunDirectBattleUploadRequests(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
         }
 #endif
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN)
