@@ -869,7 +869,7 @@ static int RunMenuTextRow(Interp816 *registers, CpuState *cpu, uint32_t pc, uint
 }
 
 static int RunMenuCursorBlink(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                 uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const uint32_t bank = (uint32_t)registers->db << 16;
     if (pc != 0x82c627u || opcode != 0xadu || registers->e || !registers->mf ||
         registers->sp < 0x1f00u || registers->sp > 0x1ffdu ||
@@ -891,7 +891,7 @@ static int RunMenuCursorBlink(Interp816 *registers, CpuState *cpu, uint32_t pc, 
     const uint32_t checks[] = {0x09c8u, 0x1553u};
     for (unsigned test = 0; test < 2; ++test) {
         const uint32_t site = pc + 5u * test;
-        Lufia2SpanFetch(registers, site, 3u, test != 0u);
+        Lufia2SpanFetch(registers, site, 3u, probe_first || test != 0u);
         Lufia2DecompApplyOperand(registers, 0xa9u, registers->read(registers->mem, bank | checks[test]), true);
         Lufia2SpanAccountInstruction(cpu, 4u);
         if (dynamic_epoch != s_interp_dynamic_progress_epoch)
@@ -976,7 +976,7 @@ static int Lufia2DecompRunMenuPresentationBoundary(Interp816 *registers, CpuStat
     if (pc == 0x82c627u) {
         if (room < 13)
             return 0;
-        return RunMenuCursorBlink(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps);
+        return RunMenuCursorBlink(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
     }
     if (room < (pc == 0x808df9u ? 10 : 3))
         return 0;
@@ -1291,8 +1291,8 @@ static int Lufia2DecompRunMenuClearRectangleFrame(Interp816 *registers, CpuState
     return 47;
 }
 
-static int Lufia2DecompRunMenuStringCallFrame(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                   uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunMenuStringCallFrame(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+    uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const bool enter = pc == 0x808878u;
     const uint32_t bank = (uint32_t)registers->db << 16;
     if ((!enter && pc != 0x808889u) || opcode != (enter ? 0x08u : 0x7au) ||
@@ -1314,7 +1314,7 @@ static int Lufia2DecompRunMenuStringCallFrame(Interp816 *registers, CpuState *cp
 
     long progress = 0;
     if (!enter) {
-        Lufia2SpanFetch(registers, pc, 1u, false);
+        Lufia2SpanFetch(registers, pc, 1u, probe_first);
         uint16_t index = registers->read(registers->mem, ++registers->sp);
         index |= (uint16_t)registers->read(registers->mem, ++registers->sp) << 8;
         Lufia2DecompApplyOperand(registers, 0xa0u, index, false);
@@ -1345,7 +1345,7 @@ static int Lufia2DecompRunMenuStringCallFrame(Interp816 *registers, CpuState *cp
         return 15;
     }
 
-    Lufia2SpanFetch(registers, pc, 1u, false);
+    Lufia2SpanFetch(registers, pc, 1u, probe_first);
     registers->write(registers->mem, registers->sp--, interp816_getFlags(registers));
     Lufia2SpanAccountInstruction(cpu, 3u);
     if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
@@ -1389,6 +1389,12 @@ static int Lufia2DecompRunMenuStringCallFrame(Interp816 *registers, CpuState *cp
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     *tail_steps = progress ? 8 - progress : -7;
     return 29;
+}
+
+static int Lufia2DecompRunMenuStringCallFrame(Interp816 *registers, CpuState *cpu,
+    uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunMenuStringCallFrame(registers, cpu, pc, opcode,
+        dynamic_epoch, write_epoch, tail_steps, false);
 }
 
 static int Lufia2DecompRunMenuPaletteApply(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
