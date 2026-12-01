@@ -1896,11 +1896,13 @@ static bool RunDirectBattleEffectSlotCounter(CpuState *cpu, uint32_t *pc, long *
 
 static bool RunDirectBattleActiveSlotTimer(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint32_t entry = 0x818a83u;
-    if (*pc != entry || cpu->PB != 0x81u || cpu->DB != 0x7eu || cpu->D ||
+    const uint32_t entry = *pc;
+    const bool actor_slot = entry == 0x818ac6u;
+    if ((!actor_slot && entry != 0x818a83u) || cpu->PB != 0x81u || cpu->DB != 0x7eu || cpu->D ||
         !cpu->m_flag || cpu->x_flag || cpu->Y < 0x100u || cpu->Y == 0xffffu)
         return false;
-    static const uint8_t signature[] = {0xb9u, 1u, 0u, 0x3au, 0x99u, 1u, 0u, 0xd0u, 0x1eu};
+    const uint32_t branch_site = actor_slot ? entry + 7u : 0x818a8au;
+    const uint8_t signature[] = {0xb9u, 1u, 0u, 0x3au, 0x99u, 1u, 0u, 0xd0u, actor_slot ? 0x4cu : 0x1eu};
     static const unsigned lengths[] = {3u, 1u, 3u, 2u};
     static const unsigned cycles[] = {5u, 2u, 5u, 2u};
     Interp816 registers = DirectFieldRegisters(cpu, entry);
@@ -1916,7 +1918,7 @@ static bool RunDirectBattleActiveSlotTimer(CpuState *cpu, uint32_t *pc, long *st
         if (*pc != site || !DirectFieldBoundaryReady(cpu, site, length, *steps, step_cap))
             return false;
         registers = DirectFieldRegisters(cpu, site);
-        const unsigned instruction_cycles = cycles[index] + (site == 0x818a8au && !cpu->_flag_Z);
+        const unsigned instruction_cycles = cycles[index] + (site == branch_site && !cpu->_flag_Z);
         RunDirectFieldBoundary(cpu, &registers, site, signature[position], instruction_cycles,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
         *pc = ((uint32_t)registers.k << 16) | registers.pc;
@@ -1979,6 +1981,9 @@ static bool RunDirectBattleEffectSlots(CpuState *cpu, uint32_t *pc, long *steps,
     const long step_cap = interp_step_cap();
     for (unsigned slot = 0u; slot < 30u; ++slot) {
         const uint64_t prior_clock = cpu->master_cycles;
+        if (*pc == 0x818ac6u &&
+            RunDirectBattleActiveSlotTimer(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+            return true;
         if ((*pc == 0x818aaau || *pc == 0x818b1bu) &&
             RunDirectBattleEffectSlotCursor(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
@@ -1999,7 +2004,7 @@ static bool RunDirectBattleEffectSlots(CpuState *cpu, uint32_t *pc, long *steps,
         if ((*pc == 0x818ab4u || *pc == 0x818ab9u || *pc == 0x818b25u) &&
             RunDirectBattleEffectSlotCounter(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
             return true;
-        if ((*pc != 0x818aaau && *pc != 0x818a7eu && *pc != 0x818ab4u && *pc != 0x818ab9u && *pc != 0x818ac1u && *pc != 0x818b1bu && *pc != 0x818b25u) ||
+        if ((*pc != 0x818aaau && *pc != 0x818a7eu && *pc != 0x818ab4u && *pc != 0x818ab9u && *pc != 0x818ac1u && *pc != 0x818ac6u && *pc != 0x818b1bu && *pc != 0x818b25u) ||
             cpu->master_cycles == prior_clock)
             break;
     }
@@ -2421,7 +2426,7 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
             return false;
         }
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
-        if (!finished && (*pc == 0x818aaau || *pc == 0x818a7eu || *pc == 0x818a83u || *pc == 0x818ab4u || *pc == 0x818ab9u || *pc == 0x818ac1u || *pc == 0x818b1bu || *pc == 0x818b25u) &&
+        if (!finished && (*pc == 0x818aaau || *pc == 0x818a7eu || *pc == 0x818a83u || *pc == 0x818ab4u || *pc == 0x818ab9u || *pc == 0x818ac1u || *pc == 0x818ac6u || *pc == 0x818b1bu || *pc == 0x818b25u) &&
             RunDirectBattleEffectSlots(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
 #if defined(LUFIA2_BATTLE_EFFECT_SLOT_BEGIN_API)
