@@ -1711,6 +1711,59 @@ static int RunDirectCaveFrameReturn(Interp816 *registers, uint32_t site, uint8_t
     return Lufia2DecompRunReturn(registers, site, opcode, true, true, true);
 }
 
+static bool RunDirectBattleSwirlFramePrefix(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x848c65u || cpu->PB != 0x84u || cpu->DB != 0x7eu ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    static const struct {
+        uint32_t site;
+        uint16_t operand;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+    } setup[] = {
+        {0x848c65u, 0x0020u, 0xc2u, 2u, 3u},
+        {0x848c67u, 0u, 0xa5u, 2u, 4u},
+        {0x848c69u, 0u, 0x1au, 1u, 2u},
+        {0x848c6au, 0u, 0x1au, 1u, 2u},
+        {0x848c6bu, 0x00ffu, 0x29u, 3u, 3u},
+        {0x848c6eu, 0u, 0x85u, 2u, 4u},
+        {0x848c70u, 0u, 0x18u, 1u, 2u},
+        {0x848c71u, 0x0050u, 0x69u, 3u, 3u},
+        {0x848c74u, 0x00ffu, 0x29u, 3u, 3u},
+        {0x848c77u, 0u, 0xaau, 1u, 2u},
+        {0x848c78u, 4u, 0xa5u, 2u, 4u},
+        {0x848c7au, 0u, 0x18u, 1u, 2u},
+        {0x848c7bu, 8u, 0x69u, 3u, 3u},
+        {0x848c7eu, 0x00ffu, 0x29u, 3u, 3u},
+        {0x848c81u, 4u, 0x85u, 2u, 4u},
+        {0x848c83u, 0x0020u, 0xe2u, 2u, 3u},
+    };
+    for (unsigned index = 0u; index < sizeof setup / sizeof setup[0]; ++index) {
+        const uint32_t site = setup[index].site;
+        const unsigned length = setup[index].length;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const uint8_t opcode = setup[index].opcode;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
+        if (!cart)
+            return false;
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (cart->rom[offset + byte] != (uint8_t)(setup[index].operand >> (8u * (byte - 1u))))
+                return false;
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, setup[index].cycles,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+
 static bool RunDirectCaveFrameTail(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = 0x848d42u;
@@ -1757,6 +1810,9 @@ static bool RunDirectCaveFrameTail(CpuState *cpu, uint32_t *pc, long *steps,
         ++*steps;
         if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
             return true;
+        if (*pc == 0x848c65u)
+            return RunDirectBattleSwirlFramePrefix(cpu, pc, steps, step_cap,
+                write_epoch, dynamic_epoch, result);
     }
     return false;
 }
