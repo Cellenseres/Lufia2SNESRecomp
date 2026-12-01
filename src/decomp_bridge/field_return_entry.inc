@@ -5230,6 +5230,12 @@ static int RunDirectRecoveryAnimationCall(Interp816 *registers, uint32_t site, u
 }
 
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+static int RunDirectRecoveryFieldService(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    const bool resource = site == 0x008381abu;
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode,
+        resource ? 0x008ebd77u : 0x0083e03eu, resource, true, true);
+}
+
 static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = 0x83bb93u;
@@ -5244,8 +5250,23 @@ static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long
         if (*pc == 0x83bba1u) {
             const DirectFieldCallFlow flow = RunDirectActorSlotCalls(
                 cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
-            return flow == DIRECT_FIELD_CALL_FINISHED ||
-                FinishDirectWait(cpu, *pc, *steps, cap, result);
+            if (flow == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            const uint32_t service = 0x008381a8u;
+            if (flow != DIRECT_FIELD_CALL_NEXT || *pc != service || cpu->PB != 0x83u ||
+                !cpu->m_flag || !cpu->x_flag)
+                return false;
+            const DirectFieldCallFlow next = RunDirectFieldCall(cpu, pc, 0x0083e03eu, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryFieldService);
+            if (next == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            const uint32_t resource = 0x008381abu;
+            if (next != DIRECT_FIELD_CALL_NEXT || *pc != resource || cpu->PB != 0x83u ||
+                !cpu->m_flag || !cpu->x_flag)
+                return false;
+            const DirectFieldCallFlow loaded = RunDirectFieldCall(cpu, pc, 0x008ebd77u, 3u,
+                steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryFieldService);
+            return loaded == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
         }
         return false;
     }
