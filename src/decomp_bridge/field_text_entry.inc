@@ -47,8 +47,12 @@ typedef struct DirectFieldTextStep {
 
 static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
     uint32_t *pc, long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
-    if ((step->site == 0x809dfau || step->site == 0x809dfdu) &&
+    if ((step->site == 0x809dfau || step->site == 0x809dfdu ||
+         (step->site >= 0x809e0bu && step->site <= 0x809e25u)) &&
         (!cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D))
+        return false;
+    if ((step->site == 0x809e0du || step->site == 0x809e12u || step->site == 0x809e22u) &&
+        !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | step->operand))
         return false;
     if ((step->site == 0x809e51u || step->site == 0x809e52u) && !cpu->m_flag)
         return false;
@@ -86,7 +90,7 @@ static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
         &registers, step->site, step->opcode, step->length, &offset);
     if (!cart)
         return false;
-    if (step->site == 0x809dfau) {
+    if (step->site == 0x809dfau || step->site == 0x809e15u) {
         const uint32_t address = ((uint32_t)cpu->DB << 16) | cpu->Y;
         if (!Lufia2DecompIsWramByte(address) && !Lufia2DecompIsLoRomDataByte(cart, address))
             return false;
@@ -102,7 +106,8 @@ static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
     const unsigned cycles = step->cycles +
         ((step->site == 0x809c7eu || step->site == 0x809c83u ||
           step->site == 0x809d4fu) && cpu->_flag_Z) +
-        (step->site == 0x80b2f0u && !cpu->_flag_Z) +
+        ((step->site == 0x80b2f0u || step->site == 0x809e10u) && !cpu->_flag_Z) +
+        (step->site == 0x809e25u && cpu->_flag_C) +
         ((step->site == 0x809cb5u || step->site == 0x809dfdu) && cpu->_flag_N);
     RunDirectFieldBoundary(cpu, &registers, step->site, step->opcode, cycles,
         steps, write_epoch, dynamic_epoch, RunDirectTextOpcode);
@@ -132,6 +137,20 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         {0x809d2bu, 0x0126u, 0x82u, 3u, 4u},
         {0x809dfau, 0x0000u, 0xb9u, 3u, 5u},
         {0x809dfdu, 0x000cu, 0x30u, 2u, 2u},
+        {0x809e0bu, 0x0008u, 0xa9u, 2u, 2u},
+        {0x809e0du, 0x099cu, 0x0cu, 3u, 6u},
+        {0x809e10u, 0x0003u, 0xd0u, 2u, 2u},
+        {0x809e12u, 0x126fu, 0x9cu, 3u, 4u},
+        {0x809e15u, 0x0000u, 0xb9u, 3u, 5u},
+        {0x809e18u, 0x007fu, 0x29u, 2u, 2u},
+        {0x809e1au, 0x0000u, 0x0au, 1u, 2u},
+        {0x809e1bu, 0x0054u, 0x85u, 2u, 3u},
+        {0x809e1du, 0x0000u, 0x0au, 1u, 2u},
+        {0x809e1eu, 0x0000u, 0x0au, 1u, 2u},
+        {0x809e1fu, 0x0000u, 0x18u, 1u, 2u},
+        {0x809e20u, 0x0054u, 0x65u, 2u, 3u},
+        {0x809e22u, 0x126fu, 0xcdu, 3u, 4u},
+        {0x809e25u, 0x0015u, 0xb0u, 2u, 2u},
         {0x809e51u, 0u, 0xebu, 1u, 3u},
         {0x809e52u, 1u, 0xa9u, 2u, 2u},
         {0x809e54u, 0x09b0u, 0x8du, 3u, 4u},
