@@ -3797,6 +3797,10 @@ static int RunDirectRecoveryAnimationCall(Interp816 *registers, uint32_t site, u
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x838682u, false, true, true);
 }
 
+static int RunDirectRecoveryActorSlotCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x83bb93u, true, true, true);
+}
+
 static bool RunDirectFieldTickEntry(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc != 0x809c72u || cpu->PB != 0x80u || !cpu->ram ||
@@ -3976,7 +3980,15 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         const long cap = interp_step_cap();
         const DirectFieldCallFlow animated = RunDirectFieldCall(cpu, pc, 0x838682u, 2u,
             steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryAnimationCall);
-        return animated == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+        if (animated == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    if (*pc == 0x8381a4u && cpu->PB == 0x83u && cpu->DB == 0x83u &&
+        cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D) {
+        const long cap = interp_step_cap();
+        const DirectFieldCallFlow actors = RunDirectFieldCall(cpu, pc, 0x83bb93u, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryActorSlotCall);
+        return actors == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
     }
 #endif
     if (*pc == 0x80cbccu)
