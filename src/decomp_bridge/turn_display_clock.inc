@@ -10,6 +10,10 @@ static bool TurnDisplayRegionHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return TurnDisplayRegionEnd(pc) && hook == ActorBridgeTurnDisplayRegion;
 }
 
+bool Lufia2DecompTurnDisplayRegionHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return TurnDisplayRegionHookOwned(pc, hook);
+}
+
 static void ActorBridgeTurnDisplayRegion(CpuState *cpu, uint32_t entry) {
     const uint32_t end = TurnDisplayRegionEnd(entry);
     const bool last = entry == 0x859df0u;

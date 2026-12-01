@@ -193,9 +193,17 @@ static bool BattleEffectReturnHookOwned(uint32_t, InterpPreOpcodeHook);
 bool Lufia2DecompBattleQueueHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 #endif
 
+#if defined(LUFIA2_HAVE_NATIVE_TURN_DISPLAY_STEPS)
+bool Lufia2DecompTurnDisplayRegionHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+#endif
+
 static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
     bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
+#if defined(LUFIA2_HAVE_NATIVE_TURN_DISPLAY_STEPS)
+    if (site == 0x00859ddau)
+        owns_hook = Lufia2DecompTurnDisplayRegionHookOwned;
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS)
     if (site == 0x0085ecdbu || site == 0x0085ecdeu)
         owns_hook = Lufia2DecompBattleQueueHookOwned;
@@ -4399,6 +4407,40 @@ static void RunDirectBattleQueueReturn(CpuState *cpu, uint32_t *pc, long *steps,
 }
 #endif
 
+#if defined(LUFIA2_HAVE_NATIVE_TURN_DISPLAY_STEPS)
+static bool RunDirectBattleFirstUpload(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = 0x00859ddau;
+    if (*pc != entry || cpu->PB != 0x85u || (cpu->DB != 0x97u && cpu->DB != 0x7eu) ||
+        cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D || cpu->Y > 90u || cpu->Y % 6u)
+        return false;
+    static const uint8_t signature[] = {
+        0xa9u, 0x00u, 0x2cu, 0x99u, 0x91u, 0x1au,
+        0xa9u, 0x00u, 0x5eu, 0x99u, 0x93u, 0x1au,
+        0xa9u, 0x00u, 0x03u, 0x99u, 0x8fu, 0x1au,
+    };
+    Interp816 registers = DirectFieldRegisters(cpu, entry);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
+    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+        return false;
+    for (unsigned position = 0u; position < sizeof signature; position += 3u) {
+        const uint32_t site = entry + position;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, 3u, *steps, cap))
+            return false;
+        const uint8_t opcode = signature[position];
+        registers = DirectFieldRegisters(cpu, site);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, opcode == 0x99u ? 7u : 3u,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+#endif
+
 static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = 0x81ccafu;
@@ -4472,6 +4514,14 @@ static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *ste
                     return true;
             }
             RunDirectBattleQueueReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch);
+#if defined(LUFIA2_HAVE_NATIVE_TURN_DISPLAY_STEPS)
+            const uint32_t first_upload = 0x00859ddau;
+            if (*pc == first_upload && !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                    Lufia2DecompTurnDisplayRegionHookOwned)) {
+                if (RunDirectBattleFirstUpload(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                    return true;
+            }
+#endif
             return FinishDirectWait(cpu, *pc, *steps, cap, result);
 #else
             return false;
