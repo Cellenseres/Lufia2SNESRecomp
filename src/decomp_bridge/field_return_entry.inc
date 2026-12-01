@@ -3957,9 +3957,20 @@ static bool RunDirectDueEventTimerSlot(CpuState *cpu, uint32_t *pc, long *steps,
     }
     if (*pc != 0x80cbcfu)
         return false;
+    const uint16_t stack = cpu->S;
     const DirectFieldCallFlow actor = RunDirectFieldCall(cpu, pc, 0x83ab4fu, 3u,
         steps, cap, write_epoch, dynamic_epoch, result, RunDirectEventTimerActorCall);
-    return actor == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+    if (actor == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+    if (actor == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x83ab4fu &&
+        ResumeDirectActorRecord(cpu, pc, steps, cap, write_epoch, dynamic_epoch, stack, 0x80cbd3u))
+        return FinishDirectWait(cpu, *pc, *steps, cap, result);
+#else
+    (void)stack;
+#endif
+    return false;
 }
 
 static void RunDirectEventTimerRestore(CpuState *cpu, uint32_t *pc, long *steps,
