@@ -851,8 +851,10 @@ static DirectFieldCallFlow RunDirectPlayerSlotContinuation(CpuState *cpu, uint32
 static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t parent_stack = cpu->S;
-    if (parent_stack < 0x1f03u || parent_stack > 0x1ffcu ||
-        Lufia2DecompStackLongReturn(cpu->ram + parent_stack + 1u) != 0x838080u)
+    if (parent_stack < 0x1f03u || parent_stack > 0x1ffcu)
+        return DIRECT_FIELD_CALL_HANDOFF;
+    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + parent_stack + 1u);
+    if (caller != 0x838080u && caller != 0x008381a7u)
         return DIRECT_FIELD_CALL_HANDOFF;
     unsigned previous_slot = UINT32_MAX;
     for (unsigned boundary = 0; boundary < 7u * 40u + 2u; ++boundary) {
@@ -887,6 +889,8 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
                 continue;
             RunDirectActorSlotChildWidths(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
             RunDirectActorSlotAdvanceStart(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
+            if (*pc == 0x83bba1u || *pc == 0x83bbdau)
+                continue;
             return DIRECT_FIELD_CALL_HANDOFF;
         case 0x83bbdau:
             if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
@@ -5161,7 +5165,15 @@ static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long
         Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x008381a7u)
         return false;
     if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompActorSlotPhaseHookOwned)) {
-        return FinishDirectWait(cpu, *pc, *steps, cap, result);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (*pc == 0x83bba1u) {
+            const DirectFieldCallFlow flow = RunDirectActorSlotCalls(
+                cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            return flow == DIRECT_FIELD_CALL_FINISHED ||
+                FinishDirectWait(cpu, *pc, *steps, cap, result);
+        }
+        return false;
     }
     static const struct {
         uint8_t offset;
