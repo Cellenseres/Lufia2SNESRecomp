@@ -2744,7 +2744,13 @@ static bool RunDirectEventTimerBody(CpuState *cpu, uint32_t *pc, long *steps,
         if (cpu->master_cycles == clock)
             return false;
     }
-    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+        return true;
+    if (*pc != 0x80cc25u)
+        return false;
+    const bool finished = RunDirectEventTimerReturn(cpu, pc, steps, step_cap,
+        write_epoch, dynamic_epoch, result);
+    return finished;
 }
 
 #endif
