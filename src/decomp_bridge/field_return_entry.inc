@@ -219,7 +219,7 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     if (site == 0x81dea2u)
         owns_hook = Lufia2DecompBattleResultHookOwned;
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
-    if (site == 0x83bba1u)
+    if (site == 0x83bb93u || site == 0x83bba1u)
         owns_hook = Lufia2DecompActorSlotPhaseHookOwned;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK)
@@ -4253,6 +4253,59 @@ static int RunDirectRecoveryAnimationCall(Interp816 *registers, uint32_t site, u
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x838682u, false, true, true);
 }
 
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = 0x83bb93u;
+    if (*pc != entry || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+        !cpu->ram || !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
+        cpu->S < 0x1f03u || cpu->S > 0x1ffcu ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x008381a7u)
+        return false;
+    if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompActorSlotPhaseHookOwned)) {
+        return FinishDirectWait(cpu, *pc, *steps, cap, result);
+    }
+    static const struct {
+        uint8_t offset;
+        uint32_t operand;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+    } preparation[] = {
+        {0u, 0x007fd0feu, 0xafu, 4u, 5u},
+        {4u, 6u, 0xf0u, 2u, 2u},
+        {6u, 1u, 0xa9u, 2u, 2u},
+        {8u, 0x007fe216u, 0x8fu, 4u, 5u},
+        {12u, 0xa7u, 0x64u, 2u, 3u},
+    };
+    for (unsigned index = 0u; index < sizeof preparation / sizeof preparation[0]; ++index) {
+        const uint32_t site = entry + preparation[index].offset;
+        if (*pc != site)
+            continue;
+        const unsigned length = preparation[index].length;
+        if (!DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const uint8_t opcode = preparation[index].opcode;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
+        if (!cart)
+            return false;
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (cart->rom[offset + byte] != (uint8_t)(preparation[index].operand >> (8u * (byte - 1u))))
+                return false;
+        const unsigned clocks = preparation[index].cycles + (opcode == 0xf0u && cpu->_flag_Z);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, clocks,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+#endif
+
 static int RunDirectRecoveryActorSlotCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x83bb93u, true, true, true);
 }
@@ -4543,7 +4596,13 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         const long cap = interp_step_cap();
         const DirectFieldCallFlow actors = RunDirectFieldCall(cpu, pc, 0x83bb93u, 3u,
             steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryActorSlotCall);
-        return actors == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+        if (actors == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+        if (actors == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x83bb93u)
+            return ResumeDirectRecoveryActorSlotStart(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+        return false;
     }
 #endif
     if (*pc == 0x80cbccu)
