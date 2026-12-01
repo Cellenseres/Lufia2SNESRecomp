@@ -70,6 +70,8 @@ bool Lufia2DecompBattleTargetInputHookOwned(
     uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompTargetCursorHookOwned(
     uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
+bool Lufia2DecompEffectBackgroundHookOwned(
+    uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompBattleCommandInputHookOwned(
     uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompBattlePartyInputHookOwned(
