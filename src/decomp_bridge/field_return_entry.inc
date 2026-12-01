@@ -3030,9 +3030,20 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
         if (!finished && *pc == 0x81cc93u) {
             const long cap = interp_step_cap();
             if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompCommandTileHookOwned)) {
-                return FinishDirectWait(cpu, *pc, *steps, cap, result);
+                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                    return true;
+            } else if (RunDirectPartyCommandTileStart(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)) {
+                return true;
             }
-            return RunDirectPartyCommandTileStart(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
+            if (*pc == 0x81ccacu && cpu->PB == 0x81u && cpu->DB == 0x97u &&
+                cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D) {
+                const DirectFieldCallFlow drawn = RunDirectFieldCall(cpu, pc, 0x81be58u, 2u,
+                    steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+                return drawn == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+            }
+#endif
+            return false;
         }
         if (!finished && *pc == 0x81dea2u) {
             if (RunDirectBattleResultInput(cpu, pc, steps, write_epoch, dynamic_epoch, result))
