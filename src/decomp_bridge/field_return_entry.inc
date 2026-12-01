@@ -3223,8 +3223,10 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         return RunDirectFieldTickEntry(cpu, pc, steps, write_epoch, dynamic_epoch, result);
 #endif
     if (*pc == 0x80cbaeu && cpu->PB == 0x80u && cpu->ram &&
-        cpu->S >= 0x1f03u && cpu->S <= 0x1ffcu &&
-        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) == 0x8381ceu) {
+        cpu->S >= 0x1f03u && cpu->S <= 0x1ffcu) {
+        const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u);
+        if (caller != 0x8381ceu && caller != 0x0083823au)
+            return false;
         const long step_cap = interp_step_cap();
         if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEventTimerStepHookOwned))
             RunDirectEventTimerPrefix(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
