@@ -2408,6 +2408,47 @@ static int RunDirectBattleSpriteRebuildCall(Interp816 *registers, uint32_t pc, u
     return Lufia2DecompRunDirectCallWithWidths(registers, pc, opcode, 0x858a2fu, true, true, false);
 }
 
+static int RunDirectBattleSpriteModeReturn(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunReturn(registers, site, opcode, true, true, false);
+}
+
+static bool ResumeDirectBattleSpriteMode(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = 0x858a2fu;
+    if (*pc != entry || cpu->PB != 0x85u || cpu->DB != 0x81u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D || !cpu->ram ||
+        cpu->S < 0x1f03u || cpu->S > 0x1ffcu ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x819e05u)
+        return false;
+    static const uint8_t signature[] = {0xadu, 0xabu, 0x15u, 0x3au, 0xf0u, 0x37u, 0x3au, 0xf0u, 0x66u, 0x6bu};
+    static const uint8_t lengths[] = {3u, 1u, 2u, 1u, 2u, 1u};
+    static const uint8_t cycles[] = {4u, 2u, 2u, 2u, 2u, 6u};
+    Interp816 registers = DirectFieldRegisters(cpu, entry);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
+    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+        return false;
+    unsigned position = 0u;
+    for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
+        const uint32_t site = entry + position;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, lengths[index], *steps, cap))
+            return false;
+        const uint8_t opcode = signature[position];
+        if (opcode == 0x6bu && interp_owner_crossed(cpu->S + 3u))
+            return false;
+        const unsigned clocks = cycles[index] + (opcode == 0xf0u && cpu->_flag_Z);
+        registers = DirectFieldRegisters(cpu, site);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, clocks, steps, write_epoch, dynamic_epoch,
+            opcode == 0x6bu ? RunDirectBattleSpriteModeReturn : Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        position += lengths[index];
+    }
+    return false;
+}
+
 static bool ResumeDirectBattleSpriteRebuild(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc != 0x819df6u || cpu->PB != 0x81u || cpu->DB != 0x81u ||
@@ -2468,7 +2509,9 @@ static bool ResumeDirectBattleSpriteRebuild(CpuState *cpu, uint32_t *pc, long *s
         RunDirectBattleSpriteRebuildCall);
     *pc = ((uint32_t)registers.k << 16) | registers.pc;
     ++*steps;
-    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    return ResumeDirectBattleSpriteMode(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 #endif
 
