@@ -1,5 +1,5 @@
-static int Lufia2DecompRunBattleSpriteTileRecord(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                    uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunBattleSpriteTileRecord(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                    uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const unsigned store_cycles = registers->xf ? 5u : 6u;
     const unsigned total_cycles = 5u * (store_cycles + 5u) + 2u;
     if (pc != 0x81bd74u || opcode != 0xa5u || registers->e || !registers->mf ||
@@ -20,7 +20,7 @@ static int Lufia2DecompRunBattleSpriteTileRecord(Interp816 *registers, CpuState 
     long progress = 0;
     for (unsigned field = 0; field < sizeof(fields); ++field) {
         const uint32_t site = pc + 6u * field;
-        Lufia2SpanFetch(registers, site, 2u, field != 0u);
+        Lufia2SpanFetch(registers, site, 2u, field != 0u || probe_first);
         const uint8_t value = registers->read(registers->mem, fields[field]);
         Lufia2DecompApplyOperand(registers, 0xa9u, value, true);
         Lufia2SpanAccountInstruction(cpu, 3u);
@@ -58,8 +58,13 @@ static int Lufia2DecompRunBattleSpriteTileRecord(Interp816 *registers, CpuState 
     return total_cycles;
 }
 
-static int Lufia2DecompRunBattleSpriteTileAdvance(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                     uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int Lufia2DecompRunBattleSpriteTileRecord(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleSpriteTileRecord(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
+}
+
+static int RunBattleSpriteTileAdvance(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                     uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     if (pc != 0x81bd94u || opcode != 0xe6u || registers->e || !registers->mf ||
         registers->dp || registers->d || registers->waiting || registers->stopped ||
         registers->irqWanted || registers->nmiWanted ||
@@ -72,7 +77,7 @@ static int Lufia2DecompRunBattleSpriteTileAdvance(Interp816 *registers, CpuState
         "\xe2\x20\xa5\x11\x18\x69\x02\x89\x0f\xd0\x02\x69\x10\x85\x11\xc6\x13\xd0\xc1", 30u))
         return 0;
 
-    Lufia2SpanFetch(registers, pc, 2u, false);
+    Lufia2SpanFetch(registers, pc, 2u, probe_first);
     Lufia2DecompModifyWram(registers, 0xe6u, 0x15u, 0x16u, false);
     Lufia2SpanAccountInstruction(cpu, 5u);
     long progress = (dynamic_epoch != s_interp_dynamic_progress_epoch ||
@@ -156,8 +161,13 @@ static int Lufia2DecompRunBattleSpriteTileAdvance(Interp816 *registers, CpuState
     return 44u + next_tile_row + registers->cyclesUsed;
 }
 
-static int Lufia2DecompRunBattleSpriteTileFar(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                  uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int Lufia2DecompRunBattleSpriteTileAdvance(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleSpriteTileAdvance(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
+}
+
+static int RunBattleSpriteTileFar(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                  uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const bool call = pc == 0x81bd47u || pc == 0x81bdc8u || pc == 0x81be54u;
     const bool return_far = pc == 0x81bd4au || pc == 0x81bdcbu || pc == 0x81be57u;
     const uint16_t target = (uint16_t)(pc + 4u);
@@ -173,7 +183,7 @@ static int Lufia2DecompRunBattleSpriteTileFar(Interp816 *registers, CpuState *cp
         cart->rom[offset + 2u] != (uint8_t)(target >> 8))))
         return 0;
 
-    Lufia2SpanFetch(registers, pc, call ? 3u : 1u, false);
+    Lufia2SpanFetch(registers, pc, call ? 3u : 1u, probe_first);
     if (call) {
         const uint16_t return_address = (uint16_t)(pc + 2u);
         registers->write(registers->mem, registers->sp--, (uint8_t)(return_address >> 8));
@@ -193,8 +203,13 @@ static int Lufia2DecompRunBattleSpriteTileFar(Interp816 *registers, CpuState *cp
     return 6;
 }
 
-static int Lufia2DecompRunBattleSpriteTileSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                    uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int Lufia2DecompRunBattleSpriteTileFar(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleSpriteTileFar(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
+}
+
+static int RunBattleSpriteTileSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                    uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const bool enter = pc == 0x81bd4bu;
     if ((!enter && pc != 0x81bd70u) || opcode != (enter ? 0x8bu : 0xa5u) ||
         registers->e || !registers->mf || registers->xf || registers->dp || (enter && registers->d) ||
@@ -213,7 +228,7 @@ static int Lufia2DecompRunBattleSpriteTileSetup(Interp816 *registers, CpuState *
 
     long progress = 0;
     if (enter) {
-        Lufia2SpanFetch(registers, pc, 1u, false);
+        Lufia2SpanFetch(registers, pc, 1u, probe_first);
         registers->write(registers->mem, registers->sp--, registers->db);
         Lufia2SpanAccountInstruction(cpu, 3u);
         if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
@@ -350,7 +365,7 @@ static int Lufia2DecompRunBattleSpriteTileSetup(Interp816 *registers, CpuState *
     }
 
     const long total = enter ? 25 : 2;
-    Lufia2SpanFetch(registers, 0x81bd70u, 2u, enter);
+    Lufia2SpanFetch(registers, 0x81bd70u, 2u, enter || probe_first);
     Lufia2DecompApplyOperand(registers, 0xa9u, registers->read(registers->mem, 0x02u), true);
     Lufia2SpanAccountInstruction(cpu, 3u);
     if (dynamic_epoch != s_interp_dynamic_progress_epoch)
@@ -369,8 +384,13 @@ static int Lufia2DecompRunBattleSpriteTileSetup(Interp816 *registers, CpuState *
     return enter ? 72 : 6;
 }
 
-static int Lufia2DecompRunBattleSpriteTileFinish(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                   uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int Lufia2DecompRunBattleSpriteTileSetup(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleSpriteTileSetup(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
+}
+
+static int RunBattleSpriteTileFinish(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                   uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const bool next_row = pc == 0x81bdb3u;
     if ((!next_row && pc != 0x81bdc2u) || opcode != (next_row ? 0xa5u : 0x86u) ||
         registers->e || !registers->mf || registers->xf || registers->dp ||
@@ -390,7 +410,7 @@ static int Lufia2DecompRunBattleSpriteTileFinish(Interp816 *registers, CpuState 
 
     long progress = 0;
     if (!next_row) {
-        Lufia2SpanFetch(registers, pc, 2u, false);
+        Lufia2SpanFetch(registers, pc, 2u, probe_first);
         Lufia2DecompWriteData(registers, 0x08u, 0x09u, registers->x, true);
         Lufia2SpanAccountInstruction(cpu, 4u);
         if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
@@ -421,7 +441,7 @@ static int Lufia2DecompRunBattleSpriteTileFinish(Interp816 *registers, CpuState 
         return 17;
     }
 
-    Lufia2SpanFetch(registers, pc, 2u, false);
+    Lufia2SpanFetch(registers, pc, 2u, probe_first);
     Lufia2DecompApplyOperand(registers, 0xa9u, registers->read(registers->mem, 0x16u), true);
     Lufia2SpanAccountInstruction(cpu, 3u);
     if (dynamic_epoch != s_interp_dynamic_progress_epoch)
@@ -470,4 +490,9 @@ static int Lufia2DecompRunBattleSpriteTileFinish(Interp816 *registers, CpuState 
     Lufia2SpanAccountInstruction(cpu, registers->cyclesUsed);
     *tail_steps = progress ? 8 - progress : -7;
     return 23u + registers->cyclesUsed;
+}
+
+static int Lufia2DecompRunBattleSpriteTileFinish(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleSpriteTileFinish(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }

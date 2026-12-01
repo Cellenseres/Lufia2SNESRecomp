@@ -2672,6 +2672,42 @@ static int RunDirectBattleSpriteRecordDrawOpcode(Interp816 *registers, uint32_t 
     return Lufia2DecompRunDirectCall(registers, site, opcode, 0x81bd47u, true);
 }
 
+#if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
+static bool RunDirectBattleSpriteTileLoop(CpuState *cpu, uint32_t *pc, long *steps, long cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    static const struct {
+        uint16_t address;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t min_steps;
+        DirectSpanRunner run;
+    } tiles[] = {
+        {0xbd74u, 0xa5u, 32u, 16u, RunBattleSpriteTileRecord},
+        {0xbd94u, 0xe6u, 31u, 16u, RunBattleSpriteTileAdvance},
+        {0xbdb3u, 0xa5u, 15u, 8u, RunBattleSpriteTileFinish},
+        {0xbd70u, 0xa5u, 4u, 2u, RunBattleSpriteTileSetup},
+        {0xbdc2u, 0x86u, 6u, 4u, RunBattleSpriteTileFinish},
+        {0xbd4au, 0x6bu, 1u, 1u, RunBattleSpriteTileFar},
+    };
+    for (;;) {
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        const uint32_t site = *pc;
+        if (cpu->PB != 0x81u || site >> 16 != 0x81u ||
+            ((site == 0x81bdc2u || site == 0x81bd4au) && interp_owner_crossed(cpu->S + 3u)))
+            return false;
+        unsigned index = 0u;
+        while (index < sizeof tiles / sizeof tiles[0] && (uint16_t)site != tiles[index].address)
+            ++index;
+        if (index == sizeof tiles / sizeof tiles[0] || cap - *steps < tiles[index].min_steps ||
+            !DirectFieldBoundaryReady(cpu, site, tiles[index].length, *steps, cap) ||
+            !RunDirectSpan(cpu, pc, tiles[index].opcode, steps,
+                write_epoch, dynamic_epoch, tiles[index].run))
+            return false;
+    }
+}
+#endif
+
 static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = 0x858a6cu;
@@ -2731,7 +2767,18 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
         return false;
     const DirectFieldCallFlow drawn = RunDirectFieldCall(cpu, pc, 0x81bd47u, 3u,
         steps, cap, write_epoch, dynamic_epoch, result, RunDirectBattleSpriteRecordDrawOpcode);
-    return drawn == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+    if (drawn == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (drawn != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x81bd47u || cpu->PB != 0x81u || cpu->DB ||
+        !DirectFieldBoundaryReady(cpu, *pc, 3u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0x20u, steps, write_epoch, dynamic_epoch, RunBattleSpriteTileFar))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != 0x81bd4bu || cap - *steps < 25 || !DirectFieldBoundaryReady(cpu, *pc, 41u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch, RunBattleSpriteTileSetup))
+        return false;
+    return RunDirectBattleSpriteTileLoop(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 #else
     return false;
 #endif
