@@ -4366,7 +4366,19 @@ static bool RunDirectEventTimerReturn(CpuState *cpu, uint32_t *pc, long *steps,
         steps, write_epoch, dynamic_epoch, RunEventTimerLongReturn);
     *pc = ((uint32_t)registers.k << 16) | registers.pc;
     ++*steps;
-    return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+        return true;
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+    if (region_return && *pc == 0x83823bu && cpu->S <= 0x1ffcu &&
+        cpu->ram[cpu->S + 2u] == 0x8eu && cpu->ram[cpu->S + 3u] == 0x80u &&
+        !interp_owner_crossed(cpu->S + 3u)) {
+        const DirectFieldCallFlow flow = RunDirectFieldTriggerReturn(cpu, pc, steps,
+            step_cap, write_epoch, dynamic_epoch, cpu->S + 1u, result);
+        return flow == DIRECT_FIELD_CALL_FINISHED ||
+            FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+    }
+#endif
+    return false;
 }
 
 static int RunDirectEventTimerActorCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
