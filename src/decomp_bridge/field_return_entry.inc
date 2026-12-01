@@ -3028,6 +3028,17 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
         if (!finished && *pc == 0x818a8cu)
             return RunDirectBattleSlotStart(cpu, pc, steps, write_epoch, dynamic_epoch, result);
 #endif
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS)
+        if (!finished && *pc == 0x818b2au && cpu->PB == 0x81u && cpu->DB == 0x7eu &&
+            cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D &&
+            !g_interp_bridge_pc_hook && !Lufia2NativeObserversActive()) {
+            const long cap = interp_step_cap();
+            const DirectFieldCallFlow sprites = RunDirectFieldCall(cpu, pc, 0x818e92u, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunEffectDirectCall);
+            return sprites == DIRECT_FIELD_CALL_FINISHED ||
+                FinishDirectWait(cpu, *pc, *steps, cap, result);
+        }
+#endif
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN)
         if (!finished) {
             const long cap = interp_step_cap();
