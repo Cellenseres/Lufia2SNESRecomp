@@ -343,6 +343,7 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
           (site == 0x858c18u && target == 0x81bd47u) ||
           (site == 0x858a74u && target == 0x858c27u) ||
           (site == 0x00858a7du && target == 0x00858d2eu) ||
+          (site == 0x00858db0u && target == 0x0081be54u) ||
           (site == 0x828b39u && target == 0x82c627u) ||
           (site == 0x828b3cu && target == 0x868b55u)))
         return DIRECT_FIELD_CALL_DECLINED;
@@ -2786,6 +2787,14 @@ static int RunDirectBattlePartyGridFill(Interp816 *registers, CpuState *cpu, uin
     return RunWramPortFill(registers, cpu, pc, opcode, probe_first);
 }
 
+static int RunDirectBattlePartyGridDrawCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCall(registers, site, opcode, 0x81be54u, true);
+}
+
+static int RunDirectBattlePartyGridBlockCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCall(registers, site, opcode, 0x81be58u, false);
+}
+
 static bool ResumeDirectBattlePartyGridRecords(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
@@ -2807,6 +2816,72 @@ static bool ResumeDirectBattlePartyGridRecords(CpuState *cpu, uint32_t *pc, long
             !RunDirectSpan(cpu, pc, 0xb9u, steps, write_epoch, dynamic_epoch,
                 RunBattlePartyTilemapSlot))
             return false;
+        if (*pc == 0x00858d60u) {
+            static const struct {
+                uint32_t site;
+                uint8_t opcode;
+                uint8_t length;
+                uint8_t instructions;
+                DirectSpanRunner span;
+            } record[] = {
+                {0x00858d60u, 0x5au, 32u, 17u, RunBattlePartyTilemapRecord},
+                {0x00858d80u, 0x8fu, 28u, 12u, RunBattlePartyTilemapMultiply},
+                {0x00858d9cu, 0xb9u, 20u, 10u, RunBattlePartyTilemapAttributes},
+            };
+            for (unsigned index = 0u; index < sizeof record / sizeof record[0]; ++index) {
+                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                    return true;
+                const uint32_t site = record[index].site;
+                if (*pc != site || cpu->PB != 0x85u || cpu->DB != 0x7eu ||
+                    cap - *steps < record[index].instructions ||
+                    !DirectFieldBoundaryReady(cpu, site, record[index].length, *steps, cap) ||
+                    !RunDirectSpan(cpu, pc, record[index].opcode, steps,
+                        write_epoch, dynamic_epoch, record[index].span))
+                    return false;
+            }
+            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            const uint32_t draw_call = 0x00858db0u;
+            if (*pc != draw_call || cpu->PB != 0x85u || cpu->DB != 0x7eu ||
+                !cpu->m_flag || cpu->x_flag || !lle_yield_bounce_enabled())
+                return false;
+            const DirectFieldCallFlow draw = RunDirectFieldCall(cpu, pc, 0x0081be54u, 3u,
+                steps, cap, write_epoch, dynamic_epoch, result, RunDirectBattlePartyGridDrawCall);
+            if (draw == DIRECT_FIELD_CALL_FINISHED ||
+                FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            const uint32_t draw_entry = 0x0081be54u;
+            if (draw != DIRECT_FIELD_CALL_HANDOFF || *pc != draw_entry ||
+                cpu->PB != 0x81u || cpu->DB != 0x7eu)
+                return false;
+            const DirectFieldCallFlow block = RunDirectFieldCall(cpu, pc, 0x0081be58u, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, RunDirectBattlePartyGridBlockCall);
+            if (block == DIRECT_FIELD_CALL_FINISHED ||
+                FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            const uint32_t tile_block_return = 0x0081be57u;
+            if (block != DIRECT_FIELD_CALL_NEXT || *pc != tile_block_return ||
+                cpu->PB != 0x81u || cpu->DB != 0x7eu || interp_owner_crossed(cpu->S + 3u) ||
+                !DirectFieldBoundaryReady(cpu, tile_block_return, 1u, *steps, cap) ||
+                !RunDirectSpan(cpu, pc, 0x6bu, steps, write_epoch, dynamic_epoch,
+                    RunBattleSpriteTileFar))
+                return false;
+            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            const uint32_t restore_slot_index = 0x00858db4u;
+            if (*pc != restore_slot_index || cpu->PB != 0x85u || cpu->DB != 0x7eu ||
+                cpu->x_flag || cpu->S > 0x1ffdu || interp_owner_crossed(cpu->S + 2u) ||
+                !DirectFieldBoundaryReady(cpu, restore_slot_index, 1u, *steps, cap))
+                return false;
+            Interp816 registers = DirectFieldRegisters(cpu, restore_slot_index);
+            unsigned offset;
+            if (!Lufia2DecompPlainRomOpcode(&registers, restore_slot_index, 0x7au, 1u, &offset))
+                return false;
+            RunDirectFieldBoundary(cpu, &registers, restore_slot_index, 0x7au, 5u,
+                steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+            *pc = ((uint32_t)registers.k << 16) | registers.pc;
+            ++*steps;
+        }
         if (*pc != slot_advance)
             break;
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
@@ -2817,30 +2892,7 @@ static bool ResumeDirectBattlePartyGridRecords(CpuState *cpu, uint32_t *pc, long
                 RunBattlePartyTilemapSlot))
             return false;
     }
-    if (*pc == 0x00858d60u) {
-        static const struct {
-            uint32_t site;
-            uint8_t opcode;
-            uint8_t length;
-            uint8_t instructions;
-            DirectSpanRunner span;
-        } record[] = {
-            {0x00858d60u, 0x5au, 32u, 17u, RunBattlePartyTilemapRecord},
-            {0x00858d80u, 0x8fu, 28u, 12u, RunBattlePartyTilemapMultiply},
-            {0x00858d9cu, 0xb9u, 20u, 10u, RunBattlePartyTilemapAttributes},
-        };
-        for (unsigned index = 0u; index < sizeof record / sizeof record[0]; ++index) {
-            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-                return true;
-            const uint32_t site = record[index].site;
-            if (*pc != site || cpu->PB != 0x85u || cpu->DB != 0x7eu ||
-                cap - *steps < record[index].instructions ||
-                !DirectFieldBoundaryReady(cpu, site, record[index].length, *steps, cap) ||
-                !RunDirectSpan(cpu, pc, record[index].opcode, steps,
-                    write_epoch, dynamic_epoch, record[index].span))
-                return false;
-        }
-    }
+
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
         return true;
     const uint32_t party_grid_return = 0x00858dc3u;
