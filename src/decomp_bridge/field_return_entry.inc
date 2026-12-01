@@ -202,6 +202,10 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
 #endif
     if (site == 0x83823bu)
         owns_hook = Lufia2DecompFieldRegionHookOwned;
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT)
+    if (site == 0x008381dbu)
+        owns_hook = Lufia2DecompFieldTriggerFrontHookOwned;
+#endif
     if (site == 0x848c91u)
         owns_hook = Lufia2DecompSwirlRimHookOwned;
     if (site == 0x81d593u || site == 0x81d5b2u || site == 0x81d5b7u)
@@ -5771,6 +5775,38 @@ static int RunDirectFieldIdleReturn(Interp816 *registers, uint32_t site, uint8_t
     return Lufia2DecompRunReturn(registers, site, opcode, false, true, true);
 }
 
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT)
+static bool RunDirectFieldContactBranch(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = 0x008381dbu;
+    if (*pc != entry || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+        !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
+        !DirectFieldBoundaryReady(cpu, entry, 2u, *steps, cap))
+        return false;
+    static const uint8_t signature[] = {0xc2u, 0x10u, 0xd0u, 0x1bu};
+    Interp816 registers = DirectFieldRegisters(cpu, entry);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
+    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, entry, signature[0], 3u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t branch = 0x008381ddu;
+    if (*pc != branch || !DirectFieldBoundaryReady(cpu, branch, 2u, *steps, cap))
+        return false;
+    registers = DirectFieldRegisters(cpu, branch);
+    RunDirectFieldBoundary(cpu, &registers, branch, signature[2], 2u + !cpu->_flag_Z,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+#endif
+
 static bool RunDirectFieldIdleBody(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = 0x008380cdu;
@@ -5840,9 +5876,13 @@ static bool RunDirectFieldIdleBody(CpuState *cpu, uint32_t *pc, long *steps,
         return true;
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT)
     const uint32_t contact = 0x008381dbu;
-    if (*pc == contact && RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-            Lufia2DecompFieldTriggerFrontHookOwned))
-        return FinishDirectWait(cpu, *pc, *steps, cap, result);
+    if (*pc == contact) {
+        if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                Lufia2DecompFieldTriggerFrontHookOwned)) {
+            return FinishDirectWait(cpu, *pc, *steps, cap, result);
+        }
+        return RunDirectFieldContactBranch(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    }
 #endif
     return false;
 }
