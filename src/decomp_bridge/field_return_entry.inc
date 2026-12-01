@@ -2352,6 +2352,24 @@ static bool RunDirectBattleTargetInput(CpuState *cpu, uint32_t *pc, long *steps,
 
 #endif
 
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_UPKEEP_OWNER) && !defined(SNES_COSIM) &&     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool RunDirectResultBattleUpkeep(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x85ec81u || s_interp_bridge_depth != 1 || s_lle_sched_depth != 1 ||
+        s_interp_bounce_owner_depth || s_lle_unwind_active ||
+        s_interp_bus_timing_active || g_interp_bridge_pc_hook || Lufia2NativeObserversActive() ||
+        s_interp_pctrace || itrace_enabled() || *steps < 0 || cap - *steps < 32)
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    const BattleUpkeepOwnerFlow flow = RunNativeBattleUpkeepOwner(cpu, &registers,
+        pc, steps, write_epoch, dynamic_epoch, cap, false, true, result);
+    if (flow != BATTLE_UPKEEP_OWNER_CONTINUE)
+        return flow == BATTLE_UPKEEP_OWNER_FINISHED;
+    ++*steps;
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+#endif
+
 static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
@@ -2381,8 +2399,23 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
                 const long cap = interp_step_cap();
                 const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x85ec81u, 3u,
                     steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
-                return flow == DIRECT_FIELD_CALL_FINISHED ||
-                    FinishDirectWait(cpu, *pc, *steps, cap, result);
+                if (flow == DIRECT_FIELD_CALL_FINISHED ||
+                    FinishDirectWait(cpu, *pc, *steps, cap, result))
+                    return true;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_UPKEEP_OWNER)
+                if (flow == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x85ec81u) {
+                    if (RunDirectResultBattleUpkeep(cpu, pc, steps, cap,
+                            write_epoch, dynamic_epoch, result))
+                        return true;
+#if defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
+                    if ((*pc == 0x85ec94u || *pc == 0x85ec96u) &&
+                        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                            Lufia2NativeCounterWaitHookOwned)) {
+                        return FinishDirectWait(cpu, *pc, *steps, cap, result);
+                    }
+#endif
+                }
+#endif
             }
 #endif
             return false;

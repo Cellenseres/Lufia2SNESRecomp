@@ -45,6 +45,8 @@ function(lufia2_compose_battle_upkeep output source)
         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_upkeep_owner.inc\"\n${_marker}"
         _text "${source}")
     string(PREPEND _text
-        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_upkeep_owner.h\"\n")
+        "#define LUFIA2_HAVE_NATIVE_BATTLE_UPKEEP_OWNER 1\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_upkeep_owner.h\"\n")
+    string(APPEND _text
+        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_upkeep_owner_runtime.inc\"\n")
     set(${output} "${_text}" PARENT_SCOPE)
 endfunction()
