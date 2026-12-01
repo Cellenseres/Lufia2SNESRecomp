@@ -192,7 +192,7 @@ static bool BattleEffectReturnHookOwned(uint32_t, InterpPreOpcodeHook);
 static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
     bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
-    if (site == 0x80cbaeu || site == 0x80cbbdu)
+    if (site == 0x80cbaeu || site == 0x80cbbdu || site == 0x80cbf6u || site == 0x80cbf9u)
         owns_hook = Lufia2DecompEventTimerStepHookOwned;
     if (site == 0x81ccecu)
         owns_hook = Lufia2DecompBattlePartyInputHookOwned;
@@ -3377,6 +3377,55 @@ static bool RunDirectEventTimerLoopTail(CpuState *cpu, uint32_t *pc, long *steps
     return false;
 }
 
+static bool RunDirectEventTimerScan(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if ((*pc != 0x80cbf6u && (*pc != 0x80cbf9u || cpu->X >= 8u)) ||
+        cpu->PB != 0x80u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x05b5u))
+        return false;
+    static const struct {
+        uint32_t site;
+        uint32_t operand;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+    } scan[] = {
+        {0x80cbf6u, 0x00000007u, 0xa2u, 3u, 3u},
+        {0x80cbf9u, 0x007fd18cu, 0xbfu, 4u, 5u},
+        {0x80cbfdu, 0x00000007u, 0x10u, 2u, 2u},
+        {0x80cbffu, 0x00000002u, 0xa9u, 2u, 2u},
+        {0x80cc01u, 0x000005b5u, 0x0cu, 3u, 6u},
+        {0x80cc04u, 0x00000003u, 0x80u, 2u, 3u},
+        {0x80cc06u, 0x00000000u, 0xcau, 1u, 2u},
+        {0x80cc07u, 0x000000f0u, 0x10u, 2u, 2u},
+    };
+    for (unsigned index = 0u; index < sizeof scan / sizeof scan[0]; ++index) {
+        const uint32_t site = scan[index].site;
+        if (*pc != site)
+            continue;
+        const unsigned length = scan[index].length;
+        if (!DirectFieldBoundaryReady(cpu, site, length, *steps, step_cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const uint8_t opcode = scan[index].opcode;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
+        if (!cart)
+            return false;
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (cart->rom[offset + byte] != (uint8_t)(scan[index].operand >> (8u * (byte - 1u))))
+                return false;
+        const unsigned cycles = scan[index].cycles + (opcode == 0x10u && !cpu->_flag_N);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, cycles,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+    }
+    return false;
+}
+
 static int RunEventTimerLongReturn(Interp816 *registers, uint32_t site, uint8_t opcode) {
     return Lufia2DecompRunReturn(registers, site, opcode, true, registers->mf, true);
 }
@@ -3417,16 +3466,34 @@ static bool RunDirectEventTimerBody(CpuState *cpu, uint32_t *pc, long *steps,
         }
         if (site != 0x80cbbdu && site != 0x80cbf6u && site != 0x80cbf9u && site != 0x80cc09u)
             return false;
-        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEventTimerStepHookOwned) &&
-            site == 0x80cbbdu &&
-            RunDirectEventTimerLoad(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result)) {
-            return true;
+        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEventTimerStepHookOwned)) {
+            if (site == 0x80cbbdu &&
+                RunDirectEventTimerLoad(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if ((site == 0x80cbf6u || site == 0x80cbf9u) &&
+                RunDirectEventTimerScan(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+                return true;
         }
         if (cpu->master_cycles == clock)
             return false;
     }
     if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
         return true;
+    /* Use the eight-slot scan limit at the phase boundary. */
+    if (*pc == 0x80cbf9u) {
+        for (unsigned slot = 0u; slot < 8u && *pc == 0x80cbf9u; ++slot) {
+            const uint64_t clock = cpu->master_cycles;
+            if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                    Lufia2DecompEventTimerStepHookOwned) &&
+                RunDirectEventTimerScan(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+                return true;
+            if (clock == cpu->master_cycles)
+                break;
+        }
+        return false;
+    }
     if (*pc != 0x80cc25u)
         return false;
     const bool finished = RunDirectEventTimerReturn(cpu, pc, steps, step_cap,
