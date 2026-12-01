@@ -4577,6 +4577,52 @@ static bool RunDirectEventTimerReturn(CpuState *cpu, uint32_t *pc, long *steps,
             *pc = ((uint32_t)registers.k << 16) | registers.pc;
             ++*steps;
         }
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME)
+        if (Lufia2DecompFieldRegionEntry(*pc)) {
+            const FieldRegionOwnerFlow owner = RunNativeFieldRegionOwner(cpu, pc, steps, step_cap,
+                write_epoch, dynamic_epoch, false, false, result);
+            if (owner == FIELD_REGION_OWNER_FINISHED)
+                return true;
+        }
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
+        for (unsigned child = 0u; child < 2u; ++child) {
+            if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+                return true;
+            const uint32_t call = *pc;
+            if (call != 0x838265u && call != 0x838268u)
+                break;
+            if (cpu->PB != 0x83u || cpu->DB != 0x7eu || !cpu->m_flag || cpu->x_flag ||
+                cpu->D || cpu->_flag_D || !cpu->ram || cpu->S < 0x1f20u || cpu->S > 0x1ffcu ||
+                cpu->ram[cpu->S + 1u] != 0x83u)
+                break;
+            const uint32_t target = call == 0x838265u ? 0x83b66eu : 0x83b747u;
+            const DirectFieldCallFlow child_flow = RunDirectFieldCall(cpu, pc, target, 2u,
+                steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+            if (child_flow == DIRECT_FIELD_CALL_FINISHED)
+                return true;
+            if (child_flow != DIRECT_FIELD_CALL_NEXT)
+                break;
+        }
+#endif
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+        const uint32_t status = 0x83829eu;
+        const uint16_t saved_stack = cpu->S;
+        if (*pc != status || cpu->PB != 0x83u || cpu->DB != 0x83u || !cpu->ram ||
+            saved_stack > 0x1ffcu || cpu->ram[saved_stack + 2u] != 0x8eu ||
+            cpu->ram[saved_stack + 3u] != 0x80u || interp_owner_crossed(saved_stack + 3u))
+            return false;
+        if (!RunDirectFieldTriggerExitStep(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
+            return false;
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+        const uint32_t return_site = 0x83829fu;
+        if (*pc != return_site || cpu->S != saved_stack + 1u ||
+            !RunDirectFieldTriggerExitStep(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
+            return false;
         return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
     }
 #endif
