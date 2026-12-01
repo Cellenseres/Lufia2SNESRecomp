@@ -2881,6 +2881,30 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
         !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch,
             RunBattleSingleSpriteStart))
         return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t layout_entry = 0x858bd7u;
+    if (*pc != layout_entry || cpu->PB != 0x85u || cpu->DB || cap - *steps < 16 ||
+        !DirectFieldBoundaryReady(cpu, layout_entry, 32u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0x7bu, steps, write_epoch, dynamic_epoch,
+            RunBattleTilemapLayout))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t style = 0x858bf7u;
+    if (*pc != style || cpu->PB != 0x85u || cpu->DB || cap - *steps < 12 ||
+        !DirectFieldBoundaryReady(cpu, style, 27u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch,
+            RunBattleTilemapFixedStyle))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t tile_select = 0x858c12u;
+    if (*pc != tile_select || cpu->PB != 0x85u || cpu->DB || cap - *steps < 3 ||
+        !DirectFieldBoundaryReady(cpu, tile_select, 6u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0xa5u, steps, write_epoch, dynamic_epoch,
+            RunBattleTilemapSelect))
+        return false;
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 #else
     return false;
