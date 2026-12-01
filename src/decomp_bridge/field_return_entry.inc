@@ -1678,11 +1678,18 @@ static bool RunDirectWorldWaitLoop(CpuState *cpu, uint32_t *pc, long *steps,
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
     if (*pc == 0x86925cu &&
         RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompFrameDecisionHookOwned)) {
-        return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+        if (*pc != 0x869264u ||
+            !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompFrameDecisionHookOwned))
+            return false;
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
     }
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER)
-    if (*pc == 0x86925cu && s_interp_bridge_depth == 1 && s_lle_sched_depth == 1 &&
+    if ((*pc == 0x86925cu || *pc == 0x869276u || *pc == 0x86927fu) &&
+        s_interp_bridge_depth == 1 && s_lle_sched_depth == 1 &&
         !s_interp_bounce_owner_depth && !s_lle_unwind_active &&
         !s_interp_bus_timing_active && *steps >= 0 && step_cap - *steps >= 32) {
         Interp816 owner_registers = DirectFieldRegisters(cpu, *pc);
