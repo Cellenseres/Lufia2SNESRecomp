@@ -579,8 +579,9 @@ static int Lufia2DecompRunBattleEffectPackedFields(Interp816 *registers, CpuStat
     return 66;
 }
 
-static int Lufia2DecompRunBattleEffectDisplacementSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                             uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunBattleEffectDisplacementSetup(Interp816 *registers, CpuState *cpu,
+    uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
+    long *tail_steps, bool probe_first) {
     if (pc == 0x81a04du || pc == 0x81a061u)
         return Lufia2DecompRunBattleEffectDispatchReturn(registers, cpu, pc, opcode,
             dynamic_epoch, write_epoch, tail_steps);
@@ -612,7 +613,7 @@ static int Lufia2DecompRunBattleEffectDisplacementSetup(Interp816 *registers, Cp
     if (!Lufia2DecompIsWramByte(source) && !Lufia2DecompIsLoRomDataByte(cart, source))
         return 0;
 
-    Lufia2SpanFetch(registers, pc, 2u, false);
+    Lufia2SpanFetch(registers, pc, 2u, probe_first);
     Lufia2DecompApplyOperand(registers, 0xa9u, 0x7eu, true);
     Lufia2SpanAccountInstruction(cpu, 2u);
     Lufia2SpanFetch(registers, pc + 2u, 1u, true);
@@ -718,6 +719,12 @@ static int Lufia2DecompRunBattleEffectDisplacementSetup(Interp816 *registers, Cp
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     *tail_steps = progress ? 8 - progress : -7;
     return 24u + read_cycles;
+}
+
+static int Lufia2DecompRunBattleEffectDisplacementSetup(Interp816 *registers, CpuState *cpu,
+    uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleEffectDisplacementSetup(registers, cpu, pc, opcode,
+        dynamic_epoch, write_epoch, tail_steps, false);
 }
 
 static int Lufia2DecompRunBattleEffectSetMode(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
