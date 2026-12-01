@@ -339,6 +339,7 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
           (site == 0x818bc7u && target == 0x85ec81u) ||
           (site == 0x858ba4u && target == 0x81bd47u) ||
           (site == 0x858c18u && target == 0x81bd47u) ||
+          (site == 0x858a74u && target == 0x858c27u) ||
           (site == 0x828b39u && target == 0x82c627u) ||
           (site == 0x828b3cu && target == 0x868b55u)))
         return DIRECT_FIELD_CALL_DECLINED;
@@ -2759,6 +2760,10 @@ static bool RunDirectBattleSpriteTileDraw(CpuState *cpu, uint32_t *pc, long *ste
     return RunDirectBattleSpriteTileLoop(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
+static int RunDirectBattleSpriteRosterCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x858c27u, true, true, false);
+}
+
 static int RunDirectBattleSpriteSingleCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x858bc0u, true, true, false);
 }
@@ -2943,6 +2948,23 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
         !DirectFieldBoundaryReady(cpu, publish_entry, 5u, *steps, cap) ||
         !RunDirectSpan(cpu, pc, 0x8du, steps, write_epoch, dynamic_epoch,
             RunBattleTilemapReturn))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t roster_call = 0x858a74u;
+    if (*pc != roster_call || cpu->PB != 0x85u || cpu->DB != 0x81u ||
+        !cpu->m_flag || cpu->x_flag || !lle_yield_bounce_enabled())
+        return false;
+    const DirectFieldCallFlow roster = RunDirectFieldCall(cpu, pc, 0x858c27u, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, RunDirectBattleSpriteRosterCall);
+    if (roster == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t roster_setup = 0x858c27u;
+    if (roster != DIRECT_FIELD_CALL_HANDOFF || *pc != roster_setup || cpu->PB != 0x85u ||
+        cpu->DB != 0x81u || cap - *steps < 10 ||
+        !DirectFieldBoundaryReady(cpu, roster_setup, 20u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch,
+            RunBattleTilemapSetup))
         return false;
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 #else
