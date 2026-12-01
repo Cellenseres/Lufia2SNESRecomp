@@ -2614,13 +2614,27 @@ static bool RunDirectFieldTickEntry(CpuState *cpu, uint32_t *pc, long *steps,
 
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
+static int RunDirectPlayerCellProbeCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x83fb71u, true, true, registers->xf);
+}
+#endif
+
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc == 0x83ab4fu)
         Lufia2DecompResumeNestedActorRecord(cpu, pc, steps, write_epoch, dynamic_epoch);
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
-    if (*pc == 0x83c0efu)
+    if (*pc == 0x83c0efu) {
         Lufia2DecompResumeFieldPlayerProbe(cpu, pc, steps, write_epoch, dynamic_epoch);
+        if (*pc == 0x83bda2u && cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->m_flag && !cpu->D) {
+            const long step_cap = interp_step_cap();
+            const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x83fb71u, 3u,
+                steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectPlayerCellProbeCall);
+            return flow == DIRECT_FIELD_CALL_FINISHED ||
+                FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+        }
+    }
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_SLOT_CONTINUATION)
     if (*pc == 0x83bc20u && ResumeActorSlotEpilogue(cpu, pc, steps, write_epoch, dynamic_epoch, result))
