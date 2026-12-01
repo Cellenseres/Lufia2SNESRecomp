@@ -210,7 +210,7 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
         owns_hook = Lufia2DecompEffectBeginSlotHookOwned;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS)
-    if (site == 0x818b69u)
+    if (site == 0x818b69u || site == 0x818b95u)
         owns_hook = Lufia2DecompEffectBackgroundHookOwned;
     if (site == 0x818a76u || site == 0x818ab9u || site == 0x818b2du || site == 0x818b3cu ||
         site == 0x818b4bu || site == 0x818b5au || site == 0x818bcbu)
@@ -2841,22 +2841,25 @@ static bool RunDirectBattleUploadRequests(CpuState *cpu, uint32_t *pc, long *ste
     return false;
 }
 
-static bool RunDirectBattleBackgroundHeader(CpuState *cpu, uint32_t *pc, long *steps,
+static bool RunDirectBattleBackgroundFlags(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint32_t entry = 0x818b69u;
-    if (*pc != entry || cpu->PB != 0x81u || cpu->DB != 0x7eu ||
+    const uint32_t entry = *pc;
+    const bool hold = entry == 0x818b95u;
+    if ((!hold && entry != 0x818b69u) || cpu->PB != 0x81u || cpu->DB != 0x7eu ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
     if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
             Lufia2DecompEffectBackgroundHookOwned)) {
         return FinishDirectWait(cpu, *pc, *steps, cap, result);
     }
-    const uint8_t signature[] = {0xadu, 0xb4u, 0x15u, 0x30u, 0x27u};
+    static const uint8_t upload_signature[] = {0xadu, 0xb4u, 0x15u, 0x30u, 0x27u};
+    static const uint8_t hold_signature[] = {0xadu, 0x60u, 0x12u, 0xf0u, 0x23u};
+    const uint8_t *signature = hold ? hold_signature : upload_signature;
     static const uint8_t lengths[] = {3u, 2u};
     Interp816 registers = DirectFieldRegisters(cpu, entry);
     unsigned offset;
-    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof upload_signature, &offset);
+    if (!cart || memcmp(cart->rom + offset, signature, sizeof upload_signature))
         return false;
 
     unsigned position = 0u;
@@ -2864,7 +2867,7 @@ static bool RunDirectBattleBackgroundHeader(CpuState *cpu, uint32_t *pc, long *s
         const uint32_t site = entry + position;
         if (*pc != site || !DirectFieldBoundaryReady(cpu, site, lengths[index], *steps, cap))
             return false;
-        const unsigned clocks = index == 0u ? 4u : 2u + cpu->_flag_N;
+        const unsigned clocks = index == 0u ? 4u : 2u + (hold ? cpu->_flag_Z : cpu->_flag_N);
         registers = DirectFieldRegisters(cpu, site);
         RunDirectFieldBoundary(cpu, &registers, site, signature[position], clocks,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -3553,7 +3556,10 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
                 return true;
             if (RunDirectBattleUploadRequests(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;
-            return RunDirectBattleBackgroundHeader(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            if (RunDirectBattleBackgroundFlags(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+            return *pc == 0x818b95u &&
+                RunDirectBattleBackgroundFlags(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
         }
 #endif
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN)
