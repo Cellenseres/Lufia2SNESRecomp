@@ -4371,6 +4371,28 @@ static bool RunDirectBattleQueueSearch(CpuState *cpu, uint32_t *pc, long *steps,
     }
     return false;
 }
+
+static int RunBattleQueueRtl(Interp816 *registers, uint32_t pc, uint8_t opcode) {
+    return Lufia2DecompRunReturn(registers, pc, opcode, true, false, false);
+}
+
+static void RunDirectBattleQueueReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    const uint32_t site = 0x0085ecefu;
+    if (*pc != site || cpu->PB != 0x85u || cpu->m_flag || cpu->x_flag || !cpu->ram ||
+        cpu->S > 0x1ffcu || interp_owner_crossed(cpu->S + 3u) ||
+        !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap) ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x00859dd9u)
+        return;
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned offset;
+    if (!Lufia2DecompPlainRomOpcode(&registers, site, 0x6bu, 1u, &offset))
+        return;
+    RunDirectFieldBoundary(cpu, &registers, site, 0x6bu, 6u,
+        steps, write_epoch, dynamic_epoch, RunBattleQueueRtl);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+}
 #endif
 
 static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *steps,
@@ -4445,6 +4467,7 @@ static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *ste
                 if (RunDirectBattleQueueSearch(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                     return true;
             }
+            RunDirectBattleQueueReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch);
             return FinishDirectWait(cpu, *pc, *steps, cap, result);
 #else
             return false;
