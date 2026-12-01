@@ -330,6 +330,7 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
     const bool timed = Lufia2DecompNeedsTimedCall(site, target, &called);
     if (timed &&
         !((site == 0x828b1cu && target == 0x828b4bu) ||
+          (site == 0x83afddu && target == 0x83aeb5u) ||
           (site == 0x828b36u && target == 0x829313u) ||
           (site == 0x829327u && target == 0x808878u) ||
           (site == 0x818bc7u && target == 0x85ec81u) ||
@@ -4730,6 +4731,10 @@ static bool RunDirectFieldFadeDecision(CpuState *cpu, uint32_t *pc, long *steps,
     return false;
 }
 
+static int RunDirectFieldFadeFrameCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x83aeb5u, false, true, true);
+}
+
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
@@ -4746,8 +4751,17 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
             FinishDirectWait(cpu, *pc, *steps, cap, result);
     }
 #endif
-    if (*pc == 0x83afe3u || *pc == 0x83b000u)
-        return RunDirectFieldFadeDecision(cpu, pc, steps, interp_step_cap(), write_epoch, dynamic_epoch, result);
+    if (*pc == 0x83afe3u || *pc == 0x83b000u) {
+        const long cap = interp_step_cap();
+        if (RunDirectFieldFadeDecision(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if ((*pc != 0x83afddu && *pc != 0x83affau) || cpu->PB != 0x83u ||
+            !cpu->m_flag || !cpu->x_flag || cpu->D)
+            return false;
+        const DirectFieldCallFlow frame = RunDirectFieldCall(cpu, pc, 0x83aeb5u, 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, RunDirectFieldFadeFrameCall);
+        return frame == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+    }
     if (*pc == 0x838127u && cpu->PB == 0x83u && cpu->DB == 0x83u &&
         cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D) {
         const long cap = interp_step_cap();
