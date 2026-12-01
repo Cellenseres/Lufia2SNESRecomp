@@ -3461,7 +3461,15 @@ static bool ResumeDirectBattleEffectCommand(CpuState *cpu, uint32_t *pc, long *s
                     write_epoch, dynamic_epoch, Lufia2DecompRunEffectCommandStep);
                 *pc = ((uint32_t)restored.k << 16) | restored.pc;
                 ++*steps;
-                return FinishDirectWait(cpu, *pc, *steps, cap, result);
+                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                    return true;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
+                const uint32_t slot_cursor = 0x00818aaau;
+                if (*pc == slot_cursor)
+                    return RunDirectBattleEffectSlots(
+                        cpu, pc, steps, write_epoch, dynamic_epoch, result);
+#endif
+                return false;
             }
 #endif
             if (*pc == 0x819df6u) {
