@@ -5670,6 +5670,12 @@ function(lufia2_add_nmi_continuations target core_root)
             finished = Lufia2DecompRunDirectSchedulerWait(cpu, &start_pc, &entry_steps,
                 &entry_write_epoch, &entry_dynamic_epoch, &_r);
 #endif
+#if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER) && defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_TAIL)
+        if (!finished && (entry_pc24 == 0x869752u || entry_pc24 == 0x869754u) &&
+            start_pc == 0x86929cu)
+            finished = Lufia2DecompRunDirectSchedulerWait(cpu, &start_pc, &entry_steps,
+                &entry_write_epoch, &entry_dynamic_epoch, &_r);
+#endif
     }
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && !defined(SNES_COSIM) && \

@@ -2349,6 +2349,36 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
             return false;
     }
 #endif
+#if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER) && defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_TAIL)
+    if (*pc == 0x86929cu && s_interp_bridge_depth == 1 && s_lle_sched_depth == 1 &&
+        !s_interp_bounce_owner_depth && !s_lle_unwind_active &&
+        !s_interp_bus_timing_active && !g_interp_bridge_pc_hook && !Lufia2NativeObserversActive() &&
+        !itrace_enabled() && !s_interp_pctrace && *steps >= 0) {
+        const long cap = interp_step_cap();
+        if (cap - *steps >= 32) {
+            Interp816 registers = DirectFieldRegisters(cpu, *pc);
+            const WorldFrameOwnerFlow wait = RunNativeWorldFrameOwner(cpu, &registers,
+                pc, steps, false, true, result);
+            if (wait != WORLD_FRAME_OWNER_DECLINED) {
+                if (wait == WORLD_FRAME_OWNER_FINISHED ||
+                    FinishDirectWait(cpu, *pc, *steps, cap, result))
+                    return true;
+            }
+        }
+#if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_CONTROL_STEPS)
+        if (*pc == 0x86929cu && cpu->PB == 0x86u && cpu->DB == 0x86u && cpu->m_flag && !cpu->x_flag &&
+            !cpu->D && !cpu->_flag_D) {
+            const DirectFieldCallFlow call = RunDirectFieldCall(cpu, pc, 0x86974fu, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+            if (call == DIRECT_FIELD_CALL_FINISHED ||
+                FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+        }
+#endif
+        if (*pc != 0x869752u && *pc != 0x869754u)
+            return false;
+    }
+#endif
     if (*pc == 0x839012u)
         return RunDirectFrameWaitReturn(cpu, pc, steps, interp_step_cap(),
             write_epoch, dynamic_epoch, result);
