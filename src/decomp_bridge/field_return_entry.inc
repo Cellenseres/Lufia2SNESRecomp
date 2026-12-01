@@ -3156,10 +3156,21 @@ static bool RunDirectBattleTargetName(CpuState *cpu, uint32_t *pc, long *steps,
     }
 #endif
     if (*pc == 0x81d593u &&
-        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompTargetCursorHookOwned))
-        return FinishDirectWait(cpu, *pc, *steps, cap, result);
-    if (*pc == 0x81d593u)
-        return RunDirectBattleTargetSelectionDraw(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompTargetCursorHookOwned) &&
+        FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc == 0x81d593u &&
+        RunDirectBattleTargetSelectionDraw(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
+    if ((*pc == 0x81d5afu || *pc == 0x81d5b4u) && cpu->PB == 0x81u && cpu->DB == 0x7eu &&
+        cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D) {
+        const uint32_t target = *pc == 0x81d5afu ? 0x81d92cu : 0x81d920u;
+        const DirectFieldCallFlow drawn = RunDirectFieldCall(cpu, pc, target, 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+        return drawn == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+    }
+#endif
     return false;
 }
 #endif
