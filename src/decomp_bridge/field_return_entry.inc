@@ -1364,6 +1364,18 @@ static bool RunDirectMenuWindowStringSetup(CpuState *cpu, uint32_t *pc, long *st
             write_epoch, dynamic_epoch, RunMenuStringCallFrame))
         return false;
     assert(*pc == 0x80888cu);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (cap - *steps < 7L || !DirectFieldBoundaryReady(cpu, *pc, 11u, *steps, cap) ||
+        !RunDirectMenuChildSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch, RunMenuStringStart))
+        return false;
+    assert(*pc == 0x808897u);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (cap - *steps < 9L || !DirectFieldBoundaryReady(cpu, *pc, 19u, *steps, cap) ||
+        !RunDirectMenuChildSpan(cpu, pc, 0xc2u, steps, write_epoch, dynamic_epoch, RunMenuStringStart))
+        return false;
+    assert(*pc == 0x8088aau);
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 }
 #endif

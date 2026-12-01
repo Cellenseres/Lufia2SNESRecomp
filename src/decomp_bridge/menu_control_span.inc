@@ -485,8 +485,8 @@ static int Lufia2DecompRunMenuControl(Interp816 *registers, CpuState *cpu,
     return 0;
 }
 
-static int Lufia2DecompRunMenuStringStart(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                               uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunMenuStringStart(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                               uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const bool save_bank = pc == 0x80888cu;
     if ((!save_bank && pc != 0x808897u) || opcode != (save_bank ? 0x8bu : 0xc2u) ||
         registers->e || registers->dp || registers->waiting || registers->stopped ||
@@ -507,7 +507,7 @@ static int Lufia2DecompRunMenuStringStart(Interp816 *registers, CpuState *cpu, u
         return 0;
 
     if (save_bank) {
-        Lufia2SpanFetch(registers, pc, 1u, false);
+        Lufia2SpanFetch(registers, pc, 1u, probe_first);
         registers->write(registers->mem, registers->sp--, registers->db);
         Lufia2SpanAccountInstruction(cpu, 3u);
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
@@ -546,7 +546,7 @@ static int Lufia2DecompRunMenuStringStart(Interp816 *registers, CpuState *cpu, u
         return 22;
     }
 
-    Lufia2SpanFetch(registers, pc, 2u, false);
+    Lufia2SpanFetch(registers, pc, 2u, probe_first);
     registers->mf = false;
     Lufia2SpanAccountInstruction(cpu, 3u);
 
@@ -585,6 +585,11 @@ static int Lufia2DecompRunMenuStringStart(Interp816 *registers, CpuState *cpu, u
     Lufia2SpanAccountInstruction(cpu, 3u);
     *tail_steps = 3;
     return 28;
+}
+
+static int Lufia2DecompRunMenuStringStart(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+    uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunMenuStringStart(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }
 
 static int Lufia2DecompRunMenuStringFinish(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
