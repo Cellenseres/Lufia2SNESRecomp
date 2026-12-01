@@ -1,5 +1,5 @@
-static int Lufia2DecompRunWramPortFill(Interp816 *registers, CpuState *cpu, uint32_t pc,
-                           uint8_t opcode) {
+static int RunWramPortFill(Interp816 *registers, CpuState *cpu, uint32_t pc,
+                           uint8_t opcode, bool probe_first) {
     const bool larger_fill = pc == 0x858a51u;
     if ((pc != 0x858d42u && pc != 0x858a51u) || opcode != 0x9cu || registers->e || !registers->mf ||
         registers->xf || registers->db != (larger_fill ? 0x81u : 0x85u) || registers->dp ||
@@ -23,7 +23,7 @@ static int Lufia2DecompRunWramPortFill(Interp816 *registers, CpuState *cpu, uint
     const uint32_t data_port = ((uint32_t)registers->db << 16) | 0x2180u;
     unsigned cycles = 0;
     for (unsigned i = 0; i < count; ++i) {
-        Lufia2SpanFetch(registers, pc, 3u, i != 0u);
+        Lufia2SpanFetch(registers, pc, 3u, i != 0u || probe_first);
         registers->write(registers->mem, data_port, 0u);
         Lufia2SpanAccountInstruction(cpu, 4u);
         bridge_apu_flush(cpu);
@@ -46,6 +46,10 @@ static int Lufia2DecompRunWramPortFill(Interp816 *registers, CpuState *cpu, uint
         cycles += 10u + registers->cyclesUsed;
     }
     return (int)cycles;
+}
+
+static int Lufia2DecompRunWramPortFill(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode) {
+    return RunWramPortFill(registers, cpu, pc, opcode, false);
 }
 
 static int RunBattleWramPortCopy(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,

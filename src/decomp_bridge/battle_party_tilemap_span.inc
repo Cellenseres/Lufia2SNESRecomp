@@ -1260,8 +1260,8 @@ static int Lufia2DecompRunBattleSingleSpriteStart(Interp816 *registers, CpuState
     return RunBattleSingleSpriteStart(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }
 
-static int Lufia2DecompRunBattlePartyGridSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                             uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunBattlePartyGridSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                             uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const bool begin = pc == 0x858d2eu;
     const bool load = pc == 0x858d4bu;
     const bool branch = pc == 0x858d4eu;
@@ -1289,7 +1289,7 @@ static int Lufia2DecompRunBattlePartyGridSetup(Interp816 *registers, CpuState *c
     long progress = 0;
     if (begin) {
         for (unsigned push = 0; push < 2u; ++push) {
-            Lufia2SpanFetch(registers, pc + push, 1u, push != 0u);
+            Lufia2SpanFetch(registers, pc + push, 1u, push != 0u || probe_first);
             registers->write(registers->mem, registers->sp--, push ? registers->k : registers->db);
             Lufia2SpanAccountInstruction(cpu, 3u);
             if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
@@ -1317,6 +1317,8 @@ static int Lufia2DecompRunBattlePartyGridSetup(Interp816 *registers, CpuState *c
         Lufia2DecompApplyOperand(registers, 0xa0u, 0x0200u, false);
         Lufia2SpanAccountInstruction(cpu, 3u);
         Lufia2SpanFetch(registers, pc + 12u, 3u, true);
+        if (probe_first)
+            registers->write_word = bridge_bus_write_word;
         Lufia2DecompWriteData(registers, 0x852181u, 0x852182u, registers->x, true);
         Lufia2SpanAccountInstruction(cpu, 5u);
         if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
@@ -1403,4 +1405,9 @@ static int Lufia2DecompRunBattlePartyGridSetup(Interp816 *registers, CpuState *c
     ++instructions;
     *tail_steps = progress ? instructions - progress : 1 - instructions;
     return (int)(cycles + 17u);
+}
+
+static int Lufia2DecompRunBattlePartyGridSetup(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattlePartyGridSetup(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }

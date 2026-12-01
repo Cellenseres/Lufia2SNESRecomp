@@ -342,6 +342,7 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
           (site == 0x858ba4u && target == 0x81bd47u) ||
           (site == 0x858c18u && target == 0x81bd47u) ||
           (site == 0x858a74u && target == 0x858c27u) ||
+          (site == 0x00858a7du && target == 0x00858d2eu) ||
           (site == 0x828b39u && target == 0x82c627u) ||
           (site == 0x828b3cu && target == 0x868b55u)))
         return DIRECT_FIELD_CALL_DECLINED;
@@ -2771,6 +2772,20 @@ static int RunDirectBattleSpriteSingleCall(Interp816 *registers, uint32_t site, 
 }
 #endif
 
+
+static int RunDirectBattlePartyGridCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x00858d2eu, true, true, false);
+}
+
+static int RunDirectBattlePartyGridFill(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
+    (void)dynamic_epoch;
+    (void)write_epoch;
+    /* Match the scheduler's step count after a port fill. */
+    *tail_steps = 2;
+    return RunWramPortFill(registers, cpu, pc, opcode, probe_first);
+}
+
 static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = 0x858a6cu;
@@ -3005,6 +3020,33 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
         !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch,
             RunBattleSpriteSelection))
         return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t party_grid_call = 0x00858a7du;
+    if (*pc != party_grid_call || cpu->PB != 0x85u || cpu->DB != 0x81u ||
+        !cpu->m_flag || cpu->x_flag || !lle_yield_bounce_enabled())
+        return false;
+    const DirectFieldCallFlow party_grid = RunDirectFieldCall(cpu, pc, 0x00858d2eu, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, RunDirectBattlePartyGridCall);
+    if (party_grid == DIRECT_FIELD_CALL_FINISHED ||
+        FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t party_grid_setup = 0x00858d2eu;
+    if (party_grid != DIRECT_FIELD_CALL_HANDOFF || *pc != party_grid_setup ||
+        cpu->PB != 0x85u || cpu->DB != 0x81u || cap - *steps < 9 ||
+        !DirectFieldBoundaryReady(cpu, party_grid_setup, 20u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch,
+            RunBattlePartyGridSetup))
+        return false;
+    const uint32_t party_grid_fill = 0x00858d42u;
+    while (*pc == party_grid_fill) {
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (!DirectFieldBoundaryReady(cpu, party_grid_fill, 9u, *steps, cap) ||
+            !RunDirectSpan(cpu, pc, 0x9cu, steps, write_epoch, dynamic_epoch,
+                RunDirectBattlePartyGridFill))
+            return false;
+    }
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 #else
     return false;
