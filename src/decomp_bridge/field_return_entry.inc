@@ -2987,6 +2987,24 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
                 RunBattlePartyTilemapSlot))
             return false;
     }
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t roster_return = 0x00858c90u;
+    if (*pc != roster_return || cpu->PB != 0x85u || cpu->DB ||
+        cap - *steps < 4 || interp_owner_crossed(cpu->S + 4u) ||
+        !DirectFieldBoundaryReady(cpu, roster_return, 8u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch,
+            RunBattleTilemapReturn))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t frame_select = 0x00858a78u;
+    if (*pc != frame_select || cpu->PB != 0x85u || cpu->DB != 0x81u ||
+        cap - *steps < 2 ||
+        !DirectFieldBoundaryReady(cpu, frame_select, 5u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch,
+            RunBattleSpriteSelection))
+        return false;
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 #else
     return false;

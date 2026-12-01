@@ -635,7 +635,7 @@ static int RunBattleTilemapReturn(Interp816 *registers, CpuState *cpu, uint32_t 
 
     long progress = 0;
     if (copy_count) {
-        Lufia2SpanFetch(registers, pc, 3u, false);
+        Lufia2SpanFetch(registers, pc, 3u, probe_first);
         const uint8_t count = registers->read(registers->mem, bank + 0x15d2u);
         Lufia2DecompApplyOperand(registers, 0xa9u, count, true);
         Lufia2SpanAccountInstruction(cpu, 4u);
