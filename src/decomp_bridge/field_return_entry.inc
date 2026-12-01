@@ -2264,6 +2264,75 @@ static bool ResumeDirectBattleEffectDispatch(CpuState *cpu, uint32_t *pc, long *
 }
 #endif
 
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS)
+static int RunDirectBattleSpriteRebuildCall(Interp816 *registers, uint32_t pc, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, pc, opcode, 0x858a2fu, true, true, false);
+}
+
+static bool ResumeDirectBattleSpriteRebuild(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x819df6u || cpu->PB != 0x81u || cpu->DB != 0x81u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D || !cpu->ram ||
+        cpu->S < 0x1f03u || cpu->S > 0x1ffcu ||
+        cpu->ram[cpu->S + 1u] != 0xa6u || cpu->ram[cpu->S + 2u] != 0x8au)
+        return false;
+    static const struct {
+        uint32_t site;
+        uint16_t operand;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+    } rebuild[] = {
+        {0x819df6u, 0xc3u, 0xa7u, 2u, 6u},
+        {0x819df8u, 0x20u, 0xc2u, 2u, 3u},
+        {0x819dfau, 0xc3u, 0xe6u, 2u, 7u},
+        {0x819dfcu, 0x20u, 0xe2u, 2u, 3u},
+        {0x819dfeu, 0x00u, 0x5au, 1u, 4u},
+        {0x819dffu, 0x15abu, 0x8du, 3u, 4u},
+    };
+    for (unsigned index = 0u; index < sizeof rebuild / sizeof rebuild[0]; ++index) {
+        const uint32_t site = rebuild[index].site;
+        const unsigned length = rebuild[index].length;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, rebuild[index].opcode, length, &offset);
+        if (!cart)
+            return false;
+        if (index == 0u) {
+            const uint32_t address = (uint32_t)cpu->ram[0xc5u] << 16 |
+                (uint16_t)cpu->ram[0xc4u] << 8 | cpu->ram[0xc3u];
+            if (!Lufia2DecompIsLoRomDataByte(cart, address))
+                return false;
+        }
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (cart->rom[offset + byte] != (uint8_t)(rebuild[index].operand >> (8u * (byte - 1u))))
+                return false;
+        RunDirectFieldBoundary(cpu, &registers, site, rebuild[index].opcode, rebuild[index].cycles,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    const uint32_t call = 0x819e02u;
+    if (*pc != call || !DirectFieldBoundaryReady(cpu, call, 4u, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, call);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, call, 0x22u, 4u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0x2fu ||
+        cart->rom[offset + 2u] != 0x8au || cart->rom[offset + 3u] != 0x85u)
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, call, 0x22u, 8u, steps, write_epoch, dynamic_epoch,
+        RunDirectBattleSpriteRebuildCall);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+#endif
+
 static bool ResumeDirectBattleEffectCommand(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = 0x818aa7u;
@@ -2292,8 +2361,12 @@ static bool ResumeDirectBattleEffectCommand(CpuState *cpu, uint32_t *pc, long *s
             return true;
         }
     }
-    if (*pc == 0x818aa4u)
-        return RunDirectEffectCommand(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    if (*pc == 0x818aa4u) {
+        if (RunDirectEffectCommand(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc == 0x819df6u)
+            return ResumeDirectBattleSpriteRebuild(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    }
 #endif
     return false;
 }
