@@ -1172,8 +1172,8 @@ static int Lufia2DecompRunBattleSpriteSelection(Interp816 *registers, CpuState *
     return RunBattleSpriteSelection(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }
 
-static int Lufia2DecompRunBattleSingleSpriteStart(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                                uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunBattleSingleSpriteStart(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                                uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const bool load = pc == 0x858bcdu;
     const bool branch = pc == 0x858bd0u;
     const bool initialize = pc == 0x858bd2u;
@@ -1200,7 +1200,7 @@ static int Lufia2DecompRunBattleSingleSpriteStart(Interp816 *registers, CpuState
     unsigned cycles = 0;
     uint32_t next = pc;
     if (load) {
-        Lufia2SpanFetch(registers, next, 3u, false);
+        Lufia2SpanFetch(registers, next, 3u, probe_first);
         Lufia2DecompApplyOperand(registers, 0xa9u, registers->read(registers->mem, bank + 0x13ceu), true);
         Lufia2SpanAccountInstruction(cpu, 4u);
         if (dynamic_epoch != s_interp_dynamic_progress_epoch)
@@ -1243,6 +1243,11 @@ static int Lufia2DecompRunBattleSingleSpriteStart(Interp816 *registers, CpuState
     registers->cyclesUsed = 4u;
     *tail_steps = progress ? instructions - progress : 1 - instructions;
     return (int)(cycles + 4u);
+}
+
+static int Lufia2DecompRunBattleSingleSpriteStart(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleSingleSpriteStart(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }
 
 static int Lufia2DecompRunBattlePartyGridSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,

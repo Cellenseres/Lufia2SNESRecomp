@@ -2743,6 +2743,12 @@ static bool RunDirectBattleSpriteTileLoop(CpuState *cpu, uint32_t *pc, long *ste
 }
 #endif
 
+#if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
+static int RunDirectBattleSpriteSingleCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x858bc0u, true, true, false);
+}
+#endif
+
 static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = 0x858a6cu;
@@ -2838,6 +2844,43 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
                 write_epoch, dynamic_epoch, ending[index].run))
             return false;
     }
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t single = 0x858a70u;
+    if (*pc != single || cpu->PB != 0x85u || cpu->DB != 0x81u || !cpu->m_flag ||
+        cpu->x_flag || !DirectFieldBoundaryReady(cpu, single, 4u, *steps, cap))
+        return false;
+    Interp816 single_registers = DirectFieldRegisters(cpu, single);
+    Interp816 called = single_registers;
+    called.sp -= 3u;
+    called.pc = 0x8bc0u;
+    if (!Lufia2DecompNeedsTimedCall(single, 0x858bc0u, &called))
+        return false;
+    unsigned single_offset;
+    const Cart *single_cart = Lufia2DecompPlainRomOpcode(&single_registers, single, 0x22u, 4u, &single_offset);
+    if (!single_cart || single_cart->rom[single_offset + 1u] != 0xc0u ||
+        single_cart->rom[single_offset + 2u] != 0x8bu || single_cart->rom[single_offset + 3u] != 0x85u)
+        return false;
+    RunDirectFieldBoundary(cpu, &single_registers, single, 0x22u, 8u, steps, write_epoch, dynamic_epoch,
+        RunDirectBattleSpriteSingleCall);
+    *pc = ((uint32_t)single_registers.k << 16) | single_registers.pc;
+    ++*steps;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t setup = 0x858bc0u;
+    if (*pc != setup || cpu->PB != 0x85u || cpu->DB != 0x81u || cap - *steps < 7 ||
+        !DirectFieldBoundaryReady(cpu, setup, 13u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch,
+            RunBattleTilemapSetup))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t select = 0x858bcdu;
+    if (*pc != select || cpu->PB != 0x85u || cpu->DB || cap - *steps < 4 ||
+        !DirectFieldBoundaryReady(cpu, select, 10u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch,
+            RunBattleSingleSpriteStart))
+        return false;
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 #else
     return false;
