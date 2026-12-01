@@ -333,6 +333,7 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
           (site == 0x828b36u && target == 0x829313u) ||
           (site == 0x829327u && target == 0x808878u) ||
           (site == 0x818bc7u && target == 0x85ec81u) ||
+          (site == 0x858ba4u && target == 0x81bd47u) ||
           (site == 0x828b39u && target == 0x82c627u) ||
           (site == 0x828b3cu && target == 0x868b55u)))
         return DIRECT_FIELD_CALL_DECLINED;
@@ -2667,6 +2668,10 @@ static int RunDirectBattleSpriteRecordsCall(Interp816 *registers, uint32_t site,
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x858b4bu, true, true, false);
 }
 
+static int RunDirectBattleSpriteRecordDrawOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCall(registers, site, opcode, 0x81bd47u, true);
+}
+
 static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = 0x858a6cu;
@@ -2719,7 +2724,14 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
                 write_epoch, dynamic_epoch, layout[index].run))
             return false;
     }
-    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != 0x858ba4u || cpu->PB != 0x85u || cpu->DB ||
+        !cpu->m_flag || cpu->x_flag || !lle_yield_bounce_enabled())
+        return false;
+    const DirectFieldCallFlow drawn = RunDirectFieldCall(cpu, pc, 0x81bd47u, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, RunDirectBattleSpriteRecordDrawOpcode);
+    return drawn == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
 #else
     return false;
 #endif
