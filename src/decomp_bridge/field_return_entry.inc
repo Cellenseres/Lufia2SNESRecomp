@@ -194,7 +194,8 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
     if (site == 0x81d593u)
         owns_hook = Lufia2DecompTargetCursorHookOwned;
-    if (site == 0x80cbaeu || site == 0x80cbbdu || site == 0x80cbf6u || site == 0x80cbf9u)
+    if (site == 0x80cbaeu || site == 0x80cbbdu || site == 0x80cbf6u ||
+        site == 0x80cbf9u || site == 0x80cc09u)
         owns_hook = Lufia2DecompEventTimerStepHookOwned;
     if (site == 0x81ccecu)
         owns_hook = Lufia2DecompBattlePartyInputHookOwned;
@@ -3775,6 +3776,50 @@ static bool RunDirectDueEventTimerSlot(CpuState *cpu, uint32_t *pc, long *steps,
     return actor == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
 }
 
+static void RunDirectEventTimerRestore(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    if (*pc != 0x80cc09u || cpu->PB != 0x80u || !cpu->ram || !cpu->m_flag ||
+        cpu->x_flag || cpu->D || cpu->_flag_D || cpu->S < 0x1f05u || cpu->S > 0x1ffau ||
+        !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x1273u))
+        return;
+    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 3u);
+    if (caller != 0x8381ceu && caller != 0x0083823au)
+        return;
+
+    static const struct {
+        uint32_t site;
+        uint16_t operand;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+    } restore[] = {
+        {0x80cc09u, 0x1273u, 0xadu, 3u, 4u},
+        {0x80cc0cu, 0x0015u, 0xf0u, 2u, 2u},
+        {0x80cc23u, 0u, 0x28u, 1u, 4u},
+        {0x80cc24u, 0u, 0xabu, 1u, 4u},
+    };
+    for (unsigned index = 0u; index < sizeof restore / sizeof restore[0]; ++index) {
+        const uint32_t site = restore[index].site;
+        const unsigned length = restore[index].length;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
+            return;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const uint8_t opcode = restore[index].opcode;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
+        if (!cart)
+            return;
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (cart->rom[offset + byte] != (uint8_t)(restore[index].operand >> (8u * (byte - 1u))))
+                return;
+        const unsigned cycles = restore[index].cycles + (opcode == 0xf0u && cpu->_flag_Z);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, cycles,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+    }
+}
+
 static bool RunDirectEventTimerBody(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     for (unsigned phase = 0u; phase < 12u; ++phase) {
@@ -3802,6 +3847,8 @@ static bool RunDirectEventTimerBody(CpuState *cpu, uint32_t *pc, long *steps,
             if ((site == 0x80cbf6u || site == 0x80cbf9u) &&
                 RunDirectEventTimerScan(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
                 return true;
+            if (site == 0x80cc09u)
+                RunDirectEventTimerRestore(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
         }
         if (cpu->master_cycles == clock)
             return false;
@@ -3821,8 +3868,14 @@ static bool RunDirectEventTimerBody(CpuState *cpu, uint32_t *pc, long *steps,
             if (clock == cpu->master_cycles)
                 break;
         }
-        return false;
+        if (*pc != 0x80cc09u)
+            return false;
     }
+    if (*pc == 0x80cc09u &&
+        !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEventTimerStepHookOwned))
+        RunDirectEventTimerRestore(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
+    if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+        return true;
     if (*pc != 0x80cc25u)
         return false;
     const bool finished = RunDirectEventTimerReturn(cpu, pc, steps, step_cap,
