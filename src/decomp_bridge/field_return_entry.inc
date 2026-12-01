@@ -3387,39 +3387,45 @@ static bool ResumeDirectBattleSpriteRebuild(CpuState *cpu, uint32_t *pc, long *s
 static bool ResumeDirectBattleEffectCommand(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = 0x818aa7u;
-    if (*pc != site || cpu->PB != 0x81u || !cpu->m_flag || cpu->x_flag ||
-        !DirectFieldBoundaryReady(cpu, site, 2u, *steps, cap))
-        return false;
-    Interp816 registers = DirectFieldRegisters(cpu, site);
-    unsigned offset;
-    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x80u, 2u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0xecu)
-        return false;
-    RunDirectFieldBoundary(cpu, &registers, site, 0x80u, 3u, steps,
-        write_epoch, dynamic_epoch, Lufia2DecompRunEffectCommandStep);
-    *pc = (uint32_t)registers.k << 16 | registers.pc;
-    ++*steps;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
+    for (;;) {
+        if (*pc != site || cpu->PB != 0x81u || !cpu->m_flag || cpu->x_flag ||
+            !DirectFieldBoundaryReady(cpu, site, 2u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x80u, 2u, &offset);
+        if (!cart || cart->rom[offset + 1u] != 0xecu)
+            return false;
+        RunDirectFieldBoundary(cpu, &registers, site, 0x80u, 3u, steps,
+            write_epoch, dynamic_epoch, Lufia2DecompRunEffectCommandStep);
+        *pc = (uint32_t)registers.k << 16 | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS)
-    if (*pc == 0x818a95u) {
-        if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompEffectDispatchHookOwned)) {
-            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        if (*pc == 0x818a95u) {
+            if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                    Lufia2DecompEffectDispatchHookOwned)) {
+                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                    return true;
+            } else if (ResumeDirectBattleEffectDispatch(cpu, pc, steps, cap,
+                    write_epoch, dynamic_epoch, result)) {
                 return true;
-        } else if (ResumeDirectBattleEffectDispatch(cpu, pc, steps, cap,
-                write_epoch, dynamic_epoch, result)) {
-            return true;
+            }
         }
-    }
-    if (*pc == 0x818aa4u) {
-        if (RunDirectEffectCommand(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-            return true;
-        if (*pc == 0x819df6u)
-            return ResumeDirectBattleSpriteRebuild(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
-    }
+        if (*pc == 0x818aa4u) {
+            if (RunDirectEffectCommand(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if (*pc == 0x819df6u) {
+                if (ResumeDirectBattleSpriteRebuild(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                    return true;
+                if (*pc == site)
+                    continue;
+            }
+        }
 #endif
-    return false;
+        return false;
+    }
 }
 #endif
 
