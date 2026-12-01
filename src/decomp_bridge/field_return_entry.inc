@@ -546,6 +546,29 @@ static void RunDirectActorSlotChildWidths(CpuState *cpu, uint32_t *pc, long *ste
     ++*steps;
 }
 
+static void RunDirectActorSlotAdvanceStart(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    const uint32_t site = 0x83bbd1u;
+    if (*pc != site || !cpu->m_flag || !cpu->x_flag ||
+        !DirectFieldBoundaryReady(cpu, site, 2u, *steps, cap))
+        return;
+    if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompActorSlotPhaseHookOwned)) {
+        return;
+    }
+
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0xa5u, 2u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0xa7u)
+        return;
+
+    RunDirectFieldBoundary(cpu, &registers, site, 0xa5u, 3u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+}
+
 static bool RunDirectActorSlotPhase(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
     static const struct {
@@ -852,6 +875,7 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
                     Lufia2DecompActorSlotPhaseHookOwned))
                 continue;
             RunDirectActorSlotChildWidths(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
+            RunDirectActorSlotAdvanceStart(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
             return DIRECT_FIELD_CALL_HANDOFF;
         case 0x83bbdau:
             if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
