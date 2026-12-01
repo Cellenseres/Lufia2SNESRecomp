@@ -332,7 +332,8 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
         !((site == 0x828b1cu && target == 0x828b4bu) ||
           (site == 0x828b36u && target == 0x829313u) ||
           (site == 0x829327u && target == 0x808878u) ||
-          (site == 0x828b39u && target == 0x82c627u)))
+          (site == 0x828b39u && target == 0x82c627u) ||
+          (site == 0x828b3cu && target == 0x868b55u)))
         return DIRECT_FIELD_CALL_DECLINED;
 
     RunDirectFieldBoundary(cpu, &registers, site, opcode, frame_size == 2u ? 6u : 8u,
@@ -1482,8 +1483,13 @@ static bool RunDirectMenuRedraw(CpuState *cpu, uint32_t *pc, long *steps,
             calls[i].frame_size, steps, step_cap, write_epoch, dynamic_epoch, result,
             Lufia2DecompRunMenuInputBoundary);
 #if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
-        if (flow == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x82c627u)
-            return RunDirectMenuCursorBlink(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+        if (flow == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x82c627u) {
+            if (RunDirectMenuCursorBlink(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if (*pc == 0x828b3cu)
+                continue;
+            return false;
+        }
 #endif
         if (flow == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x829313u) {
             if (RunDirectMenuWindowRequest(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
