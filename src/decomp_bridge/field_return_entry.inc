@@ -2990,7 +2990,13 @@ static bool RunDirectFieldTickEntry(CpuState *cpu, uint32_t *pc, long *steps,
 
     const DirectFieldCallFlow timers = RunDirectFieldCall(cpu, pc, 0x80c21au, 2u,
         steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectTextOpcode);
-    return timers == DIRECT_FIELD_CALL_FINISHED ||
+    if (timers == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+        return true;
+    if (timers != DIRECT_FIELD_CALL_NEXT || *pc != 0x809c79u)
+        return false;
+    const DirectFieldCallFlow text = RunDirectFieldText(cpu, pc, steps, step_cap,
+        write_epoch, dynamic_epoch, result);
+    return text == DIRECT_FIELD_CALL_FINISHED ||
         FinishDirectWait(cpu, *pc, *steps, step_cap, result);
 }
 
