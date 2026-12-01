@@ -203,7 +203,7 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     if (site == 0x83823bu)
         owns_hook = Lufia2DecompFieldRegionHookOwned;
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT)
-    if (site == 0x008381dbu)
+    if (site == 0x008381dbu || site == 0x008381fau)
         owns_hook = Lufia2DecompFieldTriggerFrontHookOwned;
 #endif
     if (site == 0x848c91u)
@@ -5805,6 +5805,38 @@ static bool RunDirectFieldContactBranch(CpuState *cpu, uint32_t *pc, long *steps
     ++*steps;
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 }
+
+static bool RunDirectFieldPendingBranch(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = 0x008381fau;
+    if (*pc != entry || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    static const uint8_t signature[] = {0xadu, 0x22u, 0x06u, 0x89u, 0x40u, 0xf0u, 0x3au};
+    static const struct { uint8_t offset, length, cycles; } timing[] = {
+        {0u, 3u, 4u}, {3u, 2u, 2u}, {5u, 2u, 2u}
+    };
+    Interp816 registers = DirectFieldRegisters(cpu, entry);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
+    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+        return false;
+    for (unsigned index = 0u; index < sizeof timing / sizeof timing[0]; ++index) {
+        const unsigned position = timing[index].offset;
+        const uint32_t site = entry + position;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, timing[index].length, *steps, cap))
+            return false;
+        const uint8_t opcode = signature[position];
+        registers = DirectFieldRegisters(cpu, site);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, timing[index].cycles + (opcode == 0xf0u && cpu->_flag_Z),
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
 #endif
 
 static bool RunDirectFieldIdleBody(CpuState *cpu, uint32_t *pc, long *steps,
@@ -5885,8 +5917,10 @@ static bool RunDirectFieldIdleBody(CpuState *cpu, uint32_t *pc, long *steps,
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
         const uint32_t pending_event = 0x008381fau;
-        if (*pc == pending_event)
-            RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompFieldTriggerFrontHookOwned);
+        if (*pc == pending_event && !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                Lufia2DecompFieldTriggerFrontHookOwned)) {
+            return RunDirectFieldPendingBranch(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+        }
         return FinishDirectWait(cpu, *pc, *steps, cap, result);
     }
 #endif
