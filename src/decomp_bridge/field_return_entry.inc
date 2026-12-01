@@ -4010,8 +4010,42 @@ static int RunDirectStatusItemCall(Interp816 *registers, uint32_t site, uint8_t 
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x84836au, true, true, false);
 }
 
+static bool RunDirectFieldFadeDecision(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = *pc;
+    if (cpu->PB != 0x83u || !cpu->m_flag || !cpu->x_flag || cpu->D ||
+        !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x0581u))
+        return false;
+    const uint8_t signature[] = {0xadu, 0x81u, 5u, 0xd0u, 0xf5u};
+    static const uint8_t lengths[] = {3u, 2u};
+    Interp816 registers = DirectFieldRegisters(cpu, entry);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
+    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+        return false;
+
+    unsigned position = 0u;
+    for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
+        const uint32_t site = entry + position;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, lengths[index], *steps, cap))
+            return false;
+        const unsigned clocks = index == 0u ? 4u : 2u + !cpu->_flag_Z;
+        registers = DirectFieldRegisters(cpu, site);
+        RunDirectFieldBoundary(cpu, &registers, site, signature[position], clocks,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        position += lengths[index];
+    }
+    return false;
+}
+
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc == 0x83afe3u || *pc == 0x83b000u)
+        return RunDirectFieldFadeDecision(cpu, pc, steps, interp_step_cap(), write_epoch, dynamic_epoch, result);
     if (*pc == 0x838127u && cpu->PB == 0x83u && cpu->DB == 0x83u &&
         cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D) {
         const long cap = interp_step_cap();
