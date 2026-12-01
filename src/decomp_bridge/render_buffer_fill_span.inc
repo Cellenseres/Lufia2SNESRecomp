@@ -638,7 +638,7 @@ static int RunBattleTileBlockBoundaries(Interp816 *registers, CpuState *cpu, uin
         return 0;
 
     if (!begin) {
-        Lufia2SpanFetch(registers, pc, 1u, false);
+        Lufia2SpanFetch(registers, pc, 1u, probe_first);
         registers->db = registers->read(registers->mem, ++registers->sp);
         registers->z = registers->db == 0u;
         registers->n = (registers->db & 0x80u) != 0u;

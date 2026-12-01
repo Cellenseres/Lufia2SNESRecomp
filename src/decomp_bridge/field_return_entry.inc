@@ -2903,12 +2903,17 @@ static bool RunDirectBattleTimedTileBlock(CpuState *cpu, uint32_t *pc, long *ste
         {0x0081be79u, 0xc2u, 23u, 12u, RunBattleTilePair},
         {0x0081be90u, 0x69u, 21u, 11u, RunBattleTilePairAdvance},
         {0x0081bea5u, 0x85u, 21u, 11u, RunBattleTileBlockRow},
+        {0x0081bebau, 0xabu, 2u, 2u, RunBattleTileBlockBoundaries},
     };
     for (;;) {
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
         const uint32_t site = *pc;
         if (cpu->PB != 0x81u || cpu->DB != 0x7eu)
+            return false;
+        if (site == 0x0081bebau && (!cpu->ram || cpu->S > 0x1ffcu ||
+            cpu->ram[cpu->S + 2u] != 0x56u || cpu->ram[cpu->S + 3u] != 0xbeu ||
+            interp_owner_crossed(cpu->S + 3u)))
             return false;
         unsigned index = 0u;
         while (index < sizeof tiles / sizeof tiles[0] && site != tiles[index].site)
@@ -2985,10 +2990,12 @@ static bool ResumeDirectBattlePartyGridRecords(CpuState *cpu, uint32_t *pc, long
             if (block == DIRECT_FIELD_CALL_FINISHED ||
                 FinishDirectWait(cpu, *pc, *steps, cap, result))
                 return true;
-            if (block == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x0081be58u)
-                return RunDirectBattleTimedTileBlock(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            const bool timed_block = block == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x0081be58u;
+            if (timed_block &&
+                RunDirectBattleTimedTileBlock(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
             const uint32_t tile_block_return = 0x0081be57u;
-            if (block != DIRECT_FIELD_CALL_NEXT || *pc != tile_block_return ||
+            if ((!timed_block && block != DIRECT_FIELD_CALL_NEXT) || *pc != tile_block_return ||
                 cpu->PB != 0x81u || cpu->DB != 0x7eu || interp_owner_crossed(cpu->S + 3u) ||
                 !DirectFieldBoundaryReady(cpu, tile_block_return, 1u, *steps, cap) ||
                 !RunDirectSpan(cpu, pc, 0x6bu, steps, write_epoch, dynamic_epoch,
