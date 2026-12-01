@@ -11,7 +11,9 @@
 
 extern int snes_frame_counter;
 int __real_interp816_runOpcode(Interp816 *cpu);
+#if !defined(LUFIA2_ENABLE_NATIVE_SPC) || defined(LUFIA2_ENABLE_SPC_REFERENCE)
 int __real_spc_runOpcode(Spc *spc);
+#endif
 
 static FILE *trace_file;
 
@@ -56,6 +58,7 @@ int __wrap_interp816_runOpcode(Interp816 *cpu) {
     return __real_interp816_runOpcode(cpu);
 }
 
+#if !defined(LUFIA2_ENABLE_NATIVE_SPC) || defined(LUFIA2_ENABLE_SPC_REFERENCE)
 int __wrap_spc_runOpcode(Spc *spc) {
     if (trace_file) {
         const unsigned status = (spc->n << 7) | (spc->v << 6) | (spc->p << 5) |
@@ -67,3 +70,4 @@ int __wrap_spc_runOpcode(Spc *spc) {
     }
     return __real_spc_runOpcode(spc);
 }
+#endif

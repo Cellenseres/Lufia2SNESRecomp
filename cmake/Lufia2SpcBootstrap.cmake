@@ -76,6 +76,7 @@ static unsigned RunNativeSpcTransfer(Apu *apu) {
     endif()
     if(LUFIA2_ENABLE_SPC_REFERENCE)
         set_property(SOURCE "${_output}" "${CMAKE_SOURCE_DIR}/src/lufia2_spc_native.c"
+            "${CMAKE_SOURCE_DIR}/src/diagnostics/lufia2_decoder_trace.c"
             APPEND PROPERTY COMPILE_DEFINITIONS LUFIA2_ENABLE_SPC_REFERENCE=1)
     else()
         message(STATUS "SPC reference interpreter disabled; LUFIA2_SPC_INTERPRETED needs a reference build")
@@ -135,6 +136,20 @@ static unsigned RunNativeSpcTransfer(Apu *apu) {
     string(REPLACE "${_dispatch}"
         "static LUFIA2_SPC_INLINE void SpcResumeDoOpcode(Spc *spc, uint8_t opcode) {"
         _specialized_dispatch "${_specialized_dispatch}")
+    if(NOT LUFIA2_ENABLE_SPC_REFERENCE)
+        string(FIND "${_spc_text}" "int spc_runOpcode(Spc* spc) {" _reference_begin)
+        string(FIND "${_spc_text}" "static uint8_t spc_readOpcode(Spc* spc) {" _reference_end)
+        if(_reference_begin LESS 0 OR _reference_end LESS_EQUAL _reference_begin)
+            message(FATAL_ERROR "SPC reference opcode entry does not match the reviewed core")
+        endif()
+        string(SUBSTRING "${_spc_text}" 0 ${_reference_begin} _spc_prefix)
+        math(EXPR _tail_length "${_dispatch_at} - ${_reference_end}")
+        string(SUBSTRING "${_spc_text}" ${_reference_end} ${_tail_length} _spc_tail)
+        string(CONCAT _spc_text "${_spc_prefix}" "${_spc_tail}")
+        _snesrecomp_apu_program_edit(_spc_text
+            "static void spc_doOpcode(Spc* spc, uint8_t opcode);\n" "")
+    endif()
+
     string(APPEND _spc_text [=[
 
 #if defined(_MSC_VER)
