@@ -3374,8 +3374,9 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
             RunDirectBattleEffectSlots(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
 #if defined(LUFIA2_BATTLE_EFFECT_SLOT_BEGIN_API)
-        if (!finished && *pc == 0x818a8cu)
-            return RunDirectBattleSlotStart(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+        if (!finished && *pc == 0x818a8cu &&
+            RunDirectBattleSlotStart(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS)
         if (!finished && *pc == 0x818b2au && cpu->PB == 0x81u && cpu->DB == 0x7eu &&
@@ -3397,14 +3398,18 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
             if (RunDirectBattleEffectRepeat(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS)
-            if (BattleSlotCommandCallerMatches(cpu, *pc))
-                return ResumeDirectBattleSlotCommand(cpu, pc, steps, cap,
-                    write_epoch, dynamic_epoch, result);
+            if (BattleSlotCommandCallerMatches(cpu, *pc)) {
+                if (ResumeDirectBattleSlotCommand(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                    return true;
+                return RunDirectBattleEffectRepeat(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            }
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS)
-            if (*pc == 0x818aa7u)
-                return ResumeDirectBattleEffectCommand(cpu, pc, steps, cap,
-                    write_epoch, dynamic_epoch, result);
+            if (*pc == 0x818aa7u) {
+                if (ResumeDirectBattleEffectCommand(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                    return true;
+                return RunDirectBattleEffectRepeat(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            }
 #endif
         }
 #endif
