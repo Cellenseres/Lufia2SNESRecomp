@@ -215,7 +215,7 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
         owns_hook = Lufia2DecompBattleInputHookOwned;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
-    if (site == 0x818a7eu || site == 0x818aaau || site == 0x818ab4u)
+    if (site == 0x818a7eu || site == 0x818aaau || site == 0x818ab4u || site == 0x818ac1u)
         owns_hook = Lufia2DecompEffectSlotHookOwned;
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
@@ -1747,7 +1747,9 @@ static bool RunDirectBattleEffectSlotCursor(CpuState *cpu, uint32_t *pc, long *s
 
 static bool RunDirectBattleEffectSlotHead(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (!cpu->m_flag || cpu->x_flag || cpu->Y < 0x100u ||
+    const uint32_t entry = *pc;
+    const bool actor = entry == 0x818ac1u;
+    if ((!actor && entry != 0x818a7eu) || !cpu->m_flag || cpu->x_flag || cpu->Y < 0x100u ||
         !DirectFieldBoundaryReady(cpu, *pc, 3u, *steps, step_cap))
         return false;
     Interp816 registers = DirectFieldRegisters(cpu, *pc);
@@ -1762,11 +1764,11 @@ static bool RunDirectBattleEffectSlotHead(CpuState *cpu, uint32_t *pc, long *ste
     if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
         return true;
 
-    if (*pc != 0x818a81u || !DirectFieldBoundaryReady(cpu, *pc, 2u, *steps, step_cap))
+    if (*pc != (actor ? 0x818ac4u : 0x818a81u) || !DirectFieldBoundaryReady(cpu, *pc, 2u, *steps, step_cap))
         return false;
     registers = DirectFieldRegisters(cpu, *pc);
     cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0xf0u, 2u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x27u)
+    if (!cart || cart->rom[offset + 1u] != (actor ? 0x55u : 0x27u))
         return false;
     const unsigned cycles = 2u + cpu->_flag_Z;
     RunDirectFieldBoundary(cpu, &registers, *pc, 0xf0u, cycles,
@@ -1919,12 +1921,13 @@ static bool RunDirectBattleEffectSlots(CpuState *cpu, uint32_t *pc, long *steps,
         if (*pc == 0x818aaau &&
             RunDirectBattleEffectSlotCursor(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
-        if (*pc == 0x818a7eu) {
+        if (*pc == 0x818a7eu || *pc == 0x818ac1u) {
+            const uint32_t entry = *pc;
             if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEffectSlotHookOwned)) {
                 if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
                     return true;
             }
-            if (*pc == 0x818a7eu) {
+            if (*pc == entry) {
                 if (RunDirectBattleEffectSlotHead(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
                     return true;
             }
@@ -1935,7 +1938,7 @@ static bool RunDirectBattleEffectSlots(CpuState *cpu, uint32_t *pc, long *steps,
         if ((*pc == 0x818ab4u || *pc == 0x818ab9u) &&
             RunDirectBattleEffectSlotCounter(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
             return true;
-        if ((*pc != 0x818aaau && *pc != 0x818a7eu && *pc != 0x818ab4u && *pc != 0x818ab9u) ||
+        if ((*pc != 0x818aaau && *pc != 0x818a7eu && *pc != 0x818ab4u && *pc != 0x818ab9u && *pc != 0x818ac1u) ||
             cpu->master_cycles == prior_clock)
             break;
     }
@@ -2311,7 +2314,7 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
         if (!finished && *pc == 0x81dea2u)
             return RunDirectBattleResultInput(cpu, pc, steps, write_epoch, dynamic_epoch, result);
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
-        if (!finished && (*pc == 0x818aaau || *pc == 0x818a7eu || *pc == 0x818a83u || *pc == 0x818ab4u || *pc == 0x818ab9u) &&
+        if (!finished && (*pc == 0x818aaau || *pc == 0x818a7eu || *pc == 0x818a83u || *pc == 0x818ab4u || *pc == 0x818ab9u || *pc == 0x818ac1u) &&
             RunDirectBattleEffectSlots(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
 #if defined(LUFIA2_BATTLE_EFFECT_SLOT_BEGIN_API)
