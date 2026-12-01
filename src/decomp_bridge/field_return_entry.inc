@@ -4656,6 +4656,44 @@ static int RunDirectPlayerCellProbeCall(Interp816 *registers, uint32_t site, uin
 }
 #endif
 
+static int RunDirectStatusItemNearReturn(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunReturn(registers, site, opcode, false, true, true);
+}
+
+static bool ResumeDirectStatusItemRequestReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    /* The paired return can leave the child's program bank cached. */
+    const uint32_t site = 0x0083812bu;
+    if (*pc != site || (cpu->PB != 0x83u && cpu->PB != 0x84u) ||
+        cpu->DB != 0x83u || !cpu->ram ||
+        !cpu->m_flag || cpu->S > 0x1ffdu ||
+        cpu->ram[cpu->S + 1u] != 0x91u || cpu->ram[cpu->S + 2u] != 0x80u ||
+        !DirectFieldBoundaryReady(cpu, site, 2u, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0xe2u, 2u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0x10u)
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, site, 0xe2u, 3u, steps, write_epoch, dynamic_epoch,
+        Lufia2DecompRunNativeRomControl);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != 0x83812du || interp_owner_crossed(cpu->S + 2u) ||
+        !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
+        return false;
+    registers = DirectFieldRegisters(cpu, *pc);
+    if (!Lufia2DecompPlainRomOpcode(&registers, *pc, 0x60u, 1u, &offset))
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, *pc, 0x60u, 6u, steps, write_epoch, dynamic_epoch,
+        RunDirectStatusItemNearReturn);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
 static int RunDirectStatusItemCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x84836au, true, true, false);
 }
@@ -4715,7 +4753,10 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         const long cap = interp_step_cap();
         const DirectFieldCallFlow selected = RunDirectFieldCall(cpu, pc, 0x84836au, 3u,
             steps, cap, write_epoch, dynamic_epoch, result, RunDirectStatusItemCall);
-        return selected == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+        if (selected == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        return selected == DIRECT_FIELD_CALL_NEXT &&
+            ResumeDirectStatusItemRequestReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     }
     if (*pc == 0x83ab4fu)
         Lufia2DecompResumeNestedActorRecord(cpu, pc, steps, write_epoch, dynamic_epoch);
