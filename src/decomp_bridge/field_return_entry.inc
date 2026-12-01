@@ -332,6 +332,7 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
         !((site == 0x828b1cu && target == 0x828b4bu) ||
           (site == 0x828b36u && target == 0x829313u) ||
           (site == 0x829327u && target == 0x808878u) ||
+          (site == 0x818bc7u && target == 0x85ec81u) ||
           (site == 0x828b39u && target == 0x82c627u) ||
           (site == 0x828b3cu && target == 0x868b55u)))
         return DIRECT_FIELD_CALL_DECLINED;
@@ -3703,8 +3704,28 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
                 steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunEffectDirectCall);
             if (rebuilt == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
                 return true;
-            return rebuilt == DIRECT_FIELD_CALL_NEXT &&
-                RunDirectBattleSpriteRefreshRequest(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            if (rebuilt == DIRECT_FIELD_CALL_NEXT &&
+                RunDirectBattleSpriteRefreshRequest(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if (*pc != 0x818bc7u || !lle_yield_bounce_enabled())
+                return false;
+            const DirectFieldCallFlow frame = RunDirectFieldCall(cpu, pc, 0x85ec81u, 3u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunEffectDirectCall);
+            if (frame == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_UPKEEP_OWNER)
+            if (frame == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x85ec81u &&
+                RunDirectResultBattleUpkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
+            if (frame == DIRECT_FIELD_CALL_HANDOFF && (*pc == 0x85ec94u || *pc == 0x85ec96u) &&
+                RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                    Lufia2NativeCounterWaitHookOwned)) {
+                return FinishDirectWait(cpu, *pc, *steps, cap, result);
+            }
+#endif
+            return false;
         }
 #endif
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN)
