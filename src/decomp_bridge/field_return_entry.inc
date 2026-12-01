@@ -3990,8 +3990,15 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         const long step_cap = interp_step_cap();
         if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEventTimerStepHookOwned))
             RunDirectEventTimerPrefix(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
-        if (*pc != 0x80cbaeu)
-            return RunDirectEventTimerBody(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+        if (*pc != 0x80cbaeu &&
+            RunDirectEventTimerBody(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+            return true;
+    }
+    if (*pc == 0x8381cfu) {
+        const long cap = interp_step_cap();
+        if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                Lufia2DecompFieldTriggerFrontHookOwned))
+            return FinishDirectWait(cpu, *pc, *steps, cap, result);
     }
 #endif
     return false;
