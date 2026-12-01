@@ -6,8 +6,8 @@ typedef struct BattleTilemapSlotLoop {
     uint8_t counter;
 } BattleTilemapSlotLoop;
 
-static int Lufia2DecompRunBattlePartyTilemapSlot(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                       uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunBattlePartyTilemapSlot(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                       uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     static const BattleTilemapSlotLoop loops[] = {
         {0x8b67u, 0x8bb0u, 0x139au, 13u, 0x0du},
         {0x8c3bu, 0x8c82u, 0x1435u, 13u, 0x0du},
@@ -42,7 +42,7 @@ static int Lufia2DecompRunBattlePartyTilemapSlot(Interp816 *registers, CpuState 
         return 0;
 
     if (check_slot) {
-        Lufia2SpanFetch(registers, pc, 3u, false);
+        Lufia2SpanFetch(registers, pc, 3u, probe_first);
         const uint8_t status = registers->read(registers->mem, status_address);
         Lufia2DecompApplyOperand(registers, 0xa9u, status, true);
         const unsigned read_cycles = 4u + ((status_offset & 0xffu) + registers->y >= 0x100u);
@@ -90,6 +90,11 @@ static int Lufia2DecompRunBattlePartyTilemapSlot(Interp816 *registers, CpuState 
     Lufia2SpanAccountInstruction(cpu, registers->cyclesUsed);
     *tail_steps = counter_progress ? 1 : -7;
     return 20u + registers->cyclesUsed;
+}
+
+static int Lufia2DecompRunBattlePartyTilemapSlot(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattlePartyTilemapSlot(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }
 
 static int Lufia2DecompRunBattlePartyTilemapRecord(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
@@ -341,8 +346,8 @@ static int Lufia2DecompRunBattlePartyTilemapAttributes(Interp816 *registers, Cpu
     return 20u + first_read_cycles + second_read_cycles;
 }
 
-static int Lufia2DecompRunBattleTilemapLayout(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                  uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunBattleTilemapLayout(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                  uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const bool fixed_record = pc == 0x858bd7u;
     const uint32_t bank = (uint32_t)registers->db << 16;
     if ((!fixed_record && pc != 0x858b6cu) || opcode != (fixed_record ? 0x7bu : 0x5au) || registers->e || !registers->mf || registers->xf ||
@@ -365,7 +370,7 @@ static int Lufia2DecompRunBattleTilemapLayout(Interp816 *registers, CpuState *cp
 
     long progress = 0;
     if (!fixed_record) {
-        Lufia2SpanFetch(registers, pc, 1u, false);
+        Lufia2SpanFetch(registers, pc, 1u, probe_first);
         registers->write(registers->mem, registers->sp--, (uint8_t)(registers->y >> 8));
         registers->write(registers->mem, registers->sp--, (uint8_t)registers->y);
         Lufia2SpanAccountInstruction(cpu, 4u);
@@ -460,8 +465,13 @@ static int Lufia2DecompRunBattleTilemapLayout(Interp816 *registers, CpuState *cp
     return (fixed_record ? 31u : 35u) + size_cycles + size_add_cycles + position_cycles + position_add_cycles;
 }
 
-static int Lufia2DecompRunBattleTilemapLayoutStyle(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                       uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int Lufia2DecompRunBattleTilemapLayout(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleTilemapLayout(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
+}
+
+static int RunBattleTilemapLayoutStyle(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                       uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const uint32_t bank = (uint32_t)registers->db << 16;
     if (pc != 0x858b8du || opcode != 0xadu || registers->e || !registers->mf || registers->xf ||
         registers->dp || registers->y > 0xec62u ||
@@ -478,7 +488,7 @@ static int Lufia2DecompRunBattleTilemapLayoutStyle(Interp816 *registers, CpuStat
         "\x85\x04\xb9\x9d\x13\x85\x00", 22u))
         return 0;
 
-    Lufia2SpanFetch(registers, pc, 3u, false);
+    Lufia2SpanFetch(registers, pc, 3u, probe_first);
     Lufia2DecompApplyOperand(registers, 0xa9u, registers->read(registers->mem, bank + 0x15b5u), true);
     Lufia2SpanAccountInstruction(cpu, 4u);
     long progress = dynamic_epoch != s_interp_dynamic_progress_epoch ? 1 : 0;
@@ -545,6 +555,11 @@ static int Lufia2DecompRunBattleTilemapLayoutStyle(Interp816 *registers, CpuStat
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     *tail_steps = progress ? 10 - progress : -9;
     return 20u + palette_cycles + flags_cycles + tile_cycles;
+}
+
+static int Lufia2DecompRunBattleTilemapLayoutStyle(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleTilemapLayoutStyle(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }
 
 static int Lufia2DecompRunBattleTilemapCount(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,

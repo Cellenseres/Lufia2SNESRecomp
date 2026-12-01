@@ -2698,6 +2698,27 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
         cap - *steps < 4 || !DirectFieldBoundaryReady(cpu, selection, 10u, *steps, cap) ||
         !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch, RunBattleSpriteSelection))
         return false;
+    static const struct {
+        uint32_t site;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t min_steps;
+        DirectSpanRunner run;
+    } layout[] = {
+        {0x858b67u, 0xb9u, 5u, 2u, RunBattlePartyTilemapSlot},
+        {0x858b6cu, 0x5au, 33u, 16u, RunBattleTilemapLayout},
+        {0x858b8du, 0xadu, 23u, 10u, RunBattleTilemapLayoutStyle},
+    };
+    for (unsigned index = 0u; index < sizeof layout / sizeof layout[0]; ++index) {
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        const uint32_t site = layout[index].site;
+        if (*pc != site || cpu->PB != 0x85u || cpu->DB || cap - *steps < layout[index].min_steps ||
+            !DirectFieldBoundaryReady(cpu, site, layout[index].length, *steps, cap) ||
+            !RunDirectSpan(cpu, pc, layout[index].opcode, steps,
+                write_epoch, dynamic_epoch, layout[index].run))
+            return false;
+    }
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 #else
     return false;
