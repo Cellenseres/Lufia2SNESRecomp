@@ -13,6 +13,10 @@ static bool BattleQueueHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
         );
 }
 
+bool Lufia2DecompBattleQueueHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return BattleQueueHookOwned(pc, hook);
+}
+
 #if defined(LUFIA2_HAVE_NATIVE_VRAM_QUEUE_PHASES)
 #include "vram_queue_phase_clock.inc"
 #endif

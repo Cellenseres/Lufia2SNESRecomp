@@ -4324,6 +4324,10 @@ static bool RunDirectSelectedPartyCommandTile(CpuState *cpu, uint32_t *pc, long 
     return false;
 }
 
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS)
+bool Lufia2DecompBattleQueueHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+#endif
+
 static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = 0x81ccafu;
@@ -4387,7 +4391,16 @@ static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *ste
                 return false;
             const DirectFieldCallFlow refreshed = RunDirectFieldCall(cpu, pc, 0x859dd4u, 3u,
                 steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
-            return refreshed == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+            if (refreshed == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS)
+            const uint32_t queue = 0x0085ecdbu;
+            if (refreshed == DIRECT_FIELD_CALL_HANDOFF && *pc == queue)
+                RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompBattleQueueHookOwned);
+            return FinishDirectWait(cpu, *pc, *steps, cap, result);
+#else
+            return false;
+#endif
         }
         if (*pc != 0x0081cc96u)
             return false;
