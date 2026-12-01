@@ -4275,6 +4275,20 @@ static bool RunDirectFieldFadeDecision(CpuState *cpu, uint32_t *pc, long *steps,
 
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
+    const uint32_t region_call = *pc;
+    if ((region_call == 0x838265u || region_call == 0x838268u) &&
+        cpu->PB == 0x83u && cpu->DB == 0x7eu && cpu->m_flag && !cpu->x_flag &&
+        !cpu->D && !cpu->_flag_D && cpu->ram && cpu->S >= 0x1f20u &&
+        cpu->S <= 0x1ffcu && cpu->ram[cpu->S + 1u] == 0x83u) {
+        const long cap = interp_step_cap();
+        const uint32_t target = region_call == 0x838265u ? 0x83b66eu : 0x83b747u;
+        const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, target, 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+        return flow == DIRECT_FIELD_CALL_FINISHED ||
+            FinishDirectWait(cpu, *pc, *steps, cap, result);
+    }
+#endif
     if (*pc == 0x83afe3u || *pc == 0x83b000u)
         return RunDirectFieldFadeDecision(cpu, pc, steps, interp_step_cap(), write_epoch, dynamic_epoch, result);
     if (*pc == 0x838127u && cpu->PB == 0x83u && cpu->DB == 0x83u &&
