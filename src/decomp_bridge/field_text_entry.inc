@@ -9,7 +9,7 @@ static int RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opco
         return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x80c21au, false, true, registers->xf);
     case 0x809d2eu:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c1fdu, false);
-    case 0x809d22u: case 0x809d32u:
+    case 0x809d22u: case 0x809d32u: case 0x809e4eu:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c0b7u, false);
     case 0x809d3bu:
         return Lufia2DecompRunIndirectControlOpcode(registers, site, opcode);
@@ -47,6 +47,8 @@ typedef struct DirectFieldTextStep {
 
 static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
     uint32_t *pc, long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    if ((step->site == 0x809e51u || step->site == 0x809e52u) && !cpu->m_flag)
+        return false;
     if (step->site >= 0x809d25u && step->site <= 0x809d2bu && !cpu->m_flag)
         return false;
     if (step->site >= 0x809e54u && step->site <= 0x809e64u &&
@@ -120,6 +122,8 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         {0x809d28u, 0x0000u, 0xebu, 1u, 3u},
         {0x809d29u, 0x0002u, 0xa9u, 2u, 2u},
         {0x809d2bu, 0x0126u, 0x82u, 3u, 4u},
+        {0x809e51u, 0u, 0xebu, 1u, 3u},
+        {0x809e52u, 1u, 0xa9u, 2u, 2u},
         {0x809e54u, 0x09b0u, 0x8du, 3u, 4u},
         {0x809e57u, 0x0000u, 0xebu, 1u, 3u},
         {0x809e58u, 0x09afu, 0x8du, 3u, 4u},
@@ -186,7 +190,7 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         uint8_t frame_size;
     } calls[] = {
         {0x809d22u, 0x80c0b7u, 2u}, {0x809d2eu, 0x80c1fdu, 2u},
-        {0x809d32u, 0x80c0b7u, 2u},
+        {0x809d32u, 0x80c0b7u, 2u}, {0x809e4eu, 0x80c0b7u, 2u},
         {0x80bcf2u, 0x80c56eu, 2u}, {0x80bcffu, 0x80c0b7u, 2u},
         {0x80bd38u, 0x80c7c2u, 3u}, {0x80bd31u, 0x848766u, 3u}
     };
@@ -260,7 +264,7 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
               cpu->ram[cpu->S + 1u] != 0x07u || cpu->ram[cpu->S + 2u] != 0xbdu)) ||
             !RunDirectTextStep(cpu, &local[step], pc, steps, step_cap, write_epoch, dynamic_epoch))
             return DIRECT_FIELD_CALL_HANDOFF;
-        if (dispatch_only && *pc != 0x809d4cu) {
+        if (dispatch_only && *pc != 0x809d4cu && *pc != 0x809e4eu) {
             if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
                 return DIRECT_FIELD_CALL_FINISHED;
             return DIRECT_FIELD_CALL_HANDOFF;
