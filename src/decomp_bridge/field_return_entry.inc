@@ -2889,6 +2889,38 @@ static bool ResumeDirectBattleSpriteRefreshReturn(CpuState *cpu, uint32_t *pc, l
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 }
 
+static bool RunDirectBattleTimedTileBlock(CpuState *cpu, uint32_t *pc, long *steps, long cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    static const struct {
+        uint32_t site;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t instructions;
+        DirectSpanRunner span;
+    } tiles[] = {
+        {0x0081be58u, 0x8bu, 24u, 14u, RunBattleTileBlockBoundaries},
+        {0x0081be70u, 0xa5u, 9u, 5u, RunBattleTileBlockColumn},
+        {0x0081be79u, 0xc2u, 23u, 12u, RunBattleTilePair},
+        {0x0081be90u, 0x69u, 21u, 11u, RunBattleTilePairAdvance},
+        {0x0081bea5u, 0x85u, 21u, 11u, RunBattleTileBlockRow},
+    };
+    for (;;) {
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        const uint32_t site = *pc;
+        if (cpu->PB != 0x81u || cpu->DB != 0x7eu)
+            return false;
+        unsigned index = 0u;
+        while (index < sizeof tiles / sizeof tiles[0] && site != tiles[index].site)
+            ++index;
+        if (index == sizeof tiles / sizeof tiles[0] || cap - *steps < tiles[index].instructions ||
+            !DirectFieldBoundaryReady(cpu, site, tiles[index].length, *steps, cap) ||
+            !RunDirectSpan(cpu, pc, tiles[index].opcode, steps,
+                write_epoch, dynamic_epoch, tiles[index].span))
+            return false;
+    }
+}
+
 static bool ResumeDirectBattlePartyGridRecords(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
@@ -2953,6 +2985,8 @@ static bool ResumeDirectBattlePartyGridRecords(CpuState *cpu, uint32_t *pc, long
             if (block == DIRECT_FIELD_CALL_FINISHED ||
                 FinishDirectWait(cpu, *pc, *steps, cap, result))
                 return true;
+            if (block == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x0081be58u)
+                return RunDirectBattleTimedTileBlock(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
             const uint32_t tile_block_return = 0x0081be57u;
             if (block != DIRECT_FIELD_CALL_NEXT || *pc != tile_block_return ||
                 cpu->PB != 0x81u || cpu->DB != 0x7eu || interp_owner_crossed(cpu->S + 3u) ||
