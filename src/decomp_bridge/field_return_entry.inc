@@ -4286,6 +4286,44 @@ static bool RunDirectBattleCommandChoice(CpuState *cpu, uint32_t *pc, long *step
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK) && \
     defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool RunDirectSelectedPartyCommandTile(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = 0x0081ccb5u;
+    if (*pc != entry || cpu->PB != 0x81u || cpu->DB != 0x97u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    static const uint8_t signature[] = {
+        0xe2u, 0x10u, 0xa5u, 0x47u, 0x29u, 0x0fu, 0xa8u,
+        0xbeu, 0x7au, 0xb5u, 0xc2u, 0x10u, 0x86u, 0x26u,
+        0xbfu, 0x67u, 0xb5u, 0x97u, 0x38u, 0xe9u, 0x08u, 0x85u, 0u,
+        0xbfu, 0x68u, 0xb5u, 0x97u, 0x85u, 8u,
+        0xbfu, 0x69u, 0xb5u, 0x97u, 0x85u, 9u,
+    };
+    static const uint8_t lengths[] = {2u, 2u, 2u, 1u, 3u, 2u, 2u, 4u, 1u, 2u, 2u, 4u, 2u, 4u, 2u};
+    static const uint8_t cycles[] = {3u, 3u, 2u, 2u, 4u, 3u, 4u, 5u, 2u, 2u, 3u, 5u, 3u, 5u, 3u};
+    Interp816 registers = DirectFieldRegisters(cpu, entry);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
+    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature) ||
+        !Lufia2DecompIsLoRomDataByte(cart, 0x0097b57au) || !Lufia2DecompIsLoRomDataByte(cart, 0x0097b668u))
+        return false;
+    unsigned position = 0u;
+    for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
+        const uint32_t site = entry + position;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, lengths[index], *steps, cap))
+            return false;
+        registers = DirectFieldRegisters(cpu, site);
+        RunDirectFieldBoundary(cpu, &registers, site, signature[position], cycles[index],
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        position += lengths[index];
+    }
+    return false;
+}
+
 static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = 0x81ccafu;
@@ -4332,6 +4370,25 @@ static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *ste
         ++*steps;
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
+        if (*pc == 0x0081ccb5u) {
+            if (RunDirectSelectedPartyCommandTile(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+            const uint32_t selected_tile = 0x0081ccd8u;
+            if (*pc != selected_tile || cpu->PB != 0x81u || cpu->DB != 0x97u ||
+                !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+                return false;
+            const DirectFieldCallFlow drawn = RunDirectFieldCall(cpu, pc, 0x81be58u, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+            if (drawn == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            const uint32_t refresh = 0x0081ccdbu;
+            if (drawn != DIRECT_FIELD_CALL_NEXT || *pc != refresh || cpu->PB != 0x81u ||
+                !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+                return false;
+            const DirectFieldCallFlow refreshed = RunDirectFieldCall(cpu, pc, 0x859dd4u, 3u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+            return refreshed == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+        }
         if (*pc != 0x0081cc96u)
             return false;
         if (RunDirectPartyCommandTileStart(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
