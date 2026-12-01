@@ -4439,6 +4439,10 @@ static bool RunDirectBattleFirstUpload(CpuState *cpu, uint32_t *pc, long *steps,
     }
     return false;
 }
+
+static int RunBattleSecondUploadJsl(Interp816 *registers, uint32_t pc, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, pc, opcode, 0x0085ecdbu, true, false, false);
+}
 #endif
 
 static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *steps,
@@ -4519,6 +4523,15 @@ static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *ste
             if (*pc == first_upload && !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
                     Lufia2DecompTurnDisplayRegionHookOwned)) {
                 if (RunDirectBattleFirstUpload(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                    return true;
+            }
+            const uint32_t second_upload = 0x00859decu;
+            if (*pc == second_upload && cpu->PB == 0x85u &&
+                (cpu->DB == 0x97u || cpu->DB == 0x7eu) &&
+                !cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D) {
+                const DirectFieldCallFlow queued = RunDirectFieldCall(cpu, pc, 0x0085ecdbu, 3u,
+                    steps, cap, write_epoch, dynamic_epoch, result, RunBattleSecondUploadJsl);
+                if (queued == DIRECT_FIELD_CALL_FINISHED)
                     return true;
             }
 #endif
