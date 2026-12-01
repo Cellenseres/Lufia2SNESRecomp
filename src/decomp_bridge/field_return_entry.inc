@@ -4533,6 +4533,11 @@ static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *ste
                     steps, cap, write_epoch, dynamic_epoch, result, RunBattleSecondUploadJsl);
                 if (queued == DIRECT_FIELD_CALL_FINISHED)
                     return true;
+                if (queued == DIRECT_FIELD_CALL_HANDOFF && *pc == queue &&
+                    !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompBattleQueueHookOwned) &&
+                    RunDirectBattleQueueSearch(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)) {
+                    return true;
+                }
             }
 #endif
             return FinishDirectWait(cpu, *pc, *steps, cap, result);
