@@ -5480,6 +5480,10 @@ static int RunDirectRecoveryFieldService(Interp816 *registers, uint32_t site, ui
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, target, !near_call, true, true);
 }
 
+static int RunDirectRecoveryTriggerCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x008381c6u, false, true, true);
+}
+
 static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = 0x83bb93u;
@@ -5519,7 +5523,18 @@ static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long
                 return false;
             const DirectFieldCallFlow updated = RunDirectFieldCall(cpu, pc, 0x0083a21au, 3u,
                 steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryFieldService);
-            return updated == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+            if (updated == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            const uint32_t trigger = 0x008381b3u;
+            if (updated == DIRECT_FIELD_CALL_NEXT && *pc == trigger &&
+                cpu->PB == 0x83u && cpu->DB == 0x83u &&
+                cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D) {
+                const DirectFieldCallFlow checked = RunDirectFieldCall(cpu, pc, 0x008381c6u, 2u,
+                    steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryTriggerCall);
+                if (checked == DIRECT_FIELD_CALL_FINISHED)
+                    return true;
+            }
+            return FinishDirectWait(cpu, *pc, *steps, cap, result);
         }
         return false;
     }
@@ -5990,9 +6005,21 @@ static bool RunDirectFieldIdleBody(CpuState *cpu, uint32_t *pc, long *steps,
             return true;
         const uint32_t pending_event = 0x008381fau;
         if (*pc == pending_event && !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompFieldTriggerFrontHookOwned)) {
-            return RunDirectFieldPendingBranch(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+                Lufia2DecompFieldTriggerFrontHookOwned) &&
+            RunDirectFieldPendingBranch(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+        const uint32_t region = 0x0083823bu;
+        if (*pc == region && cpu->PB == 0x83u && cpu->DB == 0x83u &&
+            cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D &&
+            cpu->S >= 0x1f1fu && cpu->S <= 0x1ffcu &&
+            cpu->ram[cpu->S + 2u] == 0x8eu && cpu->ram[cpu->S + 3u] == 0x80u) {
+            const DirectFieldCallFlow flow = RunDirectFieldTriggerReturn(cpu, pc, steps,
+                cap, write_epoch, dynamic_epoch, cpu->S + 1u, result);
+            if (flow == DIRECT_FIELD_CALL_FINISHED)
+                return true;
         }
+#endif
         return FinishDirectWait(cpu, *pc, *steps, cap, result);
     }
 #endif
