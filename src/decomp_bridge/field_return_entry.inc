@@ -241,6 +241,8 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     if (site == 0x818a95u)
         owns_hook = Lufia2DecompEffectDispatchHookOwned;
 #endif
+    if (site == 0x81cc93u)
+        owns_hook = Lufia2DecompCommandTileHookOwned;
     return steps < step_cap && cpu->master_cycles < s_lle_master_deadline &&
         !g_snes->inNmi && !g_snes->inIrq && !g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&
         !cpu->emulation && cpu->S >= 0x1f03u && cpu->S <= 0x1fffu &&
@@ -2719,6 +2721,47 @@ static bool RunDirectBattlePartyInputScalar(CpuState *cpu, uint32_t *pc, long *s
 
 #endif
 
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK) && \
+    !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool RunDirectPartyCommandTileStart(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = 0x81cc93u;
+    if (*pc != entry || cpu->PB != 0x81u || cpu->DB != 0x97u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    static const uint8_t signature[] = {
+        0xa2u, 0u, 0u,
+        0xbfu, 0x67u, 0xb5u, 0x97u, 0x85u, 0u,
+        0xbfu, 0x68u, 0xb5u, 0x97u, 0x85u, 8u,
+        0xbfu, 0x69u, 0xb5u, 0x97u, 0x85u, 9u,
+        0xe8u, 0xe8u, 0xe8u, 0xdau,
+    };
+    static const uint8_t lengths[] = {3u, 4u, 2u, 4u, 2u, 4u, 2u, 1u, 1u, 1u, 1u};
+    static const uint8_t cycles[] = {3u, 5u, 3u, 5u, 3u, 5u, 3u, 2u, 2u, 2u, 4u};
+    Interp816 registers = DirectFieldRegisters(cpu, entry);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
+    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature) ||
+        !Lufia2DecompIsLoRomDataByte(cart, 0x0097b567u) || !Lufia2DecompIsLoRomDataByte(cart, 0x0097b569u))
+        return false;
+    unsigned position = 0u;
+    for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
+        const uint32_t site = entry + position;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, lengths[index], *steps, cap))
+            return false;
+        registers = DirectFieldRegisters(cpu, site);
+        RunDirectFieldBoundary(cpu, &registers, site, signature[position], cycles[index],
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        position += lengths[index];
+    }
+    return false;
+}
+#endif
+
 static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
@@ -2738,9 +2781,20 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
         if (!finished && *pc == 0x81ccecu) {
             if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
                     Lufia2DecompBattlePartyInputHookOwned)) {
-                return FinishDirectWait(cpu, *pc, *steps, interp_step_cap(), result);
+                if (FinishDirectWait(cpu, *pc, *steps, interp_step_cap(), result))
+                    return true;
+            } else if (RunDirectBattlePartyInputScalar(cpu, pc, steps, write_epoch, dynamic_epoch, result)) {
+                return true;
             }
-            return RunDirectBattlePartyInputScalar(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+            if (*pc != 0x81cc93u)
+                return false;
+        }
+        if (!finished && *pc == 0x81cc93u) {
+            const long cap = interp_step_cap();
+            if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompCommandTileHookOwned)) {
+                return FinishDirectWait(cpu, *pc, *steps, cap, result);
+            }
+            return RunDirectPartyCommandTileStart(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
         }
         if (!finished && *pc == 0x81dea2u) {
             if (RunDirectBattleResultInput(cpu, pc, steps, write_epoch, dynamic_epoch, result))
