@@ -4325,9 +4325,14 @@ static int RunEventTimerLongReturn(Interp816 *registers, uint32_t site, uint8_t 
 static bool RunDirectEventTimerReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = 0x80cc25u;
-    if (*pc != site || cpu->PB != 0x80u || cpu->S > 0x1ffcu ||
-        !DirectFieldBoundaryReady(cpu, site, 1u, *steps, step_cap) ||
-        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x8381ceu)
+    if (*pc != site || !cpu->ram || cpu->S < 0x1f03u || cpu->S > 0x1ffcu)
+        return false;
+    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u);
+    const bool field_return = caller == 0x8381ceu;
+    const bool region_return = caller == 0x0083823au && !cpu->x_flag &&
+        !interp_owner_crossed(cpu->S + 3u);
+    if (cpu->PB != 0x80u || !DirectFieldBoundaryReady(cpu, site, 1u, *steps, step_cap) ||
+        (!field_return && !region_return))
         return false;
     Interp816 registers = DirectFieldRegisters(cpu, site);
     unsigned offset;
