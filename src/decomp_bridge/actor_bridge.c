@@ -3378,6 +3378,16 @@ static const FixedSpanOpcode actor_record_offset_timing[] = {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_INPUT)
 #include "battle_target_input_clock.inc"
 #endif
+
+bool Lufia2DecompBattleTargetInputHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_INPUT)
+    return TargetInputHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_RESULT_STEPS)
 #include "battle_result_clock.inc"
 #endif
