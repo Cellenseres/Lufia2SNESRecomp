@@ -2786,6 +2786,82 @@ static int RunDirectBattlePartyGridFill(Interp816 *registers, CpuState *cpu, uin
     return RunWramPortFill(registers, cpu, pc, opcode, probe_first);
 }
 
+static bool ResumeDirectBattlePartyGridRecords(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t party_grid_select = 0x00858d4bu;
+    if (*pc != party_grid_select || cpu->PB != 0x85u || cpu->DB != 0x85u ||
+        cap - *steps < 8 ||
+        !DirectFieldBoundaryReady(cpu, party_grid_select, 16u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch,
+            RunBattlePartyGridSetup))
+        return false;
+    const uint32_t slot_check = 0x00858d5bu;
+    const uint32_t slot_advance = 0x00858db5u;
+    for (unsigned slot = 0u; slot < 6u && *pc == slot_check; ++slot) {
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (cpu->PB != 0x85u || cpu->DB != 0x7eu || cap - *steps < 2 ||
+            !DirectFieldBoundaryReady(cpu, slot_check, 5u, *steps, cap) ||
+            !RunDirectSpan(cpu, pc, 0xb9u, steps, write_epoch, dynamic_epoch,
+                RunBattlePartyTilemapSlot))
+            return false;
+        if (*pc != slot_advance)
+            break;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (cap - *steps < 8 ||
+            !DirectFieldBoundaryReady(cpu, slot_advance, 14u, *steps, cap) ||
+            !RunDirectSpan(cpu, pc, 0xc2u, steps, write_epoch, dynamic_epoch,
+                RunBattlePartyTilemapSlot))
+            return false;
+    }
+    if (*pc == 0x00858d60u) {
+        static const struct {
+            uint32_t site;
+            uint8_t opcode;
+            uint8_t length;
+            uint8_t instructions;
+            DirectSpanRunner span;
+        } record[] = {
+            {0x00858d60u, 0x5au, 32u, 17u, RunBattlePartyTilemapRecord},
+            {0x00858d80u, 0x8fu, 28u, 12u, RunBattlePartyTilemapMultiply},
+            {0x00858d9cu, 0xb9u, 20u, 10u, RunBattlePartyTilemapAttributes},
+        };
+        for (unsigned index = 0u; index < sizeof record / sizeof record[0]; ++index) {
+            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            const uint32_t site = record[index].site;
+            if (*pc != site || cpu->PB != 0x85u || cpu->DB != 0x7eu ||
+                cap - *steps < record[index].instructions ||
+                !DirectFieldBoundaryReady(cpu, site, record[index].length, *steps, cap) ||
+                !RunDirectSpan(cpu, pc, record[index].opcode, steps,
+                    write_epoch, dynamic_epoch, record[index].span))
+                return false;
+        }
+    }
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t party_grid_return = 0x00858dc3u;
+    if (*pc != party_grid_return || cpu->PB != 0x85u ||
+        (cpu->DB != 0x85u && cpu->DB != 0x7eu) ||
+        cap - *steps < 2 || interp_owner_crossed(cpu->S + 4u) ||
+        !DirectFieldBoundaryReady(cpu, party_grid_return, 2u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0xabu, steps, write_epoch, dynamic_epoch,
+            RunBattleTilemapReturn))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t empty_grid_skip = 0x00858a81u;
+    if (*pc != empty_grid_skip || cpu->PB != 0x85u || cpu->DB != 0x81u ||
+        !DirectFieldBoundaryReady(cpu, empty_grid_skip, 2u, *steps, cap) ||
+        !RunDirectSpan(cpu, pc, 0x80u, steps, write_epoch, dynamic_epoch,
+            RunBattleSpriteSelection))
+        return false;
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
 static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = 0x858a6cu;
@@ -3047,7 +3123,7 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
                 RunDirectBattlePartyGridFill))
             return false;
     }
-    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+    return ResumeDirectBattlePartyGridRecords(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 #else
     return false;
 #endif

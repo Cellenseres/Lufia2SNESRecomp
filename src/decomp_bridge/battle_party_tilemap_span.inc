@@ -97,8 +97,8 @@ static int Lufia2DecompRunBattlePartyTilemapSlot(Interp816 *registers, CpuState 
     return RunBattlePartyTilemapSlot(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }
 
-static int Lufia2DecompRunBattlePartyTilemapRecord(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                         uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunBattlePartyTilemapRecord(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                         uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     if (pc != 0x858d60u || opcode != 0x5au || registers->e || !registers->mf || registers->xf ||
         registers->db != 0x7eu || registers->dp || registers->y > 0xec17u ||
         registers->sp < 0x1f02u || registers->sp > 0x1fffu ||
@@ -112,7 +112,7 @@ static int Lufia2DecompRunBattlePartyTilemapRecord(Interp816 *registers, CpuStat
         "\xeb\xb9\xdf\x13\xc2\x20\x18\x69\x00\x01\x4a\x4a\x4a\x29\x1f\x1f\xe2\x20\xeb", 31u))
         return 0;
 
-    Lufia2SpanFetch(registers, pc, 1u, false);
+    Lufia2SpanFetch(registers, pc, 1u, probe_first);
     registers->write(registers->mem, registers->sp--, (uint8_t)(registers->y >> 8));
     registers->write(registers->mem, registers->sp--, (uint8_t)registers->y);
     Lufia2SpanAccountInstruction(cpu, 4u);
@@ -197,8 +197,13 @@ static int Lufia2DecompRunBattlePartyTilemapRecord(Interp816 *registers, CpuStat
     return 53u + size_extra + row_extra + column_extra;
 }
 
-static int Lufia2DecompRunBattlePartyTilemapMultiply(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                            uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int Lufia2DecompRunBattlePartyTilemapRecord(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattlePartyTilemapRecord(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
+}
+
+static int RunBattlePartyTilemapMultiply(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                            uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     if (pc != 0x858d80u || opcode != 0x8fu || registers->e || !registers->mf || registers->xf ||
         registers->dp || registers->waiting || registers->stopped || registers->irqWanted ||
         registers->nmiWanted || BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 40u)
@@ -210,7 +215,7 @@ static int Lufia2DecompRunBattlePartyTilemapMultiply(Interp816 *registers, CpuSt
         "\xeb\x0a\xc2\x20\x18\x6f\x16\x42\x00\x69\x00\x28\x85\x08\xe2\x20", 27u))
         return 0;
 
-    Lufia2SpanFetch(registers, pc, 4u, false);
+    Lufia2SpanFetch(registers, pc, 4u, probe_first);
     registers->write(registers->mem, 0x4202u, (uint8_t)registers->a);
     Lufia2SpanAccountInstruction(cpu, 5u);
     long progress = dynamic_epoch != s_interp_dynamic_progress_epoch ||
@@ -272,8 +277,13 @@ static int Lufia2DecompRunBattlePartyTilemapMultiply(Interp816 *registers, CpuSt
     return 40;
 }
 
-static int Lufia2DecompRunBattlePartyTilemapAttributes(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                         uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int Lufia2DecompRunBattlePartyTilemapMultiply(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattlePartyTilemapMultiply(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
+}
+
+static int RunBattlePartyTilemapAttributes(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                         uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     if (pc != 0x858d9cu || opcode != 0xb9u || registers->e || !registers->mf || registers->xf ||
         registers->dp || registers->db != 0x7eu || registers->y > 0xec21u ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
@@ -288,7 +298,7 @@ static int Lufia2DecompRunBattlePartyTilemapAttributes(Interp816 *registers, Cpu
 
     const unsigned first_read_cycles = 4u + (registers->y >= 0x23u);
     const unsigned second_read_cycles = 4u + (registers->y >= 0x22u);
-    Lufia2SpanFetch(registers, pc, 3u, false);
+    Lufia2SpanFetch(registers, pc, 3u, probe_first);
     const uint8_t palette = registers->read(registers->mem, 0x7e13ddu + registers->y);
     Lufia2DecompApplyOperand(registers, 0xa9u, palette, true);
     Lufia2SpanAccountInstruction(cpu, first_read_cycles);
@@ -344,6 +354,11 @@ static int Lufia2DecompRunBattlePartyTilemapAttributes(Interp816 *registers, Cpu
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     *tail_steps = progress ? 10 - progress : -9;
     return 20u + first_read_cycles + second_read_cycles;
+}
+
+static int Lufia2DecompRunBattlePartyTilemapAttributes(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattlePartyTilemapAttributes(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }
 
 static int RunBattleTilemapLayout(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
@@ -1342,7 +1357,7 @@ static int RunBattlePartyGridSetup(Interp816 *registers, CpuState *cpu, uint32_t
     long instructions = 0;
     unsigned cycles = 0;
     if (load) {
-        Lufia2SpanFetch(registers, next, 3u, false);
+        Lufia2SpanFetch(registers, next, 3u, probe_first);
         Lufia2DecompApplyOperand(registers, 0xa9u, registers->read(registers->mem, bank + 0x154eu), true);
         Lufia2SpanAccountInstruction(cpu, 4u);
         if (dynamic_epoch != s_interp_dynamic_progress_epoch)
@@ -1353,7 +1368,7 @@ static int RunBattlePartyGridSetup(Interp816 *registers, CpuState *cpu, uint32_t
         next += 3u;
     }
     if (!prepare) {
-        Lufia2SpanFetch(registers, next, 2u, load);
+        Lufia2SpanFetch(registers, next, 2u, load || probe_first);
         const bool empty = registers->z;
         registers->cyclesUsed = empty ? 3u : 2u;
         Lufia2SpanAccountInstruction(cpu, registers->cyclesUsed);
@@ -1366,7 +1381,7 @@ static int RunBattlePartyGridSetup(Interp816 *registers, CpuState *cpu, uint32_t
         }
         next += 2u;
     }
-    Lufia2SpanFetch(registers, next, 2u, !prepare);
+    Lufia2SpanFetch(registers, next, 2u, !prepare || probe_first);
     Lufia2DecompApplyOperand(registers, 0xa9u, 6u, true);
     Lufia2SpanAccountInstruction(cpu, 2u);
     ++instructions;
