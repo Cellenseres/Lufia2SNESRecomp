@@ -58,7 +58,7 @@ static int RunBattlePartyTilemapSlot(Interp816 *registers, CpuState *cpu, uint32
         return read_cycles + registers->cyclesUsed;
     }
 
-    Lufia2SpanFetch(registers, pc, 2u, false);
+    Lufia2SpanFetch(registers, pc, 2u, probe_first);
     registers->mf = false;
     Lufia2SpanAccountInstruction(cpu, 3u);
     Lufia2SpanFetch(registers, pc + 2u, 1u, true);
@@ -562,8 +562,8 @@ static int Lufia2DecompRunBattleTilemapLayoutStyle(Interp816 *registers, CpuStat
     return RunBattleTilemapLayoutStyle(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }
 
-static int Lufia2DecompRunBattleTilemapCount(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                 uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunBattleTilemapCount(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                 uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const uint32_t counter = ((uint32_t)registers->db << 16) | 0x15cau;
     if (pc != 0x858ba8u || opcode != 0x18u || registers->e || !registers->mf || registers->xf ||
         !Lufia2DecompIsWramByte(counter) || registers->sp < 0x1f00u || registers->sp > 0x1ffdu ||
@@ -576,7 +576,7 @@ static int Lufia2DecompRunBattleTilemapCount(Interp816 *registers, CpuState *cpu
     if (!cart || memcmp(cart->rom + offset + 1u, "\x6d\xca\x15\x8d\xca\x15\x7a", 7u))
         return 0;
 
-    Lufia2SpanFetch(registers, pc, 1u, false);
+    Lufia2SpanFetch(registers, pc, 1u, probe_first);
     registers->c = false;
     Lufia2SpanAccountInstruction(cpu, 2u);
     Lufia2SpanFetch(registers, pc + 1u, 3u, true);
@@ -606,8 +606,13 @@ static int Lufia2DecompRunBattleTilemapCount(Interp816 *registers, CpuState *cpu
     return 15;
 }
 
-static int Lufia2DecompRunBattleTilemapReturn(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                  uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int Lufia2DecompRunBattleTilemapCount(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleTilemapCount(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
+}
+
+static int RunBattleTilemapReturn(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                  uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const bool publish_count = pc == 0x858c22u;
     const bool copy_count = pc == 0x858c90u;
     const uint32_t bank = (uint32_t)registers->db << 16;
@@ -654,7 +659,7 @@ static int Lufia2DecompRunBattleTilemapReturn(Interp816 *registers, CpuState *cp
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     }
     const uint32_t pull_pc = pc + (copy_count ? 6u : publish_count ? 3u : 0u);
-    Lufia2SpanFetch(registers, pull_pc, 1u, copy_count || publish_count);
+    Lufia2SpanFetch(registers, pull_pc, 1u, copy_count || publish_count || probe_first);
     registers->db = registers->read(registers->mem, ++registers->sp);
     registers->z = registers->db == 0u;
     registers->n = (registers->db & 0x80u) != 0u;
@@ -676,6 +681,11 @@ static int Lufia2DecompRunBattleTilemapReturn(Interp816 *registers, CpuState *cp
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     *tail_steps = progress ? instructions - progress : 1 - instructions;
     return copy_count ? 18 : publish_count ? 14 : 10;
+}
+
+static int Lufia2DecompRunBattleTilemapReturn(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleTilemapReturn(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }
 
 static int RunBattleTilemapSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,

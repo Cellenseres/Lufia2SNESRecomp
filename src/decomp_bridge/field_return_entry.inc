@@ -2778,7 +2778,32 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
     if (*pc != 0x81bd4bu || cap - *steps < 25 || !DirectFieldBoundaryReady(cpu, *pc, 41u, *steps, cap) ||
         !RunDirectSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch, RunBattleSpriteTileSetup))
         return false;
-    return RunDirectBattleSpriteTileLoop(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    if (RunDirectBattleSpriteTileLoop(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+    static const struct {
+        uint32_t site;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t min_steps;
+        DirectSpanRunner run;
+    } ending[] = {
+        {0x858ba8u, 0x18u, 8u, 4u, RunBattleTilemapCount},
+        {0x858bb0u, 0xc2u, 14u, 8u, RunBattlePartyTilemapSlot},
+        {0x858bbeu, 0xabu, 2u, 4u, RunBattleTilemapReturn},
+    };
+    for (unsigned index = 0u; index < sizeof ending / sizeof ending[0]; ++index) {
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        const uint32_t site = ending[index].site;
+        if (*pc != site || cpu->PB != 0x85u || cpu->DB ||
+            (site == 0x858bbeu && interp_owner_crossed(cpu->S + 4u)) ||
+            cap - *steps < ending[index].min_steps ||
+            !DirectFieldBoundaryReady(cpu, site, ending[index].length, *steps, cap) ||
+            !RunDirectSpan(cpu, pc, ending[index].opcode, steps,
+                write_epoch, dynamic_epoch, ending[index].run))
+            return false;
+    }
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
 #else
     return false;
 #endif
