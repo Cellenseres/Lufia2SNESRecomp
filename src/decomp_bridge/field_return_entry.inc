@@ -2156,6 +2156,32 @@ static bool RunDirectEffectCommand(CpuState *cpu, uint32_t *pc, long *steps,
 
 #endif
 
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS)
+static bool ResumeDirectBattleEffectDispatch(CpuState *, uint32_t *, long *, long,
+    uint64_t *, uint64_t *, int *);
+
+static bool BattleSlotCommandCallerMatches(const CpuState *cpu, uint32_t pc) {
+    return pc == 0x818a95u && cpu->PB == 0x81u && cpu->DB == 0x7eu &&
+        cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D &&
+        cpu->ram && cpu->S >= 0x1f03u && cpu->S <= 0x1ffcu &&
+        cpu->ram[cpu->S + 1u] == 0xa8u && cpu->ram[cpu->S + 2u] == 0x8au;
+}
+
+static bool ResumeDirectBattleSlotCommand(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompEffectDispatchHookOwned)) {
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+    } else if (ResumeDirectBattleEffectDispatch(cpu, pc, steps, step_cap,
+            write_epoch, dynamic_epoch, result)) {
+        return true;
+    }
+    return *pc == 0x818aa4u &&
+        RunDirectEffectCommand(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+}
+#endif
+
 #if defined(LUFIA2_BATTLE_EFFECT_SLOT_BEGIN_API)
 static int RunDirectBattleSlotStartOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
     return opcode == 0xf4u ? Lufia2DecompRunStackOpcode(registers, site, opcode)
@@ -2197,6 +2223,10 @@ static bool RunDirectBattleSlotStart(CpuState *cpu, uint32_t *pc, long *steps,
     }
     if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
         return true;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS)
+    if (BattleSlotCommandCallerMatches(cpu, *pc))
+        return ResumeDirectBattleSlotCommand(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS)
     if (*pc == 0x818a95u &&
         RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEffectDispatchHookOwned)) {
@@ -2755,6 +2785,11 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
             const long cap = interp_step_cap();
             if (RunDirectBattleEffectRepeat(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS)
+            if (BattleSlotCommandCallerMatches(cpu, *pc))
+                return ResumeDirectBattleSlotCommand(cpu, pc, steps, cap,
+                    write_epoch, dynamic_epoch, result);
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS)
             if (*pc == 0x818aa7u)
                 return ResumeDirectBattleEffectCommand(cpu, pc, steps, cap,
