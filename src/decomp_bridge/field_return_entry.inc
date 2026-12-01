@@ -4658,8 +4658,18 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
     if (*pc == 0x8381cfu) {
         const long cap = interp_step_cap();
         if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompFieldTriggerFrontHookOwned))
-            return FinishDirectWait(cpu, *pc, *steps, cap, result);
+                Lufia2DecompFieldTriggerFrontHookOwned) &&
+            FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    if (*pc == 0x8381d8u && cpu->PB == 0x83u && cpu->DB == 0x83u &&
+        cpu->ram && cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D &&
+        cpu->S >= 0x1f1fu && cpu->S <= 0x1ffcu &&
+        cpu->ram[cpu->S + 2u] == 0x8eu && cpu->ram[cpu->S + 3u] == 0x80u) {
+        const long cap = interp_step_cap();
+        const DirectFieldCallFlow idle = RunDirectFieldCall(cpu, pc, 0x8380cdu, 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, RunDirectFieldContactBoundary);
+        return idle == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
     }
 #endif
     return false;
