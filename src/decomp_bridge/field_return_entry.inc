@@ -1674,6 +1674,60 @@ static bool RunDirectWorldWaitLoop(CpuState *cpu, uint32_t *pc, long *steps,
 }
 #endif
 
+static int RunDirectCaveFrameReturn(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunReturn(registers, site, opcode, true, true, true);
+}
+
+static bool RunDirectCaveFrameTail(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = 0x848d42u;
+    if (*pc != entry || cpu->PB != 0x84u || cpu->DB != 0x7eu || cpu->D ||
+        !cpu->m_flag || cpu->x_flag ||
+        g_interp_bridge_pc_hook || Lufia2NativeObserversActive())
+        return false;
+    static const uint8_t signature[] = {
+        0xa5u, 0x00u, 0xc9u, 0x40u, 0xf0u, 0x03u, 0x82u, 0x1au, 0xffu, 0xabu, 0x6bu,
+    };
+    static const struct {
+        uint8_t offset;
+        uint8_t length;
+        uint8_t cycles;
+    } tail[] = {
+        {0u, 2u, 3u}, {2u, 2u, 2u}, {4u, 2u, 2u},
+        {6u, 3u, 4u}, {9u, 1u, 4u}, {10u, 1u, 6u},
+    };
+    const Interp816 registers = DirectFieldRegisters(cpu, entry);
+    unsigned rom_offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry,
+        signature[0], sizeof signature, &rom_offset);
+    if (!cart || memcmp(cart->rom + rom_offset, signature, sizeof signature))
+        return false;
+
+    for (unsigned index = 0; index < sizeof tail / sizeof tail[0]; ++index) {
+        const uint32_t site = entry + tail[index].offset;
+        if (site == 0x848d48u && *pc == 0x848d4bu)
+            continue;
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, tail[index].length, *steps, step_cap))
+            return false;
+        const uint8_t opcode = signature[tail[index].offset];
+        const bool returning = opcode == 0x6bu;
+        if (returning && (cpu->S > 0x1ffcu || interp_owner_crossed(cpu->S + 3u)))
+            return false;
+        if (opcode == 0xabu && cpu->S > 0x1ffeu)
+            return false;
+        Interp816 boundary = DirectFieldRegisters(cpu, site);
+        const unsigned cycles = tail[index].cycles + (opcode == 0xf0u && cpu->_flag_Z);
+        RunDirectFieldBoundary(cpu, &boundary, site, opcode, cycles,
+            steps, write_epoch, dynamic_epoch, returning ?
+                RunDirectCaveFrameReturn : Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)boundary.k << 16) | boundary.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return true;
+    }
+    return false;
+}
+
 static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = *pc;
@@ -1716,6 +1770,9 @@ static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     ++*steps;
     if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
         return true;
+    if (*pc == 0x848d42u)
+        return RunDirectCaveFrameTail(cpu, pc, steps, step_cap,
+            write_epoch, dynamic_epoch, result);
 #if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_CONTROL_STEPS)
     if (*pc == 0x86929fu) {
         if (RunDirectWorldWaitLoop(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
@@ -3036,6 +3093,9 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
             return false;
     }
 #endif
+    if (*pc == 0x848d42u)
+        return RunDirectCaveFrameTail(cpu, pc, steps, interp_step_cap(),
+            write_epoch, dynamic_epoch, result);
     if (*pc == 0x839012u)
         return RunDirectFrameWaitReturn(cpu, pc, steps, interp_step_cap(),
             write_epoch, dynamic_epoch, result);
