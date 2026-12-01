@@ -238,7 +238,7 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     if (site == 0x83c0efu)
         owns_hook = Lufia2DecompPlayerStepHookOwned;
 #endif
-    if (site == 0x83bba5u || site == 0x83bbd1u)
+    if (site == 0x83bba5u || site == 0x83bbcfu || site == 0x83bbd1u)
         owns_hook = Lufia2DecompActorSlotPhaseHookOwned;
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
@@ -523,6 +523,25 @@ static void Lufia2DecompResumeNestedActorRecord(CpuState *cpu, uint32_t *pc, lon
     if (ResumeDirectActorRecord(cpu, pc, steps, interp_step_cap(),
             write_epoch, dynamic_epoch, parent_stack, return_pc))
         RunDirectActorRecordCallerTail(cpu, pc, steps, write_epoch, dynamic_epoch);
+}
+
+static void RunDirectActorSlotChildWidths(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    const uint32_t site = 0x83bbcfu;
+    if (*pc != site || cpu->PB != 0x83u || cpu->DB != 0x83u || cpu->D ||
+        !cpu->ram || cpu->ram[0xa7u] >= 40u)
+        return;
+    if (!DirectFieldBoundaryReady(cpu, site, 2u, *steps, cap))
+        return;
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0xe2u, 2u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0x30u)
+        return;
+    RunDirectFieldBoundary(cpu, &registers, site, 0xe2u, 3u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
 }
 
 static bool RunDirectActorSlotPhase(CpuState *cpu, uint32_t *pc, long *steps,
@@ -827,6 +846,11 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
                 return DIRECT_FIELD_CALL_HANDOFF;
             continue;
         case 0x83bbcfu:
+            if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                    Lufia2DecompActorSlotPhaseHookOwned))
+                continue;
+            RunDirectActorSlotChildWidths(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
+            return DIRECT_FIELD_CALL_HANDOFF;
         case 0x83bbdau:
             if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
                 Lufia2DecompActorSlotPhaseHookOwned))
