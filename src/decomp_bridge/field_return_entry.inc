@@ -189,9 +189,17 @@ typedef enum DirectFieldCallFlow {
 static bool BattleEffectReturnHookOwned(uint32_t, InterpPreOpcodeHook);
 #endif
 
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS)
+bool Lufia2DecompBattleQueueHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+#endif
+
 static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
     bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS)
+    if (site == 0x0085ecdbu || site == 0x0085ecdeu)
+        owns_hook = Lufia2DecompBattleQueueHookOwned;
+#endif
     if (site == 0x83823bu)
         owns_hook = Lufia2DecompFieldRegionHookOwned;
     if (site == 0x848c91u)
@@ -4325,7 +4333,44 @@ static bool RunDirectSelectedPartyCommandTile(CpuState *cpu, uint32_t *pc, long 
 }
 
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS)
-bool Lufia2DecompBattleQueueHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+static bool RunDirectBattleQueueSearch(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = 0x0085ecdbu;
+    if (*pc != entry || cpu->PB != 0x85u || (cpu->DB != 0x97u && cpu->DB != 0x7eu) ||
+        cpu->emulation || cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    static const uint8_t signature[] = {0xa0u, 0u, 0u, 0xbeu, 0x8fu, 0x1au, 0xf0u, 0x0cu};
+    static const struct { uint8_t offset, length, cycles; } timing[] = {
+        {0u, 3u, 3u}, {3u, 3u, 5u}, {6u, 2u, 2u}
+    };
+    Interp816 registers = DirectFieldRegisters(cpu, entry);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
+    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+        return false;
+    for (unsigned index = 0u; index < sizeof timing / sizeof timing[0]; ++index) {
+        const unsigned position = timing[index].offset;
+        const uint32_t site = entry + position;
+        if (*pc != site)
+            return false;
+        /* The row hook can become eligible after LDY. */
+        if (site == 0x0085ecdeu &&
+            RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompBattleQueueHookOwned)) {
+            return FinishDirectWait(cpu, *pc, *steps, cap, result);
+        }
+        if (!DirectFieldBoundaryReady(cpu, site, timing[index].length, *steps, cap))
+            return false;
+        const uint8_t opcode = signature[position];
+        registers = DirectFieldRegisters(cpu, site);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, timing[index].cycles + (opcode == 0xf0u && cpu->_flag_Z),
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
 #endif
 
 static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *steps,
@@ -4395,8 +4440,11 @@ static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *ste
                 return true;
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS)
             const uint32_t queue = 0x0085ecdbu;
-            if (refreshed == DIRECT_FIELD_CALL_HANDOFF && *pc == queue)
-                RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompBattleQueueHookOwned);
+            if (refreshed == DIRECT_FIELD_CALL_HANDOFF && *pc == queue &&
+                !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompBattleQueueHookOwned)) {
+                if (RunDirectBattleQueueSearch(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                    return true;
+            }
             return FinishDirectWait(cpu, *pc, *steps, cap, result);
 #else
             return false;
