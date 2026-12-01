@@ -3647,8 +3647,19 @@ static int RunDirectPlayerCellProbeCall(Interp816 *registers, uint32_t site, uin
 }
 #endif
 
+static int RunDirectStatusItemCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x84836au, true, true, false);
+}
+
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc == 0x838127u && cpu->PB == 0x83u && cpu->DB == 0x83u &&
+        cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D) {
+        const long cap = interp_step_cap();
+        const DirectFieldCallFlow selected = RunDirectFieldCall(cpu, pc, 0x84836au, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, RunDirectStatusItemCall);
+        return selected == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+    }
     if (*pc == 0x83ab4fu)
         Lufia2DecompResumeNestedActorRecord(cpu, pc, steps, write_epoch, dynamic_epoch);
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
