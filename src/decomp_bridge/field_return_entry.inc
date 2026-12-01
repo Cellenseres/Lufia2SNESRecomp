@@ -5606,6 +5606,10 @@ static int RunDirectFieldFadeFrameCall(Interp816 *registers, uint32_t site, uint
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
+    const uint32_t script_select = 0x0083826bu;
+    if (*pc == script_select &&
+        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompFieldRegionHookOwned))
+        return FinishDirectWait(cpu, *pc, *steps, interp_step_cap(), result);
     const uint32_t region_call = *pc;
     if ((region_call == 0x838265u || region_call == 0x838268u) &&
         cpu->PB == 0x83u && cpu->DB == 0x7eu && cpu->m_flag && !cpu->x_flag &&
@@ -5615,8 +5619,11 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         const uint32_t target = region_call == 0x838265u ? 0x83b66eu : 0x83b747u;
         const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, target, 2u,
             steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
-        return flow == DIRECT_FIELD_CALL_FINISHED ||
-            FinishDirectWait(cpu, *pc, *steps, cap, result);
+        if (flow == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (flow == DIRECT_FIELD_CALL_NEXT && *pc == script_select)
+            RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompFieldRegionHookOwned);
+        return FinishDirectWait(cpu, *pc, *steps, cap, result);
     }
 #endif
     if (*pc == 0x83afe3u || *pc == 0x83b000u) {
@@ -5755,6 +5762,11 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         if (*pc != 0x80cbaeu &&
             RunDirectEventTimerBody(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
             return true;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
+        if (*pc == script_select &&
+            RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompFieldRegionHookOwned))
+            return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+#endif
     }
     if (*pc == 0x8381cfu) {
         const long cap = interp_step_cap();
