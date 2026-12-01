@@ -5765,7 +5765,15 @@ static bool RunDirectFieldIdleBody(CpuState *cpu, uint32_t *pc, long *steps,
         steps, write_epoch, dynamic_epoch, RunDirectFieldIdleReturn);
     *pc = ((uint32_t)registers.k << 16) | registers.pc;
     ++*steps;
-    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT)
+    const uint32_t contact = 0x008381dbu;
+    if (*pc == contact && RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompFieldTriggerFrontHookOwned))
+        return FinishDirectWait(cpu, *pc, *steps, cap, result);
+#endif
+    return false;
 }
 
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
