@@ -1,7 +1,7 @@
 #define LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN 1
 
-static int Lufia2DecompRunBattleEffectYield(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                 uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+static int RunBattleEffectYield(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                 uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const bool finish = pc == 0x81915bu;
     const unsigned length = finish ? 14u : 22u;
     if ((!finish && pc != 0x819169u) || opcode != 0xa9u || registers->e || !registers->mf || registers->xf ||
@@ -20,7 +20,7 @@ static int Lufia2DecompRunBattleEffectYield(Interp816 *registers, CpuState *cpu,
         "\xe2\x20\xb9\x02\x00\x99\x01\x00\x4c\x58\x8c", 21u)))
         return 0;
 
-    Lufia2SpanFetch(registers, pc, 2u, false);
+    Lufia2SpanFetch(registers, pc, 2u, probe_first);
     Lufia2DecompApplyOperand(registers, 0xa9u, 0x7eu, true);
     Lufia2SpanAccountInstruction(cpu, 2u);
     Lufia2SpanFetch(registers, pc + 2u, 1u, true);
@@ -110,6 +110,11 @@ static int Lufia2DecompRunBattleEffectYield(Interp816 *registers, CpuState *cpu,
     Lufia2SpanAccountInstruction(cpu, 3u);
     *tail_steps = progress ? 10 - progress : -9;
     return 35u + read_cycles;
+}
+
+static int Lufia2DecompRunBattleEffectYield(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    return RunBattleEffectYield(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps, false);
 }
 
 static int RunBattleEffectDispatchReturn(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,

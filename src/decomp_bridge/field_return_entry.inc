@@ -3422,6 +3422,48 @@ static bool ResumeDirectBattleEffectCommand(CpuState *cpu, uint32_t *pc, long *s
         if (*pc == 0x818aa4u) {
             if (RunDirectEffectCommand(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;
+#if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN) && defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
+            const uint32_t yield_entry = 0x00819169u;
+            if (*pc == yield_entry && cap - *steps >= 10 &&
+                DirectFieldBoundaryReady(cpu, yield_entry, 22u, *steps, cap) &&
+                RunDirectSpan(cpu, pc, 0xa9u, steps, write_epoch, dynamic_epoch, RunBattleEffectYield)) {
+                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                    return true;
+                const uint32_t drop_command = 0x00818c58u;
+                if (*pc != drop_command || !cpu->ram || cpu->S > 0x1ffbu ||
+                    cpu->ram[cpu->S + 1u] != 0xa6u || cpu->ram[cpu->S + 2u] != 0x8au ||
+                    cpu->ram[cpu->S + 3u] != 0xa8u || cpu->ram[cpu->S + 4u] != 0x8au ||
+                    interp_owner_crossed(cpu->S + 4u) ||
+                    !DirectFieldBoundaryReady(cpu, drop_command, 1u, *steps, cap) ||
+                    !RunDirectSpan(cpu, pc, 0xfau, steps,
+                        write_epoch, dynamic_epoch, RunBattleEffectDispatchReturn))
+                    return false;
+                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                    return true;
+                const uint32_t return_command = 0x00818c59u;
+                if (*pc != return_command ||
+                    !DirectFieldBoundaryReady(cpu, return_command, 1u, *steps, cap) ||
+                    !RunDirectSpan(cpu, pc, 0x60u, steps,
+                        write_epoch, dynamic_epoch, RunBattleEffectDispatchReturn))
+                    return false;
+                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                    return true;
+                const uint32_t restore_bank = 0x00818aa9u;
+                if (*pc != restore_bank || !cpu->ram || cpu->S > 0x1ffeu ||
+                    !cpu->m_flag || cpu->x_flag || interp_owner_crossed(cpu->S + 1u) ||
+                    !DirectFieldBoundaryReady(cpu, restore_bank, 1u, *steps, cap))
+                    return false;
+                Interp816 restored = DirectFieldRegisters(cpu, restore_bank);
+                unsigned restore_offset;
+                if (!Lufia2DecompPlainRomOpcode(&restored, restore_bank, 0xabu, 1u, &restore_offset))
+                    return false;
+                RunDirectFieldBoundary(cpu, &restored, restore_bank, 0xabu, 4u, steps,
+                    write_epoch, dynamic_epoch, Lufia2DecompRunEffectCommandStep);
+                *pc = ((uint32_t)restored.k << 16) | restored.pc;
+                ++*steps;
+                return FinishDirectWait(cpu, *pc, *steps, cap, result);
+            }
+#endif
             if (*pc == 0x819df6u) {
                 if (ResumeDirectBattleSpriteRebuild(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                     return true;
