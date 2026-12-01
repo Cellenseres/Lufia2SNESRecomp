@@ -250,7 +250,7 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
 #endif
     if (site == 0x81cc93u)
         owns_hook = Lufia2DecompCommandTileHookOwned;
-    if (site == 0x81cbf1u)
+    if (site == 0x81cbf1u || site == 0x81cc07u)
         owns_hook = Lufia2DecompBattleCommandInputHookOwned;
     return steps < step_cap && cpu->master_cycles < s_lle_master_deadline &&
         !g_snes->inNmi && !g_snes->inIrq && !g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&
@@ -3131,6 +3131,54 @@ static bool RunDirectBattleCommandPreview(CpuState *cpu, uint32_t *pc, long *ste
     }
     return false;
 }
+
+static bool RunDirectBattleCommandChoice(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x81cc07u || cpu->PB != 0x81u || cpu->DB != 0x97u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    static const struct {
+        uint32_t site;
+        uint16_t operand;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+    } choice[] = {
+        {0x81cc07u, 0x00ddu, 0xa5u, 2u, 3u},
+        {0x81cc09u, 0x00a0u, 0x89u, 2u, 2u},
+        {0x81cc0bu, 0x0007u, 0xd0u, 2u, 2u},
+        {0x81cc0du, 0x0040u, 0x89u, 2u, 2u},
+        {0x81cc0fu, 0x000fu, 0xd0u, 2u, 2u},
+        {0x81cc11u, 0xcb96u, 0x4cu, 3u, 3u},
+        {0x81cc14u, 0x0002u, 0xa9u, 2u, 2u},
+        {0x81cc20u, 0x0002u, 0xa9u, 2u, 2u},
+    };
+    for (unsigned index = 0u; index < sizeof choice / sizeof choice[0]; ++index) {
+        const uint32_t site = choice[index].site;
+        if (*pc != site)
+            continue;
+        const unsigned length = choice[index].length;
+        if (!DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const uint8_t opcode = choice[index].opcode;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
+        if (!cart)
+            return false;
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (cart->rom[offset + byte] != (uint8_t)(choice[index].operand >> (8u * (byte - 1u))))
+                return false;
+        const unsigned clocks = choice[index].cycles + (opcode == 0xd0u && !cpu->_flag_Z);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, clocks,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
 #endif
 
 static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
@@ -3150,9 +3198,17 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
         if (!finished && *pc == 0x81cbf1u) {
             const long cap = interp_step_cap();
             if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompBattleCommandInputHookOwned)) {
+                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                    return true;
+            } else if (RunDirectBattleCommandPreview(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)) {
+                return true;
+            }
+            if (*pc != 0x81cc07u)
+                return false;
+            if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompBattleCommandInputHookOwned)) {
                 return FinishDirectWait(cpu, *pc, *steps, cap, result);
             }
-            return RunDirectBattleCommandPreview(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            return RunDirectBattleCommandChoice(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
         }
         if (!finished && *pc == 0x81d64eu) {
             if (RunDirectBattleTargetInput(cpu, pc, steps, write_epoch, dynamic_epoch, result))
