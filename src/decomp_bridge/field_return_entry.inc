@@ -1103,6 +1103,8 @@ static DirectFieldCallFlow RunDirectPendingFieldTrigger(CpuState *cpu, uint32_t 
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
 static bool ResumeDirectFieldEventTimer(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+static bool RunDirectFieldIdleBody(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 #endif
 
 static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
@@ -1140,11 +1142,20 @@ static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *p
     if (*pc == 0x8381d8u) {
         const DirectFieldCallFlow idle = RunDirectFieldCall(cpu, pc, 0x8380cdu, 2u,
             steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectFieldContactBoundary);
-        if (idle != DIRECT_FIELD_CALL_NEXT)
+        if (idle != DIRECT_FIELD_CALL_NEXT) {
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+            if (idle != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x8380cdu ||
+                return_word != 0x81b5u || cpu->S != parent_stack - 3u)
+                return idle;
+            if (RunDirectFieldIdleBody(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+                return DIRECT_FIELD_CALL_FINISHED;
+#else
             return idle;
-        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-            Lufia2DecompFieldTriggerFrontHookOwned))
+#endif
+        } else if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompFieldTriggerFrontHookOwned)) {
             return DIRECT_FIELD_CALL_HANDOFF;
+        }
     }
     if (*pc == 0x8381f6u) {
         const DirectFieldCallFlow contact = RunDirectFieldCall(cpu, pc, 0x83b8bfu, 2u,
