@@ -235,6 +235,10 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
         owns_hook = Lufia2DecompSpriteOverlayHookOwned;
     if (site >= 0x808eefu && site <= 0x808f92u)
         owns_hook = Lufia2DecompDecompressHookOwned;
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_PREPARATION)
+    if (site == 0x838007u)
+        owns_hook = Lufia2DecompFieldFrameHookOwned;
+#endif
     if (site == 0x83a746u)
         owns_hook = Lufia2DecompActorFinePositionHookOwned;
     if (site == 0x83a7cau || site == 0x83a804u)
@@ -5946,8 +5950,7 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
         return false;
     const long step_cap = interp_step_cap();
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
-    /* The paired actor call returns to the sixth field service. */
-    const unsigned first_call = *pc == 0x838081u ? 5u : 0u;
+    const unsigned first_call = *pc == 0x838081u ? 5u : *pc == 0x838077u ? 2u : 0u;
 #else
     const unsigned first_call = 0u;
 #endif
@@ -10119,6 +10122,22 @@ static bool ResumeDirectRewardRecovery(CpuState *cpu, uint32_t *pc, long *steps,
 
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_PREPARATION)
+    if (*pc == 0x838007u && cpu->ram && cpu->S == 0x1fffu && cpu->PB == 0x83u &&
+        cpu->DB == 0x83u && cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D) {
+        const long cap = interp_step_cap();
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x838007u, 0x838071u))
+            return true;
+        if (*pc == 0x838070u &&
+            Lufia2DecompRunDirectFieldServices(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+        if (*pc == 0x838004u)
+            return RunDirectFieldWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+    }
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
     if (*pc == 0x83827du || *pc == 0x83829eu)
@@ -10276,6 +10295,8 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
     if (*pc == 0x809c72u) {
         if (RunDirectFieldTickEntry(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
+        if (*pc == 0x838077u && cpu->S == 0x1fffu && cpu->PB == 0x83u && cpu->DB == 0x83u)
+            return Lufia2DecompRunDirectFieldServices(cpu, pc, steps, write_epoch, dynamic_epoch, result);
         if (*pc != 0x8381a1u)
             return false;
     }
