@@ -4781,6 +4781,20 @@ bool Lufia2DecompFramePollHookIsNative(void (*hook)(CpuState *, uint32_t)) {
 #endif
 }
 
+bool Lufia2DecompFieldRebuildHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_ACTOR_REBUILD_STEPS)
+    if (FieldActorStepHookOwned(pc, hook))
+        return true;
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_SCENE_OBJECT_STEPS)
+    return SceneObjectHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
+
 void Lufia2DecompInstallFrameReturnHooks(void) {
 #if defined(LUFIA2_HAVE_NATIVE_ACTOR_SCENE_VALUE_STEPS)
     static const uint32_t scene_value_entries[] = {0x83a92cu, 0x83a961u};

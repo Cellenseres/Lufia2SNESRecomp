@@ -207,6 +207,7 @@ static bool MapLoadCommitHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 bool Lufia2DecompActorFinePositionHookOwned(uint32_t, InterpPreOpcodeHook);
 
 bool Lufia2DecompDecompressHookOwned(uint32_t, InterpPreOpcodeHook);
+bool Lufia2DecompFieldRebuildHookOwned(uint32_t, InterpPreOpcodeHook);
 
 static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
@@ -215,6 +216,8 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
         owns_hook = Lufia2DecompDecompressHookOwned;
     if (site == 0x83a746u)
         owns_hook = Lufia2DecompActorFinePositionHookOwned;
+    if (site == 0x83a7cau || site == 0x83a804u)
+        owns_hook = Lufia2DecompFieldRebuildHookOwned;
     if (site == 0x83b580u)
         owns_hook = MapLoadCommitHookOwned;
 #if defined(LUFIA2_HAVE_NATIVE_TURN_DISPLAY_STEPS)
@@ -484,7 +487,7 @@ static bool ResumeDirectActorRecord(CpuState *cpu, uint32_t *pc, long *steps,
         {0xab60u, 0x6bu, 0u, 1u, 6u},
     };
     if (cpu->PB != 0x83u || cpu->S + 3u != parent_stack || !cpu->m_flag ||
-        cpu->x_flag != (return_pc == 0x83bba5u || return_pc == 0x83a852u) || cpu->D || cpu->_flag_D ||
+        cpu->x_flag != (return_pc == 0x83bba5u || return_pc == 0x83a852u || return_pc == 0x83a787u) || cpu->D || cpu->_flag_D ||
         Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) + 1u != return_pc)
         return false;
     RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
@@ -4679,6 +4682,10 @@ static void RunDirectAccountedSpan(CpuState *cpu, Interp816 *registers, uint32_t
     ++*steps;
 }
 
+static bool IsDirectReloadActorSite(uint32_t pc);
+static bool ResumeDirectReloadActors(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
 static bool ResumeDirectScenePalette(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 
@@ -4753,11 +4760,16 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
         if (ResumeDirectMapObjectPass(cpu, pc, steps, interp_step_cap(),
                 write_epoch, dynamic_epoch, result))
             return true;
-        return ResumeDirectScenePalette(cpu, pc, steps, interp_step_cap(),
-            write_epoch, dynamic_epoch, result);
+        if (*pc < 0x80f1f0u || *pc > 0x80f2f2u)
+            return false;
     }
-    if ((*pc >= 0x80f1f0u && *pc <= 0x80f2f2u) || (*pc >= 0x80f338u && *pc <= 0x80f35au))
-        return ResumeDirectScenePalette(cpu, pc, steps, interp_step_cap(),
+    if ((*pc >= 0x80f1f0u && *pc <= 0x80f2f2u) || (*pc >= 0x80f338u && *pc <= 0x80f35au)) {
+        if (ResumeDirectScenePalette(cpu, pc, steps, interp_step_cap(),
+                write_epoch, dynamic_epoch, result))
+            return true;
+    }
+    if (IsDirectReloadActorSite(*pc))
+        return ResumeDirectReloadActors(cpu, pc, steps, interp_step_cap(),
             write_epoch, dynamic_epoch, result);
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK)
     if (*pc == 0x85ec9au) {
@@ -6617,6 +6629,100 @@ static bool ResumeDirectScenePalette(CpuState *cpu, uint32_t *pc, long *steps,
         write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
     *pc = ((uint32_t)registers.k << 16) | registers.pc;
     ++*steps;
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
+static bool IsDirectReloadActorSite(uint32_t pc) {
+    return pc == 0x838649u || (pc >= 0x83a76du && pc <= 0x83a82du) ||
+        (pc >= 0x83a9bau && pc <= 0x83ab60u) || (pc >= 0x83ab7cu && pc <= 0x83abf3u) ||
+        (pc >= 0x83ac7au && pc <= 0x83acb6u) || (pc >= 0x848193u && pc <= 0x848203u);
+}
+
+static int RunDirectReloadActorSpan(Interp816 *registers, CpuState *cpu, uint32_t site,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned room, long *steps) {
+    if ((site == 0x83ac8cu && room >= 9u) || (site == 0x83aca1u && room >= 5u)) {
+        long tail_steps;
+        const int cycles = Lufia2DecompRunFieldOamReset(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, &tail_steps);
+        if (cycles)
+            *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+        return cycles;
+    }
+    if ((site >= 0x84819au && site <= 0x84819du) || (site >= 0x8481f6u && site <= 0x8481fbu)) {
+        const int cycles = Lufia2DecompRunSpriteUploadScan(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, room, steps);
+        if (cycles)
+            return cycles;
+    }
+    if (site >= 0x83ab8au && site <= 0x83aba3u) {
+        const int cycles = Lufia2DecompRunSpriteAllocationScan(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, room, steps);
+        if (cycles)
+            return cycles;
+    }
+    if (Lufia2DecompIsInventorySpritePc(site))
+        return Lufia2DecompRunInventorySpriteSpan(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, room, steps);
+    return 0;
+}
+
+static bool ResumeDirectReloadActors(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (!cpu->ram || cpu->D || cpu->_flag_D || cpu->PB != (uint8_t)(*pc >> 16) ||
+        cpu->S < 0x1fe6u || cpu->S > 0x1ff8u ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffbu) != 0x838599u)
+        return false;
+    if (*pc == 0x838649u) {
+        if (cpu->S != 0x1ff8u || cpu->DB != 0x83u || !cpu->m_flag || cpu->x_flag)
+            return false;
+    } else if (cpu->ram[0x1ff7u] != 0x4bu || cpu->ram[0x1ff8u] != 0x86u) {
+        return false;
+    }
+    while (IsDirectReloadActorSite(*pc)) {
+        const uint32_t site = *pc;
+        if (FinishDirectWait(cpu, site, *steps, cap, result))
+            return true;
+        if (site == 0x83a776u || site == 0x83a787u || site == 0x83a792u ||
+            site == 0x83a7c2u || site == 0x83a7cau || site == 0x83a804u) {
+            if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                    Lufia2DecompFieldRebuildHookOwned))
+                continue;
+        }
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+        if (site >= 0x83ab4fu && site <= 0x83ab60u && cpu->S == 0x1ff2u &&
+            Lufia2DecompStackLongReturn(cpu->ram + 0x1ff3u) == 0x83a786u) {
+            if (ResumeDirectActorRecord(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                    0x1ff5u, 0x83a787u))
+                continue;
+            return FinishDirectWait(cpu, *pc, *steps, cap, result);
+        }
+#endif
+        if (site == 0x83a783u) {
+            const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, 0x83ab4fu, 3u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+            if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (child != DIRECT_FIELD_CALL_NEXT &&
+                (child != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x83ab4fu))
+                return false;
+            continue;
+        }
+        if (!DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0xfcu || opcode == 0x40u)
+            return false;
+        if ((opcode == 0x20u || opcode == 0x22u) &&
+            (site < 0x83a9bau || site > 0x83abf3u) &&
+            site != 0x838649u && site != 0x83a770u && site != 0x83a78eu &&
+            site != 0x83a7aeu && site != 0x83a7b1u)
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap, write_epoch,
+            dynamic_epoch, RunDirectReloadActorSpan);
+    }
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 }
 
