@@ -210,6 +210,7 @@ bool Lufia2DecompDecompressHookOwned(uint32_t, InterpPreOpcodeHook);
 bool Lufia2DecompFieldRebuildHookOwned(uint32_t, InterpPreOpcodeHook);
 bool Lufia2DecompTilemapStepHookOwned(uint32_t, InterpPreOpcodeHook);
 bool Lufia2DecompBattleCommandLoopHookOwned(uint32_t, InterpPreOpcodeHook);
+bool Lufia2DecompSpriteOverlayHookOwned(uint32_t, InterpPreOpcodeHook);
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS)
 bool Lufia2DecompBattleDisplayHookOwned(uint32_t, InterpPreOpcodeHook);
 #endif
@@ -230,6 +231,8 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     if (site == 0x808922u)
         owns_hook = MenuWindowNumberHookOwned;
 #endif
+    if (site == 0x81b680u)
+        owns_hook = Lufia2DecompSpriteOverlayHookOwned;
     if (site >= 0x808eefu && site <= 0x808f92u)
         owns_hook = Lufia2DecompDecompressHookOwned;
     if (site == 0x83a746u)
@@ -4828,7 +4831,7 @@ static bool ResumeMapReloadDecompression(CpuState *cpu, uint32_t *pc, long *step
 }
 #endif
 
-static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
+static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
     (void)cpu;
@@ -5184,6 +5187,28 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "field_text_entry.inc"
 #endif
+
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
+    defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool ResumeDirectBattleFrameSprites(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+#endif
+
+static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
+    defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+    const uint32_t entry = *pc;
+    if (RunDirectSchedulerWait(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    return entry == 0x85ec9au && *pc == 0x81b5c4u &&
+        ResumeDirectBattleFrameSprites(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+#else
+    return RunDirectSchedulerWait(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+#endif
+}
 
 static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
@@ -7249,6 +7274,106 @@ static bool ResumeDirectMenuWindowRequestReturn(CpuState *cpu, uint32_t *pc, lon
         write_epoch, dynamic_epoch, result, 0x82932bu, 0x82932fu);
 }
 #endif
+
+#if defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
+static int RunDirectBattleSpriteBatch(Interp816 *registers, CpuState *cpu, uint32_t site,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
+    long tail_steps;
+    int cycles = 0;
+    switch (site) {
+    case 0x81b5c4u: case 0x81b67fu:
+        cycles = Lufia2DecompRunBattleSpriteEdges(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, &tail_steps);
+        break;
+    case 0x81b5a3u: case 0x81b5b2u: case 0x81b5c1u:
+        if (budget >= (site == 0x81b5a3u ? 3u : 2u))
+            cycles = Lufia2DecompRunBattleOamHideBoundaries(registers, cpu, site, opcode,
+                dynamic_epoch, write_epoch, &tail_steps);
+        break;
+    case 0x81b5abu: case 0x81b5b8u:
+        if (budget < 6u)
+            return 0;
+        cycles = Lufia2DecompRunOamHide(registers, cpu, site, opcode, dynamic_epoch, write_epoch);
+        if (cycles)
+            *steps = site == 0x81b5b8u ? 5 : 3;
+        return cycles;
+    }
+    if (!cycles && site >= 0x81b705u && site <= 0x81b7d8u)
+        cycles = Lufia2DecompRunBattleOamPack(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, budget, &tail_steps);
+    if (cycles)
+        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+    return cycles;
+}
+#endif
+
+static bool ResumeDirectBattleFrameSprites(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t parent = cpu->S;
+    if (*pc != 0x81b5c4u || !cpu->ram || parent < 0x1fc3u || parent > 0x1fd4u ||
+        Lufia2DecompStackLongReturn(cpu->ram + parent + 1u) != 0x85ec8eu ||
+        cpu->PB != 0x81u || (cpu->DB != 0x7eu && cpu->DB != 0x97u) ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    const long cap = interp_step_cap();
+    while (*pc >= 0x81b5a3u && *pc <= 0x81b7d8u) {
+        const uint32_t site = *pc;
+        if (cpu->S < parent - 10u || cpu->S > parent ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        if (site == 0x81b680u &&
+            RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompSpriteOverlayHookOwned)) {
+            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            continue;
+        }
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0x22u || opcode == 0xfcu || opcode == 0x40u ||
+            (opcode == 0x60u && (cpu->S + 2u > parent || interp_owner_crossed(cpu->S + 2u))) ||
+            (opcode == 0x6bu && (site != 0x81b704u || cpu->S != parent || interp_owner_crossed(cpu->S + 3u))))
+            return false;
+        if (opcode == 0x20u) {
+            const uint32_t target = site == 0x81b5c6u ? 0x81b5a3u : 0x81b705u;
+            const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+            if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (child == DIRECT_FIELD_CALL_NEXT ||
+                (child == DIRECT_FIELD_CALL_HANDOFF && *pc == target))
+                continue;
+            if (child != DIRECT_FIELD_CALL_DECLINED || site != 0x81b5c6u)
+                return false;
+        }
+        DirectAccountedSpan batch = NULL;
+#if defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
+        batch = RunDirectBattleSpriteBatch;
+#endif
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, batch);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    if (*pc != 0x85ec8fu || cpu->S != parent + 3u || !cpu->m_flag || cpu->x_flag)
+        return false;
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
+    if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompFrameDecisionHookOwned))
+#endif
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x85ec8fu, 0x85ec94u))
+            return true;
+#if defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
+    while (*pc == 0x85ec94u || *pc == 0x85ec96u || *pc == 0x85ec98u) {
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2NativeCounterWaitHookOwned))
+            break;
+    }
+#endif
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
 
 static bool ResumeDirectMapGraphicsIndex(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
