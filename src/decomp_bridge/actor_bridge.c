@@ -4772,6 +4772,16 @@ bool Lufia2DecompCommandTileHookOwned(
 #endif
 }
 
+bool Lufia2DecompBattleCommandLoopHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_COMMAND_LOOP)
+    return BattleCommandLoopHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
+
 bool Lufia2DecompFramePollHookIsNative(void (*hook)(CpuState *, uint32_t)) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_POLL_RUNS)
 #if defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
