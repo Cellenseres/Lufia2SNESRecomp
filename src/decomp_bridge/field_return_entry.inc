@@ -838,12 +838,30 @@ static bool RunDirectPlayerSlotEpilogue(CpuState *cpu, uint32_t *pc, long *steps
     return true;
 }
 
+static bool RunDirectPlayerSlotSkip(CpuState *cpu, uint32_t *pc, long *steps, long cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    const uint32_t site = 0x83bc20u;
+    if (*pc != site || !DirectFieldBoundaryReady(cpu, site, 2u, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x80u, 2u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 3u)
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, site, 0x80u, 3u,
+        steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+    *pc = 0x830000u | registers.pc;
+    ++*steps;
+    return *pc == 0x83bc25u;
+}
+
 static DirectFieldCallFlow RunDirectPlayerSlotContinuation(CpuState *cpu, uint32_t *pc,
     long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch,
     uint16_t parent_stack, int *result) {
-    if (parent_stack < 0x1f07u || cpu->S != parent_stack - 4u)
+    const unsigned frame_depth = *pc == 0x83bc20u ? 2u : 4u;
+    if (parent_stack < 0x1f07u || cpu->S != parent_stack - frame_depth)
         return DIRECT_FIELD_CALL_HANDOFF;
-    const uint8_t *const frames = cpu->ram + cpu->S + 1u;
+    const uint8_t *const frames = cpu->ram + parent_stack - 3u;
     for (unsigned boundary = 0; boundary < 10u; ++boundary) {
         if (cpu->PB != 0x83u || frames[2] != 0xbbu || frames[3] != 0xbbu)
             return DIRECT_FIELD_CALL_HANDOFF;
@@ -858,6 +876,11 @@ static DirectFieldCallFlow RunDirectPlayerSlotContinuation(CpuState *cpu, uint32
         case 0x83c245u:
             if (cpu->S != parent_stack - 4u || frames[0] != 0x24u || frames[1] != 0xbcu ||
                 !RunDirectPlayerSlotEpilogue(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
+                return DIRECT_FIELD_CALL_HANDOFF;
+            continue;
+        case 0x83bc20u:
+            if (cpu->S != parent_stack - 2u || !cpu->m_flag || cpu->x_flag ||
+                !RunDirectPlayerSlotSkip(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
                 return DIRECT_FIELD_CALL_HANDOFF;
             continue;
         case 0x83bc25u:
@@ -955,6 +978,22 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
                 ResumeDirectActorRecord(cpu, pc, steps, step_cap,
                     write_epoch, dynamic_epoch, parent_stack, 0x83bba5u))
                 continue;
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_SLOT_CONTINUATION)
+            if (flow == DIRECT_FIELD_CALL_HANDOFF && target == 0x83bbf3u && *pc == 0x83ab4fu &&
+                cpu->S == parent_stack - 7u &&
+                Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) == 0x83bcc0u &&
+                cpu->ram[cpu->S + 4u] == 0x1fu && cpu->ram[cpu->S + 5u] == 0xbcu) {
+                Lufia2DecompResumeNestedActorRecord(cpu, pc, steps, write_epoch, dynamic_epoch);
+                if (*pc == 0x83bc20u) {
+                    const DirectFieldCallFlow player = RunDirectPlayerSlotContinuation(cpu, pc, steps,
+                        step_cap, write_epoch, dynamic_epoch, parent_stack, result);
+                    if (player == DIRECT_FIELD_CALL_NEXT)
+                        continue;
+                    return player;
+                }
+                return DIRECT_FIELD_CALL_HANDOFF;
+            }
+#endif
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
             if (flow == DIRECT_FIELD_CALL_HANDOFF && target == 0x83bbf3u && *pc == 0x83c0efu) {
                 RunDirectActorPlayerProbe(cpu, pc, steps, step_cap,
@@ -1332,19 +1371,8 @@ static bool ResumeActorSlotEpilogue(CpuState *cpu, uint32_t *pc, long *steps,
         Lufia2DecompStackLongReturn(cpu->ram + parent_stack + 1u) != 0x838080u)
         return false;
     const long cap = interp_step_cap();
-    const uint32_t site = 0x83bc20u;
-    if (!DirectFieldBoundaryReady(cpu, site, 2u, *steps, cap))
-        return false;
-    Interp816 registers = DirectFieldRegisters(cpu, site);
-    unsigned offset;
-    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x80u, 2u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 3u)
-        return false;
-    RunDirectFieldBoundary(cpu, &registers, site, 0x80u, 3u,
-        steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
-    *pc = 0x830000u | registers.pc;
-    ++*steps;
-    if (*pc != 0x83bc25u || !RunDirectPlayerSlotEpilogue(cpu, pc, steps, cap,
+    if (!RunDirectPlayerSlotSkip(cpu, pc, steps, cap, write_epoch, dynamic_epoch) ||
+        !RunDirectPlayerSlotEpilogue(cpu, pc, steps, cap,
             write_epoch, dynamic_epoch) || *pc != 0x83bc27u ||
         !RunDirectPlayerSlotEpilogue(cpu, pc, steps, cap, write_epoch, dynamic_epoch))
         return FinishDirectWait(cpu, *pc, *steps, cap, result);
@@ -5684,9 +5712,10 @@ static bool ResumeDirectRecoveryTail(CpuState *cpu, uint32_t *pc, long *steps,
     const uint16_t stack = cpu->S;
     if (*pc != 0x8381b6u || cpu->PB != 0x83u || cpu->DB != 0x83u ||
         !cpu->ram || !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
-        stack < 0x1f20u || stack > 0x1ffbu ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 2u) != 0x838512u ||
-        interp_owner_crossed(stack + 4u))
+        stack < 0x1f20u || stack > 0x1ffbu || interp_owner_crossed(stack + 4u))
+        return false;
+    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 2u);
+    if (caller != 0x838512u && caller != 0x8385d0u)
         return false;
 
     const DirectFieldCallFlow effects = RunDirectFieldCall(cpu, pc, 0x83aeb5u, 2u,
@@ -5748,10 +5777,10 @@ static bool ResumeDirectRecoveryTail(CpuState *cpu, uint32_t *pc, long *steps,
 
 static bool ResumeDirectMapRecoveryLoop(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint32_t entry = 0x838513u;
-    if (*pc != entry || cpu->PB != 0x83u || cpu->DB != 0x83u ||
-        !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
-        cpu->S != 0x1ffdu)
+    const uint32_t entry = *pc;
+    if ((entry != 0x838513u && entry != 0x8385d1u) || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+        !cpu->ram || !cpu->m_flag || cpu->x_flag != (entry == 0x8385d1u) ||
+        cpu->D || cpu->_flag_D || cpu->S != 0x1ffdu)
         return false;
 
     static const uint8_t signature[] = {0xadu, 0x81u, 0x05u, 0xd0u, 0xf7u};
@@ -5768,7 +5797,7 @@ static bool ResumeDirectMapRecoveryLoop(CpuState *cpu, uint32_t *pc, long *steps
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
         return true;
 
-    const uint32_t branch = 0x838516u;
+    const uint32_t branch = entry + 3u;
     if (*pc != branch || !DirectFieldBoundaryReady(cpu, branch, 2u, *steps, cap))
         return false;
     registers = DirectFieldRegisters(cpu, branch);
@@ -5778,7 +5807,7 @@ static bool ResumeDirectMapRecoveryLoop(CpuState *cpu, uint32_t *pc, long *steps
     ++*steps;
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
         return true;
-    if (*pc != 0x83850fu)
+    if (*pc != entry - 4u)
         return false;
     const DirectFieldCallFlow recovery = RunDirectFieldCall(cpu, pc, 0x838192u, 3u,
         steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
@@ -5788,7 +5817,7 @@ static bool ResumeDirectMapRecoveryLoop(CpuState *cpu, uint32_t *pc, long *steps
     const uint16_t stack = cpu->S;
     if (recovery != DIRECT_FIELD_CALL_HANDOFF || cpu->PB != 0x83u || stack != 0x1ff7u ||
         cpu->ram[stack + 1u] != 0x97u || cpu->ram[stack + 2u] != 0x81u ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 4u) != 0x838512u)
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 4u) != entry - 1u)
         return false;
     while (*pc == 0x83900eu || *pc == 0x839010u) {
         if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2NativeCounterWaitHookOwned))
