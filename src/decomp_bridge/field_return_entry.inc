@@ -1100,6 +1100,11 @@ static DirectFieldCallFlow RunDirectPendingFieldTrigger(CpuState *cpu, uint32_t 
     return flow == DIRECT_FIELD_CALL_DECLINED ? DIRECT_FIELD_CALL_HANDOFF : flow;
 }
 
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+static bool ResumeDirectFieldEventTimer(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+#endif
+
 static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, uint16_t return_word, int *result) {
     const uint16_t parent_stack = cpu->S;
@@ -1112,8 +1117,20 @@ static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *p
 
     const DirectFieldCallFlow timers = RunDirectFieldCall(cpu, pc, 0x80cbaeu, 3u,
         steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
-    if (timers != DIRECT_FIELD_CALL_NEXT)
+    if (timers != DIRECT_FIELD_CALL_NEXT) {
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+        if (timers != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x80cbaeu ||
+            cpu->PB != 0x80u || cpu->S != parent_stack - 4u ||
+            Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x8381ceu)
+            return timers;
+        if (ResumeDirectFieldEventTimer(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+            return DIRECT_FIELD_CALL_FINISHED;
+        if (cpu->S != parent_stack - 1u)
+            return DIRECT_FIELD_CALL_HANDOFF;
+#else
         return timers;
+#endif
+    }
 
     if (cpu->PB != 0x83u || *pc != 0x8381cfu ||
         !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
@@ -5467,6 +5484,14 @@ static bool RunDirectEventTimerBody(CpuState *cpu, uint32_t *pc, long *steps,
     return finished;
 }
 
+static bool ResumeDirectFieldEventTimer(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEventTimerStepHookOwned))
+        RunDirectEventTimerPrefix(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
+    return *pc != 0x80cbaeu &&
+        RunDirectEventTimerBody(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+}
+
 #endif
 
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
@@ -6190,10 +6215,7 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         if (caller != 0x8381ceu && caller != 0x0083823au)
             return false;
         const long step_cap = interp_step_cap();
-        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEventTimerStepHookOwned))
-            RunDirectEventTimerPrefix(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
-        if (*pc != 0x80cbaeu &&
-            RunDirectEventTimerBody(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+        if (ResumeDirectFieldEventTimer(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
             return true;
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
         if (*pc == script_select &&
