@@ -9,10 +9,11 @@ static int RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opco
         return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x80c21au, false, true, registers->xf);
     case 0x809d2eu:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c1fdu, false);
-    case 0x809d22u: case 0x809d32u: case 0x809e4eu:
+    case 0x809d22u: case 0x809d32u: case 0x809e45u: case 0x809e4eu:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c0b7u, false);
     case 0x809d3bu:
         return Lufia2DecompRunIndirectControlOpcode(registers, site, opcode);
+    case 0x809e3fu:
     case 0x80b2fbu:
     case 0x80a820u:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c0ecu, false);
@@ -54,7 +55,10 @@ static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
     if ((step->site == 0x809e0du || step->site == 0x809e12u || step->site == 0x809e22u) &&
         !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | step->operand))
         return false;
-    if ((step->site == 0x809e51u || step->site == 0x809e52u) && !cpu->m_flag)
+    if (step->site >= 0x809e3cu && step->site <= 0x809e42u &&
+        (!cpu->m_flag || cpu->x_flag || !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x126fu)))
+        return false;
+    if ((step->site == 0x809e49u || step->site == 0x809e51u || step->site == 0x809e52u) && !cpu->m_flag)
         return false;
     if (step->site >= 0x809d25u && step->site <= 0x809d2bu && !cpu->m_flag)
         return false;
@@ -151,6 +155,9 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         {0x809e20u, 0x0054u, 0x65u, 2u, 3u},
         {0x809e22u, 0x126fu, 0xcdu, 3u, 4u},
         {0x809e25u, 0x0015u, 0xb0u, 2u, 2u},
+        {0x809e48u, 0u, 0xebu, 1u, 3u},
+        {0x809e49u, 0u, 0xa9u, 2u, 2u},
+        {0x809e4bu, 0x0006u, 0x82u, 3u, 4u},
         {0x809e51u, 0u, 0xebu, 1u, 3u},
         {0x809e52u, 1u, 0xa9u, 2u, 2u},
         {0x809e54u, 0x09b0u, 0x8du, 3u, 4u},
@@ -176,6 +183,9 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         {0x809e80u, 0xfe7du, 0x82u, 3u, 4u},
         {0x809d31u, 0x0000u, 0x7bu, 1u, 2u},
         {0x809d3bu, 0xca14u, 0x7cu, 3u, 6u},
+        {0x809e3cu, 0x126fu, 0xeeu, 3u, 6u},
+        {0x809e3fu, 0xc0ecu, 0x20u, 3u, 6u},
+        {0x809e42u, 0xff6bu, 0x82u, 3u, 4u},
         {0x809d4cu, 0x1254u, 0xadu, 3u, 4u},
         {0x809d4fu, 0x0018u, 0xf0u, 2u, 2u},
         {0x809d51u, 0x09b9u, 0x8du, 3u, 4u},
@@ -219,7 +229,8 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         uint8_t frame_size;
     } calls[] = {
         {0x809d22u, 0x80c0b7u, 2u}, {0x809d2eu, 0x80c1fdu, 2u},
-        {0x809d32u, 0x80c0b7u, 2u}, {0x809e4eu, 0x80c0b7u, 2u},
+        {0x809d32u, 0x80c0b7u, 2u}, {0x809e45u, 0x80c0b7u, 2u},
+        {0x809e4eu, 0x80c0b7u, 2u},
         {0x80bcf2u, 0x80c56eu, 2u}, {0x80bcffu, 0x80c0b7u, 2u},
         {0x80bd38u, 0x80c7c2u, 3u}, {0x80bd31u, 0x848766u, 3u}
     };
@@ -281,7 +292,7 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
                 return DIRECT_FIELD_CALL_HANDOFF;
             const uint16_t saved_return = cpu->ram[cpu->S + 1u] |
                 (uint16_t)cpu->ram[cpu->S + 2u] << 8;
-            if (saved_return != 0xa822u && saved_return != 0xb2fdu)
+            if (saved_return != 0x9e41u && saved_return != 0xa822u && saved_return != 0xb2fdu)
                 return DIRECT_FIELD_CALL_HANDOFF;
         }
         const bool dispatch_only = *pc == 0x809d3bu && cpu->X != 0x66u && cpu->X != 0x6eu;
@@ -293,7 +304,8 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
               cpu->ram[cpu->S + 1u] != 0x07u || cpu->ram[cpu->S + 2u] != 0xbdu)) ||
             !RunDirectTextStep(cpu, &local[step], pc, steps, step_cap, write_epoch, dynamic_epoch))
             return DIRECT_FIELD_CALL_HANDOFF;
-        if (dispatch_only && *pc != 0x809d4cu && *pc != 0x809e4eu && *pc != 0x809dfau) {
+        if (dispatch_only && *pc != 0x809d4cu && *pc != 0x809e3cu && *pc != 0x809e45u &&
+            *pc != 0x809e4eu && *pc != 0x809dfau) {
             if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
                 return DIRECT_FIELD_CALL_FINISHED;
             return DIRECT_FIELD_CALL_HANDOFF;
