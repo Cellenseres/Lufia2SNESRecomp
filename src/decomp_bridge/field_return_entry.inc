@@ -5203,6 +5203,50 @@ static bool ResumeDirectBattleActorDelay(CpuState *cpu, uint32_t *pc, long *step
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 }
 
+static int RunDirectBattleActorPackedSpan(Interp816 *registers, CpuState *cpu, uint32_t site,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
+    long tail_steps;
+    int cycles = 0;
+    if (site == 0x81a12au && budget >= 9u)
+        cycles = Lufia2DecompRunBattleEffectStreamWord(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, &tail_steps);
+    if (site == 0x81a13au && budget >= 19u)
+        cycles = Lufia2DecompRunBattleEffectPackedFields(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, &tail_steps);
+    if (cycles)
+        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+    return cycles;
+}
+
+static bool ResumeDirectBattleActorPackedDraw(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x81a12au || !cpu->ram || cpu->PB != 0x81u || cpu->DB != 0x81u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        stack < 0x1f08u || stack > 0x1ffbu || interp_owner_crossed(stack + 2u) ||
+        cpu->ram[stack + 1u] != 0x17u || cpu->ram[stack + 2u] != 0x8bu ||
+        cpu->ram[stack + 3u] != 0x19u || cpu->ram[stack + 4u] != 0x8bu)
+        return false;
+    while (*pc >= 0x81a12au && *pc <= 0x81a161u) {
+        const uint32_t site = *pc;
+        if (cpu->S > stack || (site == 0x81a161u && cpu->S != stack) ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu ||
+            (opcode == 0x60u && site != 0x81a161u) || opcode == 0x6bu || opcode == 0x40u)
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, RunDirectBattleActorPackedSpan);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+
 static bool ResumeDirectBattleActorCommands(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const long cap = interp_step_cap();
@@ -5233,6 +5277,12 @@ static bool ResumeDirectBattleActorCommands(CpuState *cpu, uint32_t *pc, long *s
         }
         if (ResumeDirectBattleSlotCommand(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
+        if (*pc == 0x81a12au) {
+            if (ResumeDirectBattleActorPackedDraw(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if (*pc == 0x818b18u)
+                continue;
+        }
         if (*pc >= 0x81a69au && *pc <= 0x81a770u) {
             if (RunDirectBattleActorMotion(cpu, pc, steps, write_epoch, dynamic_epoch, result))
                 return true;
@@ -5800,6 +5850,10 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN) && defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE) && \
     defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS) && \
     defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
+    if (entry == 0x85ec9au && *pc == 0x81a12au &&
+        ResumeDirectBattleActorPackedDraw(cpu, pc, steps, interp_step_cap(),
+            write_epoch, dynamic_epoch, result))
+        return true;
     if (entry == 0x85ec9au && *pc >= 0x81a69au && *pc <= 0x81a770u &&
         RunDirectBattleActorMotion(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
