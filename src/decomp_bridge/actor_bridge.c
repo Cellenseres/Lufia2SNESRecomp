@@ -3523,6 +3523,16 @@ bool Lufia2DecompEffectClearHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #include "swirl_parts_clock.inc"
 #endif
 #endif
+bool Lufia2DecompSwirlHdmaHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TRANSITION_STEPS)
+    return SwirlHdmaHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
+
 bool Lufia2DecompSwirlRimHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TRANSITION_STEPS)
     return SwirlRimHookOwned(pc, hook);

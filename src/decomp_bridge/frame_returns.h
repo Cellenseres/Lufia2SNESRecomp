@@ -133,6 +133,7 @@ bool Lufia2DecompClockSpanCanJoin(struct CpuState *cpu,
 void Lufia2DecompAccountClockSpan(struct CpuState *cpu,Lufia2DecompClockSpan *span,
     unsigned cycles,uint64_t master,bool progress);
 bool Lufia2DecompSwirlRimHookOwned(uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
+bool Lufia2DecompSwirlHdmaHookOwned(uint32_t pc, void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompFrameReturnCpuReady(void);
 bool Lufia2DecompFrameSchedulerBounces(void);
 /* Original interrupt state; callers still validate timing and hooks. */
