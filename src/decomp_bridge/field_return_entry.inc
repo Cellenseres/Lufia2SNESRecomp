@@ -1377,18 +1377,25 @@ static bool FinishDirectWait(CpuState *cpu, uint32_t pc, long steps, long step_c
 static bool RunDirectFieldWait(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t caller_stack = cpu->S;
+    const uint16_t return_word = (uint16_t)(*pc + 2u);
+    const bool fade = *pc == 0x83affdu;
     const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x83900cu, 2u,
-        steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFieldFrameBoundary);
+        steps, step_cap, write_epoch, dynamic_epoch, result,
+        fade ? Lufia2DecompRunRomCall : Lufia2DecompRunFieldFrameBoundary);
     if (flow != DIRECT_FIELD_CALL_HANDOFF)
         return flow == DIRECT_FIELD_CALL_FINISHED;
 
     if ((*pc != 0x83900cu && *pc != 0x83900eu) || cpu->PB != 0x83u ||
         cpu->S != caller_stack - 2u ||
-        cpu->ram[caller_stack - 1u] != 0x06u || cpu->ram[caller_stack] != 0x80u)
+        cpu->ram[caller_stack - 1u] != (uint8_t)return_word || cpu->ram[caller_stack] != (uint8_t)(return_word >> 8))
         return false;
-    if (cpu->master_cycles < s_lle_master_deadline)
-        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-            Lufia2NativeCounterWaitHookOwned);
+    do {
+        if (cpu->master_cycles >= s_lle_master_deadline)
+            return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
+        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2NativeCounterWaitHookOwned))
+            return false;
+    } while (fade && *steps < step_cap &&
+        (*pc == 0x83900cu || *pc == 0x83900eu || *pc == 0x839010u));
     return FinishDirectWait(cpu, *pc, *steps, step_cap, result);
 }
 #endif
@@ -9970,6 +9977,11 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
             cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D &&
             ResumeDirectFieldFrameTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     }
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+    if (*pc == 0x83affdu && cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->S == 0x1ffbu &&
+        cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D)
+        return RunDirectFieldWait(cpu, pc, steps, interp_step_cap(), write_epoch, dynamic_epoch, result);
+#endif
     if (*pc == 0x83afe3u || *pc == 0x83b000u) {
         const long cap = interp_step_cap();
         if (RunDirectFieldFadeDecision(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
@@ -9979,7 +9991,13 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
             return false;
         const DirectFieldCallFlow frame = RunDirectFieldCall(cpu, pc, 0x83aeb5u, 2u,
             steps, cap, write_epoch, dynamic_epoch, result, RunDirectFieldFadeFrameCall);
-        return frame == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+        if (frame == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+        if (frame == DIRECT_FIELD_CALL_NEXT && *pc == 0x83affdu && cpu->S == 0x1ffbu)
+            return RunDirectFieldWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+        return false;
     }
     if (*pc == 0x838127u && cpu->PB == 0x83u && cpu->DB == 0x83u &&
         cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D) {
