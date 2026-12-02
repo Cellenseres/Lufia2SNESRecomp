@@ -7877,10 +7877,104 @@ static int RunDirectFieldFadeFrameCall(Interp816 *registers, uint32_t site, uint
 }
 
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+static bool ResumeDirectFieldRegionTail(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (!cpu->ram || cpu->PB != 0x83u || !cpu->m_flag || cpu->x_flag ||
+        cpu->D || cpu->_flag_D || cpu->ram[0x1ffeu] != 0x8eu || cpu->ram[0x1fffu] != 0x80u)
+        return false;
+    if (*pc == 0x83829eu) {
+        if (cpu->S != 0x1ffcu || cpu->DB != 0x83u)
+            return false;
+    } else if (!Lufia2DecompFieldRegionEntry(*pc) || *pc > 0x83827du ||
+        cpu->S != 0x1ffbu || cpu->DB != 0x7eu || cpu->ram[0x1ffcu] != 0x83u) {
+        return false;
+    }
+    for (unsigned boundary = 0u; boundary < 8u && Lufia2DecompFieldRegionEntry(*pc); ++boundary) {
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        const uint32_t selector = *pc;
+        const bool at_selector = selector == 0x83826bu || selector == 0x838285u;
+        /* The frame scheduler gives the selector hook the first chance to run. */
+        if (at_selector && RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                Lufia2DecompFieldRegionHookOwned))
+            continue;
+        const FieldRegionOwnerFlow owner = RunNativeFieldRegionOwner(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, false, false, result);
+        if (owner == FIELD_REGION_OWNER_FINISHED)
+            return true;
+        if (owner == FIELD_REGION_OWNER_CONTINUE)
+            continue;
+        if (at_selector) {
+            const uint32_t end = selector == 0x83826bu ? 0x83827au : 0x83829eu;
+            if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                    write_epoch, dynamic_epoch, result, selector, end))
+                return true;
+            if (*pc != selector)
+                continue;
+            return false;
+        }
+        if (*pc == 0x83827du) {
+            static const MapTailStep bank = {0x83827du, 0u, 0xabu, 1u, 4u};
+            if (RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, &bank, 1u))
+                return true;
+            if (*pc == 0x83827eu)
+                continue;
+            return false;
+        }
+        uint32_t target;
+        uint8_t frame_size = 2u;
+        switch (*pc) {
+        case 0x838265u: target = 0x83b66eu; break;
+        case 0x838268u: target = 0x83b747u; break;
+        case 0x83827au: target = 0x83b711u; break;
+        case 0x83827eu: target = 0x83c0efu; break;
+        case 0x838281u: target = 0x83fb71u; frame_size = 3u; break;
+        default: return false;
+        }
+        const DirectFieldCallFlow cell = RunDirectFieldCall(cpu, pc, target, frame_size,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+        if (cell == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (cell != DIRECT_FIELD_CALL_NEXT)
+            return false;
+    }
+    if (*pc != 0x83829eu || cpu->S != 0x1ffcu ||
+        !RunDirectFieldTriggerExitStep(cpu, pc, steps, cap, write_epoch, dynamic_epoch))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != 0x83829fu || cpu->S != 0x1ffdu ||
+        !RunDirectFieldTriggerExitStep(cpu, pc, steps, cap, write_epoch, dynamic_epoch))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != 0x83808fu || cpu->S != 0x1fffu)
+        return false;
+    const DirectFieldCallFlow idle = RunDirectFieldCall(cpu, pc, 0x838103u, 2u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFieldFrameBoundary);
+    if (idle == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (idle != DIRECT_FIELD_CALL_NEXT)
+        return false;
+    if (RunDirectFieldFrameEnd(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+    if (*pc == 0x838004u)
+        return RunDirectFieldWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+    return false;
+}
+#endif
+
 static bool RunDirectFieldRegionScriptCall(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
         return true;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+    if (*pc == 0x838268u || *pc == 0x83826bu || *pc == 0x83827du || *pc == 0x83829eu)
+        return ResumeDirectFieldRegionTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
     const uint32_t call = 0x0083827au;
     if (*pc != call || cpu->PB != 0x83u || cpu->DB != 0x7eu || !cpu->m_flag || cpu->x_flag ||
         cpu->D || cpu->_flag_D || !cpu->ram || cpu->S < 0x1f20u || cpu->S > 0x1ffcu ||
@@ -7890,12 +7984,25 @@ static bool RunDirectFieldRegionScriptCall(CpuState *cpu, uint32_t *pc, long *st
     const FieldRegionOwnerFlow owner = RunNativeFieldRegionOwner(cpu, pc, steps, cap,
         write_epoch, dynamic_epoch, false, false, result);
     if (owner != FIELD_REGION_OWNER_DECLINED) {
-        return owner == FIELD_REGION_OWNER_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+        if (owner == FIELD_REGION_OWNER_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+        return ResumeDirectFieldRegionTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#else
+        return false;
+#endif
     }
 #endif
     const DirectFieldCallFlow selected = RunDirectFieldCall(cpu, pc, 0x83b711u, 2u,
         steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
-    return selected == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+    if (selected == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+    return selected == DIRECT_FIELD_CALL_NEXT &&
+        ResumeDirectFieldRegionTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#else
+    return false;
+#endif
 }
 #endif
 
@@ -8107,6 +8214,11 @@ static bool ResumeDirectRewardRecovery(CpuState *cpu, uint32_t *pc, long *steps,
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+    if (*pc == 0x83827du || *pc == 0x83829eu)
+        return ResumeDirectFieldRegionTail(cpu, pc, steps, interp_step_cap(),
+            write_epoch, dynamic_epoch, result);
+#endif
     const uint32_t script_select = 0x0083826bu;
     if (*pc == script_select &&
         RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompFieldRegionHookOwned))
