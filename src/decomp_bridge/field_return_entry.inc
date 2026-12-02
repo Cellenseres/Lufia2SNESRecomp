@@ -4682,6 +4682,10 @@ static void RunDirectAccountedSpan(CpuState *cpu, Interp816 *registers, uint32_t
     ++*steps;
 }
 
+static bool IsDirectReloadRedrawSite(uint32_t pc);
+static bool ResumeDirectReloadRedraw(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
 static bool IsDirectReloadActorSite(uint32_t pc);
 static bool ResumeDirectReloadActors(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
@@ -4768,8 +4772,13 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
                 write_epoch, dynamic_epoch, result))
             return true;
     }
-    if (IsDirectReloadActorSite(*pc))
-        return ResumeDirectReloadActors(cpu, pc, steps, interp_step_cap(),
+    if (IsDirectReloadActorSite(*pc)) {
+        if (ResumeDirectReloadActors(cpu, pc, steps, interp_step_cap(),
+                write_epoch, dynamic_epoch, result))
+            return true;
+    }
+    if (IsDirectReloadRedrawSite(*pc))
+        return ResumeDirectReloadRedraw(cpu, pc, steps, interp_step_cap(),
             write_epoch, dynamic_epoch, result);
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK)
     if (*pc == 0x85ec9au) {
@@ -6722,6 +6731,87 @@ static bool ResumeDirectReloadActors(CpuState *cpu, uint32_t *pc, long *steps,
             return false;
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap, write_epoch,
             dynamic_epoch, RunDirectReloadActorSpan);
+    }
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
+static bool IsDirectReloadRedrawSite(uint32_t pc) {
+    return (pc >= 0x83864cu && pc < 0x838659u) ||
+        (pc >= 0x8eb09cu && pc <= 0x8eb0d3u) ||
+        (pc >= 0x838d42u && pc <= 0x838e31u) ||
+        (pc >= 0x838e66u && pc <= 0x838e75u) ||
+        (pc >= 0x80f47au && pc <= 0x80f4ecu) ||
+        (pc >= 0x80f6aau && pc <= 0x80f820u);
+}
+
+static bool ReloadRedrawOwnsStack(const CpuState *cpu, uint32_t site) {
+    if (!cpu->ram || cpu->D || cpu->_flag_D || cpu->PB != (uint8_t)(site >> 16) ||
+        cpu->S < 0x1fe6u || cpu->S > 0x1ff8u ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffbu) != 0x838599u)
+        return false;
+    if (site >= 0x83864cu && site < 0x838659u)
+        return cpu->S == 0x1ff8u && cpu->DB == 0x83u;
+    const uint32_t parent = Lufia2DecompStackLongReturn(cpu->ram + 0x1ff6u);
+    if ((site >> 16) == 0x8eu || (site >= 0x838d42u && site <= 0x838e31u))
+        return cpu->S <= 0x1ff5u && parent == 0x838654u;
+    if ((site >> 16) == 0x80u && cpu->S > 0x1ff1u)
+        return false;
+    return cpu->S <= 0x1ff5u && parent == 0x838658u;
+}
+
+static int RunDirectReloadRedrawSpan(Interp816 *registers, CpuState *cpu, uint32_t site,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned room, long *steps) {
+    if ((site >= 0x80f4ccu && site <= 0x80f4ecu) ||
+        (site >= 0x80f81cu && site <= 0x80f820u))
+        return Lufia2DecompRunFieldRedrawFrame(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, room, steps);
+    if (site >= 0x80f734u && site < 0x80f81cu)
+        return Lufia2DecompRunFieldLocate(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, room, steps);
+    if (site >= 0x80f6aau && site < 0x80f6c6u)
+        return Lufia2DecompRunFieldCellIndexSpan(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, room, steps);
+    if (site >= 0x80f6c6u && site < 0x80f6dfu)
+        return Lufia2DecompRunFieldRowBufferSetup(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, room, steps);
+    if (site < 0x80f6dfu || site > 0x80f72fu)
+        return 0;
+    long tail_steps;
+    const int cycles = Lufia2DecompRunFieldMetatile(registers, cpu, site, opcode,
+        dynamic_epoch, write_epoch, room, &tail_steps);
+    if (cycles)
+        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+    return cycles;
+}
+
+static bool ResumeDirectReloadRedraw(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (!ReloadRedrawOwnsStack(cpu, *pc))
+        return false;
+    while (IsDirectReloadRedrawSite(*pc)) {
+        const uint32_t site = *pc;
+        if (FinishDirectWait(cpu, site, *steps, cap, result))
+            return true;
+        if (!DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0xfcu || opcode == 0x40u)
+            return false;
+        if (opcode == 0x20u || opcode == 0x22u) {
+            switch (site) {
+            case 0x838651u: case 0x8eb0cdu: case 0x838655u: case 0x838e6cu:
+            case 0x80f4d9u: case 0x80f4e0u: case 0x80f72cu:
+            case 0x80f760u: case 0x80f778u: case 0x80f7abu: case 0x80f7c7u:
+                break;
+            default:
+                return false;
+            }
+        }
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap, write_epoch,
+            dynamic_epoch, RunDirectReloadRedrawSpan);
     }
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 }
