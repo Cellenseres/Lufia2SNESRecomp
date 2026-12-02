@@ -273,6 +273,10 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
         owns_hook = Lufia2DecompSwirlRimHookOwned;
     if (site == 0x848cddu || site == 0x848ce7u || site == 0x848cf3u)
         owns_hook = Lufia2DecompSwirlHdmaHookOwned;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+    if (site == 0x848d4du)
+        owns_hook = Lufia2NativeCounterWaitHookOwned;
+#endif
     if (site == 0x81d593u || site == 0x81d5b2u || site == 0x81d5b7u ||
         site == 0x81d5e7u || site == 0x81d603u || site == 0x81d623u)
         owns_hook = Lufia2DecompTargetCursorHookOwned;
@@ -7620,11 +7624,23 @@ static bool ResumeDirectBattleSwirlRows(CpuState *cpu, uint32_t *pc, long *steps
         return true;
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
     if (wait == DIRECT_FIELD_CALL_HANDOFF && cpu->S + 2u == stack) {
-        while (*pc == 0x848d4fu || *pc == 0x848d51u) {
+        while (*pc == 0x848d4du || *pc == 0x848d4fu || *pc == 0x848d51u) {
             if (FinishDirectWait(cpu, *pc, *steps, cap, result))
                 return true;
-            if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2NativeCounterWaitHookOwned))
+            if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2NativeCounterWaitHookOwned))
+                continue;
+            if (*pc != 0x848d4du || !cpu->m_flag || cpu->D ||
+                !DirectFieldBoundaryReady(cpu, *pc, 2u, *steps, cap))
                 break;
+            Interp816 registers = DirectFieldRegisters(cpu, *pc);
+            unsigned offset;
+            const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0xa5u, 2u, &offset);
+            if (!cart || cart->rom[offset + 1u] != 0x40u || BoundarySkipsInstruction(&registers))
+                break;
+            RunDirectFieldBoundary(cpu, &registers, *pc, 0xa5u, 3u, steps,
+                write_epoch, dynamic_epoch, Lufia2DecompRunFrameWaitBoundary);
+            *pc = ((uint32_t)registers.k << 16) | registers.pc;
+            ++*steps;
         }
     }
 #endif
