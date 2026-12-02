@@ -341,7 +341,7 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
         owns_hook = Lufia2DecompCommandTileHookOwned;
     if (site == 0x81cbb2u)
         owns_hook = Lufia2DecompBattleCommandLoopHookOwned;
-    if (site == 0x81cbf1u || site == 0x81cc07u)
+    if (site == 0x818b34u || site == 0x818b3au || site == 0x81cbf1u || site == 0x81cc07u)
         owns_hook = Lufia2DecompBattleCommandInputHookOwned;
     return steps < step_cap && cpu->master_cycles < s_lle_master_deadline &&
         !g_snes->inNmi && !g_snes->inIrq && !g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&
@@ -3595,9 +3595,10 @@ static bool ResumeDirectBattleEffectCommand(CpuState *cpu, uint32_t *pc, long *s
             if (RunDirectEffectCommand(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN) && defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
-            const uint32_t yield_entry = 0x00819169u;
-            if (*pc == yield_entry && cap - *steps >= 10 &&
-                DirectFieldBoundaryReady(cpu, yield_entry, 22u, *steps, cap) &&
+            const uint32_t yield_entry = *pc;
+            const bool effect_done = yield_entry == 0x81915bu;
+            if ((effect_done || yield_entry == 0x819169u) && cap - *steps >= (effect_done ? 7 : 10) &&
+                DirectFieldBoundaryReady(cpu, yield_entry, effect_done ? 14u : 22u, *steps, cap) &&
                 RunDirectSpan(cpu, pc, 0xa9u, steps, write_epoch, dynamic_epoch, RunBattleEffectYield)) {
                 if (FinishDirectWait(cpu, *pc, *steps, cap, result))
                     return true;
@@ -3772,13 +3773,16 @@ static bool ResumeDirectBattleLayerUpload(CpuState *cpu, uint32_t *pc, long *ste
             return false;
         Interp816 registers = DirectFieldRegisters(cpu, site);
         unsigned offset;
-        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, 2u, &offset);
-        if (!cart || cart->rom[offset + 1u] != 0x20u || BoundarySkipsInstruction(&registers))
-            return false;
-        RunDirectFieldBoundary(cpu, &registers, site, opcode, 3u, steps,
-            write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
-        *pc = ((uint32_t)registers.k << 16) | registers.pc;
-        ++*steps;
+        if (layer != 0u || !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                Lufia2DecompBattleCommandInputHookOwned)) {
+            const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, 2u, &offset);
+            if (!cart || cart->rom[offset + 1u] != 0x20u || BoundarySkipsInstruction(&registers))
+                return false;
+            RunDirectFieldBoundary(cpu, &registers, site, opcode, 3u, steps,
+                write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+            *pc = ((uint32_t)registers.k << 16) | registers.pc;
+            ++*steps;
+        }
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
         if (phase)
@@ -5248,6 +5252,38 @@ static bool ResumeDirectBattleActorCommands(CpuState *cpu, uint32_t *pc, long *s
 #endif
 #endif
 
+#if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN) && defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE) && \
+    !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool ResumeDirectScriptTargetStatus(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x819c76u || cpu->PB != 0x81u || cpu->DB != 0x81u ||
+        !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        stack < 0x1f08u || stack > 0x1ffbu || interp_owner_crossed(stack + 2u) ||
+        cpu->ram[stack + 1u] != 0xa6u || cpu->ram[stack + 2u] != 0x8au ||
+        cpu->ram[stack + 3u] != 0xa8u || cpu->ram[stack + 4u] != 0x8au)
+        return false;
+    while (*pc >= 0x819c76u && *pc <= 0x819ccbu) {
+        const uint32_t site = *pc;
+        if (cpu->S > stack || (site == 0x819ccbu && cpu->S != stack) ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu ||
+            (opcode == 0x60u && site != 0x819ccbu) || opcode == 0x6bu || opcode == 0x40u)
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, Lufia2DecompRunBattleTargetStateSpan);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+#endif
+
 static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
@@ -5436,10 +5472,23 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
             }
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS)
-            if (*pc == 0x818aa7u) {
-                if (ResumeDirectBattleEffectCommand(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            for (;;) {
+                const uint64_t before = cpu->master_cycles;
+                if (*pc == 0x818aa7u &&
+                    (ResumeDirectBattleEffectCommand(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result) ||
+                     RunDirectBattleEffectCommandTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)))
                     return true;
-                return RunDirectBattleEffectCommandTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#if defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
+                if (*pc == 0x819c76u &&
+                    ResumeDirectScriptTargetStatus(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                    return true;
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS)
+                if (*pc == 0x818b2au)
+                    return RunDirectActorEffectsToFrameWait(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+#endif
+                if (*pc != 0x818aa7u || cpu->master_cycles == before)
+                    break;
             }
 #endif
         }
