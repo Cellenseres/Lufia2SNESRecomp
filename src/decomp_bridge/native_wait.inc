@@ -24,7 +24,8 @@ typedef enum NativeWaitKind {
     NATIVE_WAIT_RECOVERY_FADE,
     NATIVE_WAIT_COUNTER,
     NATIVE_WAIT_SCENE_BRIGHTNESS,
-    NATIVE_WAIT_SCENE_FADE
+    NATIVE_WAIT_SCENE_FADE,
+    NATIVE_WAIT_BATTLE_RETURN_FADE
 } NativeWaitKind;
 
 typedef struct NativeWait {
@@ -37,7 +38,8 @@ typedef struct NativeWait {
 } NativeWait;
 
 static bool NativeWaitIsScene(const NativeWait *wait) {
-    return wait->kind == NATIVE_WAIT_SCENE_BRIGHTNESS || wait->kind == NATIVE_WAIT_SCENE_FADE;
+    return wait->kind == NATIVE_WAIT_SCENE_BRIGHTNESS || wait->kind == NATIVE_WAIT_SCENE_FADE ||
+        wait->kind == NATIVE_WAIT_BATTLE_RETURN_FADE;
 }
 
 #if defined(LUFIA2_HAVE_NATIVE_SCENE_WAITS)
@@ -48,9 +50,18 @@ static Lufia2ExecutionResult NativeSceneWaitStep(
     case 0x8eb2c0u:
         next = cpu->negative ? pc + 2u : pc - 3u;
         break;
+    case 0x838441u:
     case 0x8eb2e9u:
         next = cpu->zero ? pc + 2u : pc - 3u;
         break;
+    case 0x83843eu: {
+        const uint8_t value = memory->read_byte(memory->context, 0x7e0581u);
+        cpu->accumulator = (uint16_t)((cpu->accumulator & 0xff00u) | value);
+        cpu->negative = (value & 0x80u) != 0u;
+        cpu->zero = value == 0u;
+        next = pc + 3u;
+        break;
+    }
     default:
         /* The iteration only reads memory in LDA. Resume at the branch. */
         (void)Lufia2FieldTransitionPollIteration(memory, cpu, pc);
@@ -75,6 +86,7 @@ static const NativeWait *NativeWaitAt(uint32_t pc) {
         {0x848d4du, 0x848d4fu, 0x0040u, 2u, NATIVE_WAIT_COUNTER, Lufia2FrameWaitCounterStep},
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_SCENE_WAITS)
+        {0x83843eu, 0x83843eu, 0x0581u, 3u, NATIVE_WAIT_BATTLE_RETURN_FADE, NativeSceneWaitStep},
         {0x8eb2bdu, 0x8eb2bdu, 0x0583u, 3u, NATIVE_WAIT_SCENE_BRIGHTNESS, NativeSceneWaitStep},
         {0x8eb2e6u, 0x8eb2e6u, 0x0581u, 3u, NATIVE_WAIT_SCENE_FADE, NativeSceneWaitStep},
 #endif
@@ -112,9 +124,19 @@ static bool NativeWaitAdmitted(const CpuState *cpu, uint32_t pc, const NativeWai
             wait->poll_pc + wait->read_bytes + 2u, Lufia2NativeCounterWaitHookOwned);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_SCENE_WAITS)
-    if (NativeWaitIsScene(wait))
-        return cpu->DB == 0x83u && Lufia2DecompFrameRangeAllows(wait->first_pc,
+    if (NativeWaitIsScene(wait)) {
+        const bool battle_fade = wait->kind == NATIVE_WAIT_BATTLE_RETURN_FADE;
+        const uint8_t data_bank = battle_fade ? 0x7eu : 0x83u;
+        if (battle_fade) {
+            const uint8_t value = cpu->ram[wait->address];
+            if (interp_step_cap() <= 66 || pc != wait->poll_pc + wait->read_bytes ||
+                (uint8_t)cpu->A != value ||
+                cpu->_flag_N != ((value & 0x80u) != 0u) || cpu->_flag_Z != (value == 0u))
+                return false;
+        }
+        return cpu->DB == data_bank && Lufia2DecompFrameRangeAllows(wait->first_pc,
             wait->poll_pc + wait->read_bytes + 2u, Lufia2NativeSceneWaitHookOwned);
+    }
 #endif
     return true;
 }
@@ -146,6 +168,9 @@ static void NativeWaitLoad(const CpuState *cpu, Lufia2CpuState *state) {
 static uint32_t NativeWaitOpcode(CpuState *cpu, uint32_t pc, const NativeWait *wait) {
     const bool branch = pc == wait->poll_pc + wait->read_bytes;
     const uint32_t bank = pc & 0xff0000u;
+    /* The scheduler's opcode probe performs this extra untimed fetch. */
+    if (wait->kind == NATIVE_WAIT_BATTLE_RETURN_FADE)
+        (void)bridge_bus_read(cpu, pc);
     const uint64_t saved_bus_master = s_interp_bus_master;
     const unsigned saved_bus_cycles = s_interp_bus_cycles;
     s_interp_bus_master = 0;
@@ -294,6 +319,9 @@ static uint32_t NativeWaitRun(CpuState *cpu, uint32_t pc, const NativeWait *wait
                               bool first_checked, unsigned *opcodes, unsigned *last_progress,
                               bool *stopped) {
     const uint32_t exit = wait->poll_pc + wait->read_bytes + 2u;
+    const bool battle_fade = wait->kind == NATIVE_WAIT_BATTLE_RETURN_FADE;
+    const uint64_t writes = g_interp_bridge_write_epoch;
+    const uint64_t reads = s_interp_continuous_read_epoch;
     *stopped = false;
     for (;;) {
         if ((first_checked || *opcodes) &&
@@ -304,6 +332,15 @@ static uint32_t NativeWaitRun(CpuState *cpu, uint32_t pc, const NativeWait *wait
         }
         if (pc == exit)
             return pc;
+        /* The stable fade poll reaches the scheduler's repeated-state
+         * boundary after 33 complete pairs. */
+        if (battle_fade && *opcodes == 66u && pc == exit - 2u &&
+            !*last_progress && writes == g_interp_bridge_write_epoch &&
+            reads == s_interp_continuous_read_epoch) {
+            s_lle_quiescent_yield = 1;
+            *stopped = true;
+            return pc;
+        }
         first_checked = false;
         const unsigned bulk = s_native_wait_single_step ? 0u : NativeWaitBulk(cpu, pc, wait);
         if (bulk) {
