@@ -9281,6 +9281,62 @@ static int RunDirectRecoveryActorSlotCall(Interp816 *registers, uint32_t site, u
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x83bb93u, true, true, true);
 }
 
+#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static int RunDirectFieldRaiseBrightnessCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x8480e6u, false, true, true);
+}
+
+static DirectFieldCallFlow RunDirectFieldBrightness(CpuState *cpu, uint32_t *pc,
+    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t call = 0x809c72u;
+    const uint32_t entry = 0x848000u;
+    const uint32_t raise = 0x848011u;
+    const uint32_t tail = 0x848014u;
+    const uint32_t return_site = 0x8480bfu;
+    if (*pc != call || cpu->DB != 0x83u || !cpu->x_flag ||
+        cpu->ram[0x1261u] != 0x02u || cpu->ram[0x1262u] ||
+        lle_bounce_target_excluded(entry) ||
+        !DirectFieldBoundaryReady(cpu, call, 4u, *steps, cap))
+        return DIRECT_FIELD_CALL_DECLINED;
+    Interp816 registers = DirectFieldRegisters(cpu, call);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, call, 0x22u, 4u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0x00u ||
+        cart->rom[offset + 2u] != 0x80u || cart->rom[offset + 3u] != 0x84u)
+        return DIRECT_FIELD_CALL_DECLINED;
+
+    const uint16_t stack = cpu->S;
+    RunDirectFieldBoundary(cpu, &registers, call, 0x22u, 8u,
+        steps, write_epoch, dynamic_epoch, RunDirectTextOpcode);
+    *pc = entry;
+    ++*steps;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result, entry, raise))
+        return DIRECT_FIELD_CALL_FINISHED;
+    if (*pc != raise)
+        return DIRECT_FIELD_CALL_HANDOFF;
+    const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, 0x8480e6u, 2u,
+        steps, cap, write_epoch, dynamic_epoch, result, RunDirectFieldRaiseBrightnessCall);
+    if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return DIRECT_FIELD_CALL_FINISHED;
+    if (child != DIRECT_FIELD_CALL_NEXT || *pc != tail || cpu->S + 3u != stack)
+        return DIRECT_FIELD_CALL_HANDOFF;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result, tail, return_site))
+        return DIRECT_FIELD_CALL_FINISHED;
+    if (*pc != return_site || !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
+        return DIRECT_FIELD_CALL_HANDOFF;
+    registers = DirectFieldRegisters(cpu, *pc);
+    if (!Lufia2DecompPlainRomOpcode(&registers, *pc, 0x6bu, 1u, &offset))
+        return DIRECT_FIELD_CALL_HANDOFF;
+    RunDirectAccountedSpan(cpu, &registers, pc, 0x6bu, steps, cap,
+        write_epoch, dynamic_epoch, NULL);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return DIRECT_FIELD_CALL_FINISHED;
+    return *pc == 0x809c76u && cpu->S == stack ? DIRECT_FIELD_CALL_NEXT : DIRECT_FIELD_CALL_HANDOFF;
+}
+#endif
+
 static bool RunDirectFieldTickEntry(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc != 0x809c72u || cpu->PB != 0x80u || !cpu->ram ||
@@ -9292,8 +9348,14 @@ static bool RunDirectFieldTickEntry(CpuState *cpu, uint32_t *pc, long *steps,
         return false;
 
     const long step_cap = interp_step_cap();
-    const DirectFieldCallFlow effects = RunDirectFieldCall(cpu, pc, 0x848000u, 3u,
-        steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectTextOpcode);
+    DirectFieldCallFlow effects = DIRECT_FIELD_CALL_DECLINED;
+#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+    effects = RunDirectFieldBrightness(cpu, pc, steps, step_cap,
+        write_epoch, dynamic_epoch, result);
+#endif
+    if (effects == DIRECT_FIELD_CALL_DECLINED)
+        effects = RunDirectFieldCall(cpu, pc, 0x848000u, 3u,
+            steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectTextOpcode);
     if (effects == DIRECT_FIELD_CALL_FINISHED ||
         FinishDirectWait(cpu, *pc, *steps, step_cap, result))
         return true;
