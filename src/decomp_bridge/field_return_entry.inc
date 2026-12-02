@@ -6556,6 +6556,28 @@ static bool ResumeDirectMapFadeComplete(CpuState *cpu, uint32_t *pc, long *steps
     return false;
 }
 
+static bool ResumeDirectMapLateFadeReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x8385d6u || cpu->PB != 0x83u || cpu->DB != 0x83u || cpu->S != 0x1ffdu ||
+        !cpu->ram || !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
+        cpu->ram[0x1ffeu] != 0x33u || cpu->ram[0x1fffu] != 0x80u)
+        return false;
+    static const MapTailStep tail[] = {
+        {0x8385d6u, 1u, 0xa9u, 2u, 2u},
+        {0x8385d8u, 0x0622u, 0x1cu, 3u, 6u},
+        {0x8385dbu, 0u, 0x60u, 1u, 6u},
+        {0x838034u, 0xceu, 0x80u, 2u, 3u},
+    };
+    if (RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            tail, sizeof tail / sizeof tail[0]))
+        return true;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+    if (*pc == 0x838004u && cpu->S == 0x1fffu)
+        return RunDirectFieldWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+    return false;
+}
+
 static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = 0x83bb93u;
@@ -6617,6 +6639,8 @@ static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long
             if (ResumeDirectMapRecoveryLoop(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;
             if (ResumeDirectMapFadeComplete(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if (ResumeDirectMapLateFadeReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;
             return FinishDirectWait(cpu, *pc, *steps, cap, result);
         }
