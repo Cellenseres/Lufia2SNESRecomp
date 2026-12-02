@@ -22539,3 +22539,23 @@ static bool TextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return false;
 #endif
 }
+
+bool Lufia2DecompActorFinePositionHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
+    return ActorFineHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
+
+bool Lufia2DecompActorScenePresentationHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_ACTOR_SCENE_PRESENTATION_STEPS)
+    return ScenePresentationHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
