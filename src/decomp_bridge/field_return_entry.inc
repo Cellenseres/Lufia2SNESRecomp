@@ -2530,14 +2530,18 @@ static bool RunDirectBattleEffectCommandTail(CpuState *cpu, uint32_t *pc, long *
 
 #if defined(LUFIA2_BATTLE_EFFECT_SLOT_BEGIN_API)
 static int RunDirectBattleSlotStartOpcode(Interp816 *, uint32_t, uint8_t);
+static bool RunDirectBattleMovingSlotStart(CpuState *, uint32_t *, long *,
+    long, uint64_t *, uint64_t *, int *);
 
 static bool RunDirectActorSlotMotion(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc != 0x818acfu || cpu->PB != 0x81u || cpu->DB != 0x7eu || cpu->D || cpu->_flag_D ||
         !cpu->m_flag || cpu->x_flag || cpu->Y < 0x54b7u ||
         (cpu->Y - 0x54b7u) % 0x2du || (cpu->Y - 0x54b7u) / 0x2du >= 64u ||
-        !cpu->ram || !(cpu->ram[cpu->Y + 0x25u] & 0x80u))
+        !cpu->ram)
         return false;
+    if (!(cpu->ram[cpu->Y + 0x25u] & 0x80u))
+        return RunDirectBattleMovingSlotStart(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     static const struct {
         uint32_t site;
         uint32_t operand;
@@ -4908,6 +4912,29 @@ static void RunDirectAccountedSpan(CpuState *cpu, Interp816 *registers, uint32_t
     *pc = ((uint32_t)registers->k << 16) | registers->pc;
     ++*steps;
 }
+
+#if defined(LUFIA2_BATTLE_EFFECT_SLOT_BEGIN_API)
+static bool RunDirectBattleMovingSlotStart(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    while (*pc >= 0x818acfu && *pc <= 0x818b05u) {
+        const uint32_t site = *pc;
+        if (cpu->S > stack || !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0x20u || opcode == 0x22u || opcode == 0x60u ||
+            opcode == 0x6bu || opcode == 0xfcu || opcode == 0x40u)
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap, write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+#endif
 
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
 static int RunDirectActorSlotFinishSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
