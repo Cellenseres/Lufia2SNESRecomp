@@ -1,3 +1,4 @@
+#define LUFIA2_HAVE_DIRECT_SCENE_REBUILD_FLAGS 1
 #include "lufia2/scene_rebuild.h"
 #include "buffer_span_bus.h"
 
