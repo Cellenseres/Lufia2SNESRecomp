@@ -215,9 +215,21 @@ bool Lufia2DecompBattleDisplayHookOwned(uint32_t, InterpPreOpcodeHook);
 #endif
 
 
+#if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
+void Lufia2DecompMenuNumber(CpuState *, uint32_t);
+
+static bool MenuWindowNumberHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return pc == 0x808922u && hook == Lufia2DecompMenuNumber;
+}
+#endif
+
 static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
     bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
+#if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
+    if (site == 0x808922u)
+        owns_hook = MenuWindowNumberHookOwned;
+#endif
     if (site >= 0x808eefu && site <= 0x808f92u)
         owns_hook = Lufia2DecompDecompressHookOwned;
     if (site == 0x83a746u)
@@ -1522,6 +1534,11 @@ static bool RunDirectSpan(CpuState *cpu, uint32_t *pc, uint8_t opcode, long *ste
     return true;
 }
 
+static bool ResumeDirectMenuWindowString(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+static bool ResumeDirectMenuWindowRequestReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
 static bool RunDirectMenuWindowStringSetup(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = 0x808878u;
@@ -1546,7 +1563,9 @@ static bool RunDirectMenuWindowStringSetup(CpuState *cpu, uint32_t *pc, long *st
         !RunDirectSpan(cpu, pc, 0xc2u, steps, write_epoch, dynamic_epoch, RunMenuStringStart))
         return false;
     assert(*pc == 0x8088aau);
-    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    return ResumeDirectMenuWindowString(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 #endif
 
@@ -1584,10 +1603,16 @@ static bool RunDirectMenuWindowRequest(CpuState *cpu, uint32_t *pc, long *steps,
             if (drawn == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
                 return true;
 #if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
-            if (drawn == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x808878u)
-                return RunDirectMenuWindowStringSetup(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            if (drawn == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x808878u) {
+                if (RunDirectMenuWindowStringSetup(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result) ||
+                    ResumeDirectMenuWindowRequestReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                    return true;
+                if (*pc == 0x82932fu && site != *pc)
+                    continue;
+            }
 #endif
-            return false;
+            if (*pc != site)
+                return false;
         }
         if (*pc != site || !DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
             return false;
@@ -7060,7 +7085,7 @@ static bool ResumeDirectBattleCommandDraw(CpuState *cpu, uint32_t *pc, long *ste
 
 #if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
 static inline bool MenuSpriteFrameParent(const CpuState *cpu, uint16_t stack) {
-    return cpu->ram && stack >= 0x1fe7u && stack <= 0x1fefu && (stack & 1u) &&
+    return cpu->ram && stack >= 0x1fe7u && stack <= 0x1ff1u && (stack & 1u) &&
         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x828b3fu;
 }
 
@@ -7129,6 +7154,99 @@ static bool ResumeDirectMenuSpriteFrame(CpuState *cpu, uint32_t *pc, long *steps
         cpu->ram[cpu->S + 1u] != 0x6eu || cpu->ram[cpu->S + 2u] != 0x8bu)
         return false;
     return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+}
+#endif
+
+#if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
+#if defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
+static int RunDirectMenuWindowStringBatch(Interp816 *registers, CpuState *cpu, uint32_t site,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
+    long tail_steps;
+    int cycles = 0;
+    switch (site) {
+    case 0x8088aau: case 0x8088adu:
+        if (budget >= (site == 0x8088aau ? 5u : 4u))
+            cycles = Lufia2DecompRunMenuStringRead(registers, cpu, site, opcode, dynamic_epoch, &tail_steps);
+        break;
+    case 0x8088b4u:
+        if (budget >= 2u)
+            cycles = Lufia2DecompRunMenuGlyphCall(registers, cpu, site, opcode,
+                dynamic_epoch, write_epoch, &tail_steps);
+        break;
+    case 0x808db3u: case 0x808dbeu:
+        if (budget >= 6u)
+            cycles = Lufia2DecompRunMenuGlyph(registers, cpu, site, opcode,
+                dynamic_epoch, write_epoch, budget, &tail_steps);
+        break;
+    case 0x808922u: case 0x808926u: case 0x808949u: case 0x80894cu: case 0x8089a3u:
+        cycles = Lufia2DecompRunMenuNumberEntry(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, budget, &tail_steps);
+        break;
+    case 0x8088ddu:
+        cycles = Lufia2DecompRunRenderPrep(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, budget, &tail_steps);
+        break;
+    }
+    if (cycles)
+        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+    return cycles;
+}
+#endif
+
+static bool ResumeDirectMenuWindowString(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x8088aau || (stack != 0x1fe9u && stack != 0x1fe5u) ||
+        cpu->PB != 0x80u || cpu->DB != 0x7eu || cpu->D || cpu->_flag_D ||
+        !cpu->ram || !cpu->m_flag || cpu->x_flag ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 7u) != 0x82932au ||
+        cpu->ram[stack + 10u] != 0x38u || cpu->ram[stack + 11u] != 0x8bu)
+        return false;
+    const uint16_t restore_stack = stack + 9u;
+    while (*pc >= 0x808878u && *pc <= 0x808e15u) {
+        const uint32_t site = *pc;
+        if (!DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap) ||
+            cpu->S < stack - 24u || cpu->S > restore_stack)
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0xfcu || opcode == 0x40u ||
+            (opcode == 0x60u && (cpu->S + 2u > restore_stack || interp_owner_crossed(cpu->S + 2u))) ||
+            (opcode == 0x6bu && (cpu->S + 3u > restore_stack || interp_owner_crossed(cpu->S + 3u))))
+            return false;
+        if (site == 0x808922u && SchedulerWaitHasHook(site, MenuWindowNumberHookOwned)) {
+            if (*steps < 0 || interp_step_cap() - *steps < 16 ||
+                s_interp_continuous_read_epoch > UINT64_MAX - 16u)
+                return false;
+            if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, MenuWindowNumberHookOwned)) {
+                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                    return true;
+                continue;
+            }
+            registers = DirectFieldRegisters(cpu, site);
+            registers.write_word = bridge_bus_write_word;
+        }
+        DirectAccountedSpan batch = NULL;
+#if defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
+        batch = RunDirectMenuWindowStringBatch;
+#endif
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, batch);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+
+static bool ResumeDirectMenuWindowRequestReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x82932bu || cpu->PB != 0x82u || !cpu->m_flag || cpu->x_flag ||
+        cpu->S > 0x1ffdu || cpu->ram[cpu->S + 1u] != 0x38u || cpu->ram[cpu->S + 2u] != 0x8bu)
+        return false;
+    return RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+        write_epoch, dynamic_epoch, result, 0x82932bu, 0x82932fu);
 }
 #endif
 
