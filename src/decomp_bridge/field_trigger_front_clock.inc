@@ -94,7 +94,8 @@ static unsigned PlanFieldTriggerFrontClocks(const CpuState *cpu, uint32_t entry,
     return count;
 }
 
-static bool FieldTriggerFrontClockSupported(const CpuState *cpu, uint32_t entry) {
+static bool FieldTriggerFrontClockSupported(const CpuState *cpu, uint32_t entry,
+    bool *fetch_dispatch_opcode) {
     if (entry != 0x8381c6u && entry != 0x8381cfu &&
         entry != 0x8381dbu && entry != 0x8381fau)
         return false;
@@ -115,15 +116,21 @@ static bool FieldTriggerFrontClockSupported(const CpuState *cpu, uint32_t entry)
         !g_snes->hdmaBeamOff || g_snes->dma->hdmaPendingInit)
         return false;
     const unsigned end_line = g_snes->vPos < 225u ? 225u : 262u;
-    if ((end_line - g_snes->vPos) * 1364u - g_snes->hPos < reserve)
+    const unsigned phase_room = (end_line - g_snes->vPos) * 1364u - g_snes->hPos;
+    /* PHP, SEP and REP use at most 66 master clocks plus one refresh. */
+    const unsigned phase_reserve = entry == 0x8381c6u ? 106u : reserve;
+    if (phase_room < phase_reserve)
         return false;
+    /* The scalar path fetches each opcode before its timed bus accesses. */
+    *fetch_dispatch_opcode = phase_room < reserve;
     uint64_t phase, current;
     snes_refresh_state_get(&phase, &current);
     return phase < 1364u && (!current || current == cpu->master_cycles);
 }
 
 static void ActorBridgeFieldTriggerFront(CpuState *cpu, uint32_t entry) {
-    if (!FieldTriggerFrontClockSupported(cpu, entry))
+    bool fetch_dispatch_opcode;
+    if (!FieldTriggerFrontClockSupported(cpu, entry, &fetch_dispatch_opcode))
         return;
     FixedSpanOpcode timing[FIELD_TRIGGER_FRONT_MAX_OPCODES];
     const unsigned count = PlanFieldTriggerFrontClocks(cpu, entry, timing);
@@ -132,7 +139,8 @@ static void ActorBridgeFieldTriggerFront(CpuState *cpu, uint32_t entry) {
     if (Lufia2DecompFrameSpanBudget(entry, end, ActorBridgeFieldTriggerFront) < count)
         return;
     const uint64_t start = cpu->master_cycles;
-    FixedSpanClock clock = {.cpu = cpu, .bank = 0x830000u, .timing = timing, .count = count};
+    FixedSpanClock clock = {.cpu = cpu, .bank = 0x830000u, .timing = timing,
+        .count = count, .fetch_dispatch_opcode = fetch_dispatch_opcode};
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
