@@ -5936,7 +5936,8 @@ static bool RunSceneFinePositionAtVideoEdge(CpuState *cpu, uint32_t *pc, long *s
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = 0x83a746u;
     if (*pc != entry || cpu->PB != 0x83u || cpu->DB != 0x83u ||
-        !cpu->ram || !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D)
+        !cpu->ram || !cpu->m_flag || cpu->D || cpu->_flag_D ||
+        (!cpu->x_flag && (cpu->ram[0xa8u] || cpu->ram[0xaau])))
         return false;
     const unsigned slot = cpu->ram[0xa7u];
     if (slot >= 40u)
@@ -5961,7 +5962,8 @@ static bool RunSceneFinePositionAtVideoEdge(CpuState *cpu, uint32_t *pc, long *s
         if (*pc != site || !DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
             return false;
         registers = DirectFieldRegisters(cpu, site);
-        const unsigned instruction_cycles = cycles[index] + (site == 0x83a756u && slot >= 0x1eu);
+        const unsigned instruction_cycles = cycles[index] + (site == 0x83a756u && slot >= 0x1eu) +
+            (!registers.xf && (site == 0x83a746u || site == 0x83a75fu));
         RunDirectFieldBoundary(cpu, &registers, site, signature[position], instruction_cycles,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
         *pc = ((uint32_t)registers.k << 16) | registers.pc;
@@ -5975,8 +5977,10 @@ static bool RunSceneFinePositionAtVideoEdge(CpuState *cpu, uint32_t *pc, long *s
 
 static bool ResumeDirectSceneFinePosition(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (*pc != 0x83a746u || cpu->S != 0x1ff6u ||
-        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x83a877u)
+    if (*pc != 0x83a746u || !cpu->ram ||
+        cpu->S != (cpu->x_flag ? 0x1ff6u : 0x1ffau) ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) !=
+            (cpu->x_flag ? 0x83a877u : 0x838583u))
         return false;
     if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
             Lufia2DecompActorFinePositionHookOwned) &&
@@ -5984,7 +5988,7 @@ static bool ResumeDirectSceneFinePosition(CpuState *cpu, uint32_t *pc, long *ste
         return true;
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
         return true;
-    if (*pc != 0x83a76cu || cpu->S != 0x1ff6u)
+    if (*pc != 0x83a76cu || cpu->S != (cpu->x_flag ? 0x1ff6u : 0x1ffau))
         return false;
     static const MapTailStep tail[] = {
         {0x83a76cu, 0u, 0x6bu, 1u, 6u},
@@ -6251,6 +6255,36 @@ static bool ResumeDirectSceneActorRebuild(CpuState *cpu, uint32_t *pc, long *ste
 
 #endif
 
+static bool ResumeDirectMapTransitionActorFlags(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x838584u || cpu->PB != 0x83u || cpu->DB != 0x83u || cpu->S != 0x1ffdu ||
+        !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    static const MapTailStep first[] = {
+        {0x838584u, 39u, 0xa2u, 3u, 3u},
+    };
+    static const MapTailStep clear_flag[] = {
+        {0x838587u, 0x0736u, 0xbdu, 3u, 4u},
+        {0x83858au, 0xdfu, 0x29u, 2u, 2u},
+        {0x83858cu, 0x0736u, 0x9du, 3u, 6u},
+        {0x83858fu, 0u, 0xcau, 1u, 2u},
+    };
+    if (RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            first, sizeof first / sizeof first[0]))
+        return true;
+    while (*pc == 0x838587u && cpu->X < 40u) {
+        if (RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+                clear_flag, sizeof clear_flag / sizeof clear_flag[0]))
+            return true;
+        if (*pc != 0x838590u)
+            return false;
+        const MapTailStep branch = {0x838590u, 0xf5u, 0x10u, 2u, cpu->X == 0xffffu ? 2u : 3u};
+        if (RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, &branch, 1u))
+            return true;
+    }
+    return false;
+}
+
 static bool ResumeDirectMapFadeComplete(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc != 0x838518u || cpu->S != 0x1ffdu)
@@ -6368,6 +6402,23 @@ static bool ResumeDirectMapFadeComplete(CpuState *cpu, uint32_t *pc, long *steps
 #endif
                 return FinishDirectWait(cpu, *pc, *steps, cap, result);
             }
+            if (site == 0x838567u && child == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x83ab4fu &&
+                cpu->S == 0x1ffau &&
+                Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) == 0x83856au) {
+                const bool returned = ResumeDirectActorRecord(cpu, pc, steps, cap,
+                    write_epoch, dynamic_epoch, 0x1ffdu, 0x83856bu);
+                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                    return true;
+                if (returned)
+                    continue;
+            }
+#if defined(LUFIA2_HAVE_DIRECT_SCENE_REBUILD_FLAGS)
+            if (site == 0x838580u && child == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x83a746u) {
+                if (ResumeDirectSceneFinePosition(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                    return true;
+                return ResumeDirectMapTransitionActorFlags(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            }
+#endif
             if (child != DIRECT_FIELD_CALL_NEXT)
                 return false;
             continue;
@@ -6387,7 +6438,7 @@ static bool ResumeDirectMapFadeComplete(CpuState *cpu, uint32_t *pc, long *steps
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }
-    return false;
+    return ResumeDirectMapTransitionActorFlags(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
 static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long *steps,
