@@ -6829,25 +6829,49 @@ static bool ResumeDirectReloadRedraw(CpuState *cpu, uint32_t *pc, long *steps,
 }
 
 static bool IsDirectReloadTilemapSite(uint32_t pc) {
-    return (pc >= 0x838659u && pc < 0x838668u) ||
+    return (pc >= 0x838659u && pc <= 0x838673u) ||
         (pc >= 0x808285u && pc <= 0x808298u) ||
         (pc >= 0x8087fcu && pc <= 0x80884eu) ||
-        (pc >= 0x80ed9cu && pc <= 0x80ef8du);
+        (pc >= 0x80ed9cu && pc <= 0x80ef8du) ||
+        (pc >= 0x80bfaau && pc <= 0x80bfd8u) ||
+        (pc >= 0x83f9a5u && pc <= 0x83f9a8u) ||
+        (pc >= 0x83a21au && pc <= 0x83a685u);
 }
 
 static bool ReloadTilemapOwnsStack(const CpuState *cpu, uint32_t site) {
     if (!cpu->ram || cpu->D || cpu->_flag_D || cpu->PB != (uint8_t)(site >> 16) ||
-        cpu->S < 0x1fe9u || cpu->S > 0x1ff8u ||
+        cpu->S < 0x1fe6u || cpu->S > 0x1ffau ||
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ffbu) != 0x838599u)
         return false;
-    if ((site >> 16) == 0x83u)
-        return cpu->S == 0x1ff8u && cpu->DB == 0x83u;
+    if (site >= 0x838659u && site <= 0x838673u)
+        return cpu->S >= 0x1ff8u && (site >= 0x838671u || cpu->DB == 0x83u);
+    if (cpu->S > 0x1ff5u)
+        return false;
     const uint32_t parent = Lufia2DecompStackLongReturn(cpu->ram + 0x1ff6u);
-    return cpu->S <= 0x1ff5u && parent == (site >= 0x80ed9cu ? 0x838667u : 0x838660u);
+    if (site >= 0x83a21au && site <= 0x83a685u)
+        return parent == 0x838670u;
+    if (site >= 0x80bfaau && site <= 0x80bfd8u)
+        return parent == 0x838667u && cpu->S <= 0x1febu &&
+            Lufia2DecompStackLongReturn(cpu->ram + 0x1fecu) == 0x80ee9cu;
+    if (site >= 0x83f9a5u && site <= 0x83f9a8u)
+        return parent == 0x838667u &&
+            Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) == 0x80eeb8u;
+    return parent == (site >= 0x80ed9cu ? 0x838667u : 0x838660u);
 }
 
 static int RunDirectReloadTilemapSpan(Interp816 *registers, CpuState *cpu, uint32_t site,
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned room, long *steps) {
+    if (site >= 0x83a21au && site <= 0x83a685u) {
+        if ((site >= 0x83a29bu && site <= 0x83a2a0u) || (site >= 0x83a319u && site <= 0x83a31eu)) {
+            const int cycles = Lufia2DecompRunFieldSpriteScan(registers, cpu, site, opcode,
+                dynamic_epoch, write_epoch, room, steps);
+            if (cycles)
+                return cycles;
+        }
+        if (Lufia2DecompIsInventorySpritePc(site))
+            return Lufia2DecompRunInventorySpriteSpan(registers, cpu, site, opcode,
+                dynamic_epoch, write_epoch, room, steps);
+    }
     if (site < 0x80ed9cu || site > 0x80ef8du)
         return 0;
     if ((site >= 0x80ee7bu && site <= 0x80ee82u) || (site >= 0x80eedeu && site <= 0x80eee3u)) {
@@ -6876,6 +6900,20 @@ static int RunDirectReloadTilemapSpan(Interp816 *registers, CpuState *cpu, uint3
         dynamic_epoch, write_epoch, room, steps);
 }
 
+static bool ReloadOamShapeCallMatches(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    if (site != 0x83a461u || registers->x > 6u || (registers->x & 1u))
+        return false;
+    unsigned offset;
+    const unsigned table = 0x83a48au - 0x83a461u;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(registers, site, opcode, table + 8u, &offset);
+    static const uint16_t targets[] = {0xa4a2u, 0xa4bfu, 0xa501u, 0xa534u};
+    if (!cart || cart->rom[offset + 1u] != 0x8au || cart->rom[offset + 2u] != 0xa4u)
+        return false;
+    const unsigned pointer = offset + table + registers->x;
+    const uint16_t target = cart->rom[pointer] | (uint16_t)cart->rom[pointer + 1u] << 8;
+    return target == targets[registers->x / 2u];
+}
+
 static bool ResumeDirectReloadTilemap(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (!ReloadTilemapOwnsStack(cpu, *pc))
@@ -6884,8 +6922,10 @@ static bool ResumeDirectReloadTilemap(CpuState *cpu, uint32_t *pc, long *steps,
         const uint32_t site = *pc;
         if (FinishDirectWait(cpu, site, *steps, cap, result))
             return true;
-        if (site == 0x808290u || site == 0x808808u || site == 0x808817u || site == 0x808826u) {
-            const uint32_t target = site == 0x808290u ? 0x8087fcu : 0x80882eu;
+        if (site == 0x808290u || site == 0x808808u || site == 0x808817u || site == 0x808826u ||
+            site == 0x83f9a5u) {
+            const uint32_t target = site == 0x83f9a5u ? 0x83f9adu :
+                site == 0x808290u ? 0x8087fcu : 0x80882eu;
             const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, 2u,
                 steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
             if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
@@ -6901,11 +6941,18 @@ static bool ResumeDirectReloadTilemap(CpuState *cpu, uint32_t *pc, long *steps,
         registers.write_word = bridge_bus_write_word;
         uint8_t opcode;
         if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
-            opcode == 0xfcu || opcode == 0x40u)
+            opcode == 0x40u || (opcode == 0xfcu && !ReloadOamShapeCallMatches(&registers, site, opcode)))
             return false;
-        if ((opcode == 0x20u || opcode == 0x22u) && site != 0x83865du && site != 0x838664u &&
-            site != 0x80ee30u && site != 0x80ee75u)
-            return false;
+        if (opcode == 0x20u || opcode == 0x22u) {
+            switch (site) {
+            case 0x83865du: case 0x838664u: case 0x83866du:
+            case 0x80ee30u: case 0x80ee75u: case 0x80ee99u: case 0x80eeb5u:
+            case 0x83a4fau: case 0x83a4fdu:
+                break;
+            default:
+                return false;
+            }
+        }
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap, write_epoch,
             dynamic_epoch, RunDirectReloadTilemapSpan);
     }
