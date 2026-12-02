@@ -5155,9 +5155,14 @@ static int RunEventTimerLongReturn(Interp816 *registers, uint32_t site, uint8_t 
 }
 
 static bool MapHeaderEventTimerFrame(const CpuState *cpu, uint16_t stack) {
-    return cpu->ram && stack == 0x1ff5u &&
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x83b66au &&
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 6u) == 0x838542u;
+    if (!cpu->ram || (stack != 0x1ff5u && stack != 0x1ff0u) ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x83b66au)
+        return false;
+    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 6u);
+    if (stack == 0x1ff5u)
+        return caller == 0x838542u;
+    return caller == 0x83863du &&
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 11u) == 0x838599u;
 }
 
 static bool MapInstallEventTimerFrame(const CpuState *cpu, uint16_t stack) {
@@ -5731,10 +5736,12 @@ static bool ResumeDirectMapHeaderTimer(CpuState *cpu, uint32_t *pc, long *steps,
     if (*pc != 0x80cbaeu || cpu->PB != 0x80u || cpu->DB != 0x7eu ||
         !MapHeaderEventTimerFrame(cpu, cpu->S))
         return false;
+    const uint16_t header_stack = cpu->S + 3u;
+    const uint32_t header_return = Lufia2DecompStackLongReturn(cpu->ram + header_stack + 3u);
     if (ResumeDirectFieldEventTimer(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
-    if (*pc != 0x83b66bu || cpu->PB != 0x83u || cpu->S != 0x1ff8u ||
-        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 3u) != 0x838542u)
+    if (*pc != 0x83b66bu || cpu->PB != 0x83u || cpu->S != header_stack ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 3u) != header_return)
         return false;
 
     static const uint8_t opcodes[] = {0xabu, 0x28u, 0x6bu};
@@ -5755,7 +5762,7 @@ static bool ResumeDirectMapHeaderTimer(CpuState *cpu, uint32_t *pc, long *steps,
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }
-    assert(*pc == 0x838543u && cpu->S == 0x1ffdu);
+    assert(*pc == header_return + 1u && cpu->S == header_stack + 5u);
     return false;
 }
 
@@ -6328,11 +6335,16 @@ static bool ResumeDirectMapFadeComplete(CpuState *cpu, uint32_t *pc, long *steps
         {0x83857au, 0x0692u, 0x8du, 3u, 4u},
         {0x83857du, 0x066au, 0x8du, 3u, 4u},
         {0x838580u, 0x83a746u, 0x22u, 4u, 8u},
+        {0x838592u, 0x80f821u, 0x22u, 4u, 8u},
+        {0x838596u, 0x8385dcu, 0x22u, 4u, 8u},
     };
     for (unsigned index = 0u; index < sizeof setup / sizeof setup[0]; ++index) {
         const uint32_t site = setup[index].site;
         const uint8_t opcode = setup[index].opcode;
         const unsigned length = setup[index].length;
+        if (site == 0x838592u && *pc == 0x838584u &&
+            ResumeDirectMapTransitionActorFlags(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
         /* Paired long calls can leave PB set to the child bank until the next boundary. */
         const uint8_t return_bank = index && setup[index - 1u].opcode == 0x22u
             ? (uint8_t)(setup[index - 1u].operand >> 16) : 0x83u;
@@ -6416,9 +6428,14 @@ static bool ResumeDirectMapFadeComplete(CpuState *cpu, uint32_t *pc, long *steps
             if (site == 0x838580u && child == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x83a746u) {
                 if (ResumeDirectSceneFinePosition(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                     return true;
-                return ResumeDirectMapTransitionActorFlags(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+                if (*pc == 0x838584u)
+                    continue;
+                return false;
             }
 #endif
+            if (site == 0x838596u && child == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x80cbaeu &&
+                cpu->S == 0x1ff0u)
+                return ResumeDirectMapHeaderTimer(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
             if (child != DIRECT_FIELD_CALL_NEXT)
                 return false;
             continue;
@@ -6438,7 +6455,7 @@ static bool ResumeDirectMapFadeComplete(CpuState *cpu, uint32_t *pc, long *steps
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }
-    return ResumeDirectMapTransitionActorFlags(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    return false;
 }
 
 static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long *steps,
