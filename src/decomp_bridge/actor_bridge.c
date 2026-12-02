@@ -22559,3 +22559,13 @@ bool Lufia2DecompActorScenePresentationHookOwned(uint32_t pc, InterpPreOpcodeHoo
     return false;
 #endif
 }
+
+bool Lufia2DecompActorSceneValueHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_ACTOR_SCENE_VALUE_STEPS)
+    return SceneValueHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
