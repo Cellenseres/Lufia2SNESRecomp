@@ -5522,6 +5522,79 @@ static int RunDirectRecoveryTriggerCall(Interp816 *registers, uint32_t site, uin
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x008381c6u, false, true, true);
 }
 
+static int RunDirectRecoveryTailOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    if (opcode == 0x6bu)
+        return Lufia2DecompRunReturn(registers, site, opcode, true, registers->mf, true);
+    return Lufia2DecompRunNativeRomControl(registers, site, opcode);
+}
+
+static bool ResumeDirectRecoveryTail(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x8381b6u || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+        !cpu->ram || !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
+        stack < 0x1f20u || stack > 0x1ffbu ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 2u) != 0x838512u ||
+        interp_owner_crossed(stack + 4u))
+        return false;
+
+    const DirectFieldCallFlow effects = RunDirectFieldCall(cpu, pc, 0x83aeb5u, 2u,
+        steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryTailOpcode);
+    if (effects == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (effects != DIRECT_FIELD_CALL_NEXT || *pc != 0x8381b9u || cpu->S != stack)
+        return false;
+
+    static const struct {
+        uint32_t site, operand;
+        uint8_t opcode, length, cycles;
+    } tail[] = {
+        {0x8381b9u, 0x17acu, 0xadu, 3u, 4u},
+        {0x8381bcu, 0xffu, 0xc9u, 2u, 2u},
+        {0x8381beu, 4u, 0xf0u, 2u, 2u},
+        {0x8381c0u, 0x80953bu, 0x22u, 4u, 8u},
+        {0x8381c4u, 0u, 0x28u, 1u, 4u},
+        {0x8381c5u, 0u, 0x6bu, 1u, 6u},
+    };
+    for (unsigned index = 0u; index < sizeof tail / sizeof tail[0]; ++index) {
+        const uint32_t site = tail[index].site;
+        if (*pc > site)
+            continue;
+        const uint8_t opcode = tail[index].opcode;
+        const unsigned length = tail[index].length;
+        if (*pc != site || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+            (site < 0x8381c5u && !cpu->m_flag) ||
+            cpu->S != stack + (site == 0x8381c5u) ||
+            !DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
+            return false;
+        if (opcode == 0x22u) {
+            const DirectFieldCallFlow sound = RunDirectFieldCall(cpu, pc, tail[index].operand, 3u,
+                steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryTailOpcode);
+            if (sound == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (sound != DIRECT_FIELD_CALL_NEXT)
+                return false;
+            continue;
+        }
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
+        if (!cart)
+            return false;
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (cart->rom[offset + byte] != (uint8_t)(tail[index].operand >> (8u * (byte - 1u))))
+                return false;
+        const unsigned cycles = tail[index].cycles + (opcode == 0xf0u && registers.z);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, cycles,
+            steps, write_epoch, dynamic_epoch, RunDirectRecoveryTailOpcode);
+        *pc = (uint32_t)registers.k << 16 | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+
 static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = 0x83bb93u;
@@ -5578,6 +5651,8 @@ static bool ResumeDirectRecoveryActorSlotStart(CpuState *cpu, uint32_t *pc, long
                     return true;
 #endif
             }
+            if (ResumeDirectRecoveryTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
             return FinishDirectWait(cpu, *pc, *steps, cap, result);
         }
         return false;
