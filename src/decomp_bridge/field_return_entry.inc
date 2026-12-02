@@ -6146,6 +6146,8 @@ static bool RunDirectEventTimerScan(CpuState *cpu, uint32_t *pc, long *steps,
         ++*steps;
         if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
             return true;
+        if (scan[index].site == 0x80cbf6u)
+            break;
     }
     return false;
 }
@@ -6515,7 +6517,8 @@ static void RunDirectEventTimerRestore(CpuState *cpu, uint32_t *pc, long *steps,
 
 static bool RunDirectEventTimerBody(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, bool owned_active_slot, int *result) {
-    const unsigned phases = owned_active_slot ? 18u : 12u;
+    /* Allow one load and tail per slot, plus the start of the final scan. */
+    const unsigned phases = owned_active_slot ? 18u : 17u;
     for (unsigned phase = 0u; phase < phases; ++phase) {
         if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
             return true;
