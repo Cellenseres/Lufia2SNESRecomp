@@ -9,8 +9,13 @@ static int RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opco
         return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x80c21au, false, true, registers->xf);
     case 0x809d2eu:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c1fdu, false);
-    case 0x809d22u: case 0x809d32u: case 0x809e45u: case 0x809e4eu:
+    case 0x809d22u: case 0x809d32u: case 0x809e2cu:
+    case 0x809e45u: case 0x809e4eu:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c0b7u, false);
+    case 0x809dcdu:
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c1dfu, true);
+    case 0x809dd5u:
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x809ddbu, false);
     case 0x809d3bu:
         return Lufia2DecompRunIndirectControlOpcode(registers, site, opcode);
     case 0x809e3fu:
@@ -29,6 +34,7 @@ static int RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opco
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x848766u, true);
     case 0x80c101u:
     case 0x80bd6bu:
+    case 0x809df9u:
     case 0x809cb7u:
     case 0x809db2u:
         return Lufia2DecompRunReturn(registers, site, opcode,
@@ -120,6 +126,12 @@ static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
     return true;
 }
 
+static int RunDirectTextSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
+    (void)opcode;
+    return Lufia2RunNativeContinuation(registers, cpu, pc, dynamic_epoch, write_epoch, true, budget, steps);
+}
+
 static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
     long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     static const DirectFieldTextStep local[] = {
@@ -139,6 +151,10 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         {0x809d28u, 0x0000u, 0xebu, 1u, 3u},
         {0x809d29u, 0x0002u, 0xa9u, 2u, 2u},
         {0x809d2bu, 0x0126u, 0x82u, 3u, 4u},
+        {0x809dd1u, 0xffdcu, 0x82u, 3u, 4u},
+        {0x809dd5u, 0x9ddbu, 0x20u, 3u, 6u},
+        {0x809dd8u, 0xff25u, 0x82u, 3u, 4u},
+        {0x809df9u, 0x0000u, 0x60u, 1u, 6u},
         {0x809dfau, 0x0000u, 0xb9u, 3u, 5u},
         {0x809dfdu, 0x000cu, 0x30u, 2u, 2u},
         {0x809e0bu, 0x0008u, 0xa9u, 2u, 2u},
@@ -229,7 +245,8 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         uint8_t frame_size;
     } calls[] = {
         {0x809d22u, 0x80c0b7u, 2u}, {0x809d2eu, 0x80c1fdu, 2u},
-        {0x809d32u, 0x80c0b7u, 2u}, {0x809e45u, 0x80c0b7u, 2u},
+        {0x809d32u, 0x80c0b7u, 2u}, {0x809e2cu, 0x80c0b7u, 2u},
+        {0x809e45u, 0x80c0b7u, 2u}, {0x809dcdu, 0x80c1dfu, 3u},
         {0x809e4eu, 0x80c0b7u, 2u},
         {0x80bcf2u, 0x80c56eu, 2u}, {0x80bcffu, 0x80c0b7u, 2u},
         {0x80bd38u, 0x80c7c2u, 3u}, {0x80bd31u, 0x848766u, 3u}
@@ -283,6 +300,23 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
             return flow;
         }
 
+        if (*pc == 0x809db3u || *pc == 0x809dcau || *pc == 0x809ddbu ||
+            *pc == 0x809e27u || *pc == 0x809e2fu) {
+            uint8_t opcode;
+            if (!cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+                !Lufia2DecompIsWramByte((uint32_t)cpu->DB << 16 | 0x1251u) ||
+                !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, step_cap) ||
+                !Lufia2FindNativeOpcode(cpu, *pc, &opcode))
+                return DIRECT_FIELD_CALL_HANDOFF;
+            Interp816 registers = DirectFieldRegisters(cpu, *pc);
+            if (BoundarySkipsInstruction(&registers))
+                return DIRECT_FIELD_CALL_HANDOFF;
+            registers.write_word = bridge_bus_write_word;
+            RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, step_cap,
+                write_epoch, dynamic_epoch, RunDirectTextSpan);
+            continue;
+        }
+
         unsigned step = 0;
         for (; step < sizeof local / sizeof local[0] && local[step].site != *pc; ++step) {}
         if (step == sizeof local / sizeof local[0])
@@ -300,11 +334,14 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
             (*pc == 0x809db1u && cpu->S != field_stack - 1u) ||
             (*pc == 0x809db2u && (cpu->S != field_stack ||
               Lufia2DecompStackLongReturn(cpu->ram + field_stack + 1u) != 0x838076u)) ||
+            (*pc == 0x809df9u && (cpu->S != field_stack - 4u ||
+              cpu->ram[cpu->S + 1u] != 0xd7u || cpu->ram[cpu->S + 2u] != 0x9du)) ||
             (*pc == 0x80bd6bu && (cpu->S != field_stack - 4u ||
               cpu->ram[cpu->S + 1u] != 0x07u || cpu->ram[cpu->S + 2u] != 0xbdu)) ||
             !RunDirectTextStep(cpu, &local[step], pc, steps, step_cap, write_epoch, dynamic_epoch))
             return DIRECT_FIELD_CALL_HANDOFF;
-        if (dispatch_only && *pc != 0x809d4cu && *pc != 0x809e3cu && *pc != 0x809e45u &&
+        if (dispatch_only && *pc != 0x809d4cu && *pc != 0x809db3u && *pc != 0x809dd5u &&
+            *pc != 0x809e3cu && *pc != 0x809e45u &&
             *pc != 0x809e4eu && *pc != 0x809dfau) {
             if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
                 return DIRECT_FIELD_CALL_FINISHED;
