@@ -9307,7 +9307,17 @@ static bool ResumeDirectStatusItemRequestReturn(CpuState *cpu, uint32_t *pc, lon
         RunDirectStatusItemNearReturn);
     *pc = ((uint32_t)registers.k << 16) | registers.pc;
     ++*steps;
-    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != 0x838092u || cpu->S != 0x1fffu)
+        return false;
+    if (RunDirectFieldFrameEnd(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+    if (*pc == 0x838004u)
+        return RunDirectFieldWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+    return false;
 }
 
 static int RunDirectStatusItemCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
