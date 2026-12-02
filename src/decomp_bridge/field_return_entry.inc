@@ -324,7 +324,7 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     if (site == 0x83c0efu)
         owns_hook = Lufia2DecompPlayerStepHookOwned;
 #endif
-    if (site == 0x83bba5u || site == 0x83bbcfu || site == 0x83bbd1u)
+    if (site == 0x83bba5u || site == 0x83bbcfu || site == 0x83bbd1u || site == 0x83bbdau)
         owns_hook = Lufia2DecompActorSlotPhaseHookOwned;
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
@@ -964,6 +964,9 @@ static DirectFieldCallFlow RunDirectPlayerSlotContinuation(CpuState *cpu, uint32
 }
 #endif
 
+static bool RunDirectActorSlotFinish(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch);
+
 static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t parent_stack = cpu->S;
@@ -1010,7 +1013,8 @@ static DirectFieldCallFlow RunDirectActorSlotCalls(CpuState *cpu, uint32_t *pc, 
             return DIRECT_FIELD_CALL_HANDOFF;
         case 0x83bbdau:
             if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompActorSlotPhaseHookOwned))
+                    Lufia2DecompActorSlotPhaseHookOwned) &&
+                !RunDirectActorSlotFinish(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch))
                 return DIRECT_FIELD_CALL_HANDOFF;
             continue;
         case 0x83bbbcu:
@@ -4890,6 +4894,30 @@ static void RunDirectAccountedSpan(CpuState *cpu, Interp816 *registers, uint32_t
 }
 
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+static int RunDirectActorSlotFinishSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
+    (void)opcode;
+    return Lufia2RunNativeContinuation(registers, cpu, pc, dynamic_epoch, write_epoch, true, budget, steps);
+}
+
+static bool RunDirectActorSlotFinish(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    if (!cpu->m_flag || !cpu->x_flag || cpu->DB != 0x83u || cpu->D || cpu->_flag_D)
+        return false;
+    while (*pc == 0x83bbdau || *pc == 0x83bbe0u || *pc == 0x83bbe6u) {
+        uint8_t opcode;
+        if (!DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap) ||
+            !Lufia2FindNativeOpcode(cpu, *pc, &opcode))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, *pc);
+        if (BoundarySkipsInstruction(&registers))
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, RunDirectActorSlotFinishSpan);
+    }
+    return *pc == 0x83bbf2u;
+}
+
 static bool ResumeDirectReloadCaller(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 #endif
