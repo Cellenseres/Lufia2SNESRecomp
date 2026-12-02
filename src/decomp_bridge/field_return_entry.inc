@@ -1382,7 +1382,7 @@ static bool RunDirectFieldWait(CpuState *cpu, uint32_t *pc, long *steps, long st
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t caller_stack = cpu->S;
     const uint16_t return_word = (uint16_t)(*pc + 2u);
-    const bool fade = *pc == 0x83affdu;
+    const bool fade = *pc == 0x83afe0u || *pc == 0x83affdu;
     const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x83900cu, 2u,
         steps, step_cap, write_epoch, dynamic_epoch, result,
         fade ? Lufia2DecompRunRomCall : Lufia2DecompRunFieldFrameBoundary);
@@ -10263,7 +10263,8 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         if (frame == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
-        if (frame == DIRECT_FIELD_CALL_NEXT && *pc == 0x83affdu && cpu->S == 0x1ffbu)
+        if (frame == DIRECT_FIELD_CALL_NEXT &&
+            (*pc == 0x83afe0u || (*pc == 0x83affdu && cpu->S == 0x1ffbu)))
             return RunDirectFieldWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 #endif
         return false;
