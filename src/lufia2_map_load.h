@@ -10,6 +10,7 @@
  * These hooks observe the original loader instead; they do not change guest
  * behavior. */
 void Lufia2MapLoadInstallHooks(void);
+bool Lufia2MapLoadCanCommitDirectly(void);
 
 /* Call once per prepared video frame, before the readiness query. */
 void Lufia2MapLoadFrame(void);

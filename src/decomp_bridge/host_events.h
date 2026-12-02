@@ -31,6 +31,8 @@ void Lufia2DecompSetMapLoadBeginEvent(Lufia2DecompMapLoadEvent callback);
 void Lufia2DecompSetMapLoadCommittedEvent(Lufia2DecompMapLoadEvent callback);
 void Lufia2DecompMapLoadBegin(CpuState *cpu, uint32_t pc);
 void Lufia2DecompMapLoadCommitted(CpuState *cpu, uint32_t pc);
+void Lufia2DecompMapLoadCommitBoundary(CpuState *cpu, uint32_t pc);
+bool Lufia2DecompMapLoadCommitMatches(Lufia2DecompMapLoadEvent builtin);
 
 typedef enum Lufia2DecompGameFileOperation {
     LUFIA2_DECOMP_GAME_FILE_LOAD,

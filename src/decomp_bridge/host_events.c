@@ -164,7 +164,12 @@ static void InterpreterMapBegin(CpuState *cpu, uint32_t pc) {
     Lufia2DecompMapLoadBegin(cpu, pc);
 }
 
-static void InterpreterMapCommitted(CpuState *cpu, uint32_t pc) {
+bool Lufia2DecompMapLoadCommitMatches(Lufia2DecompMapLoadEvent builtin) {
+    return !map_load_committed_event.count ||
+        (map_load_committed_event.count == 1u && map_load_committed_event.callbacks[0] == builtin);
+}
+
+void Lufia2DecompMapLoadCommitBoundary(CpuState *cpu, uint32_t pc) {
     const uint8_t loaded = interpreter_map_loading;
     interpreter_map_loading = 0;
     if (loaded && cpu->S == interpreter_map_return_stack)
@@ -175,7 +180,7 @@ static void InstallInterpreterMapEvents(void) {
     /* The skip path shares B580; a new entry also cancels stale loads. */
     interp_bridge_set_pre_opcode_hook(0x83b53bu, InterpreterMapEntered);
     interp_bridge_set_pre_opcode_hook(0x83b548u, InterpreterMapBegin);
-    interp_bridge_set_pre_opcode_hook(0x83b580u, InterpreterMapCommitted);
+    interp_bridge_set_pre_opcode_hook(0x83b580u, Lufia2DecompMapLoadCommitBoundary);
 }
 
 void Lufia2DecompSetMapLoadBeginEvent(Lufia2DecompMapLoadEvent callback) {

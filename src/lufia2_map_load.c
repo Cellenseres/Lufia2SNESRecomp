@@ -70,6 +70,10 @@ void Lufia2MapLoadInstallHooks(void) {
     Lufia2DecompSetMapLoadCommittedEvent(MapLoadCommit);
 }
 
+bool Lufia2MapLoadCanCommitDirectly(void) {
+    return Lufia2DecompMapLoadCommitMatches(MapLoadCommit);
+}
+
 void Lufia2MapLoadFrame(void) {
     const uint8_t field = g_ram[LUFIA2_CURRENT_MAP];
     if (s_loading || !MapFieldIsPending()) {

@@ -1,3 +1,6 @@
+#include "decomp_bridge/host_events.h"
+#include "lufia2_map_load.h"
+
 static bool Lufia2DecompRunDirectFieldReturn(CpuState *cpu, uint32_t *pc, long *steps, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
     (void)cpu;
@@ -197,9 +200,15 @@ bool Lufia2DecompBattleQueueHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 bool Lufia2DecompTurnDisplayRegionHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 #endif
 
+static bool MapLoadCommitHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return pc == 0x83b580u && hook == Lufia2DecompMapLoadCommitBoundary;
+}
+
 static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
     bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
+    if (site == 0x83b580u)
+        owns_hook = MapLoadCommitHookOwned;
 #if defined(LUFIA2_HAVE_NATIVE_TURN_DISPLAY_STEPS)
     if (site == 0x00859ddau)
         owns_hook = Lufia2DecompTurnDisplayRegionHookOwned;
@@ -461,7 +470,7 @@ static bool ResumeDirectActorRecord(CpuState *cpu, uint32_t *pc, long *steps,
         {0xab60u, 0x6bu, 0u, 1u, 6u},
     };
     if (cpu->PB != 0x83u || cpu->S + 3u != parent_stack || !cpu->m_flag ||
-        cpu->x_flag != (return_pc == 0x83bba5u) || cpu->D || cpu->_flag_D ||
+        cpu->x_flag != (return_pc == 0x83bba5u || return_pc == 0x83a852u) || cpu->D || cpu->_flag_D ||
         Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) + 1u != return_pc)
         return false;
     RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
@@ -5840,6 +5849,36 @@ static bool ResumeDirectMapInitialSceneRecord(CpuState *cpu, uint32_t *pc, long 
         tail, sizeof tail / sizeof tail[0]);
 }
 
+static bool ResumeDirectMapInstallCommit(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t site = 0x83b580u;
+    if (*pc != site || cpu->S != 0x1ffau ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x838554u ||
+        !Lufia2MapLoadCanCommitDirectly() ||
+        !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+        return false;
+
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned offset;
+    if (!Lufia2DecompPlainRomOpcode(&registers, site, 0x6bu, 1u, &offset))
+        return false;
+
+    const uint32_t key = site & 0x7fffffu;
+    for (unsigned link = s_pre_opcode_hook_heads[key >> 8]; link;
+         link = s_pre_opcode_hook_next[link - 1u]) {
+        if (s_pre_opcode_hooks[link - 1u].pc24 == key) {
+            Lufia2DecompMapLoadCommitBoundary(cpu, site);
+            break;
+        }
+    }
+    RunDirectFieldBoundary(cpu, &registers, site, 0x6bu, 6u,
+        steps, write_epoch, dynamic_epoch, RunEventTimerLongReturn);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    assert(*pc == 0x838555u && cpu->S == 0x1ffdu);
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
 static bool ResumeDirectMapInstallTimer(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc != 0x80cbaeu || cpu->PB != 0x80u || cpu->DB != 0x80u ||
@@ -5879,10 +5918,11 @@ static bool ResumeDirectMapInstallTimer(CpuState *cpu, uint32_t *pc, long *steps
 
     static const MapTailStep map_return[] = {
         {0x83b57fu, 0u, 0x28u, 1u, 4u},
-        {0x83b580u, 0u, 0x6bu, 1u, 6u},
     };
-    return RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
-        map_return, sizeof map_return / sizeof map_return[0]);
+    if (RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            map_return, sizeof map_return / sizeof map_return[0]))
+        return true;
+    return ResumeDirectMapInstallCommit(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
 static bool ResumeDirectMapFadeComplete(CpuState *cpu, uint32_t *pc, long *steps,
@@ -5986,6 +6026,12 @@ static bool ResumeDirectMapFadeComplete(CpuState *cpu, uint32_t *pc, long *steps
                     return true;
                 if (*pc == 0x838555u)
                     continue;
+            }
+            if (site == 0x83855eu && child == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x83ab4fu &&
+                cpu->S == 0x1ff6u &&
+                Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 5u) == 0x838561u) {
+                ResumeDirectActorRecord(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x1ff9u, 0x83a852u);
+                return FinishDirectWait(cpu, *pc, *steps, cap, result);
             }
             if (child != DIRECT_FIELD_CALL_NEXT)
                 return false;
