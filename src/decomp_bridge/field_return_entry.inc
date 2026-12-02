@@ -1419,6 +1419,9 @@ static bool RunDirectFieldWait(CpuState *cpu, uint32_t *pc, long *steps, long st
 
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool ResumeDirectFieldStatusRequest(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
 static bool ResumeDirectFieldFrameTail(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (cpu->S != 0x1fffu)
@@ -1428,8 +1431,14 @@ static bool ResumeDirectFieldFrameTail(CpuState *cpu, uint32_t *pc, long *steps,
             steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFieldFrameBoundary);
         if (idle == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
-        if (idle != DIRECT_FIELD_CALL_NEXT)
-            return false;
+        if (idle != DIRECT_FIELD_CALL_NEXT) {
+            if (idle != DIRECT_FIELD_CALL_HANDOFF)
+                return false;
+            if (ResumeDirectFieldStatusRequest(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if (*pc != 0x838092u)
+                return false;
+        }
     }
     if (RunDirectFieldFrameEnd(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
@@ -9405,6 +9414,29 @@ static int RunDirectStatusItemNearReturn(Interp816 *registers, uint32_t site, ui
     return Lufia2DecompRunReturn(registers, site, opcode, false, true, true);
 }
 
+static bool ResumeDirectFieldStatusRequest(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x838103u || cpu->S != 0x1ffdu || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+        !cpu->ram || !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
+        cpu->ram[0x1ffeu] != 0x91u || cpu->ram[0x1fffu] != 0x80u)
+        return false;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            0x838103u, 0x83812du))
+        return true;
+    if (*pc != 0x83812du || cpu->S != 0x1ffdu || !cpu->m_flag || !cpu->x_flag ||
+        interp_owner_crossed(cpu->S + 2u) || !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned offset;
+    if (!Lufia2DecompPlainRomOpcode(&registers, *pc, 0x60u, 1u, &offset))
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, *pc, 0x60u, 6u,
+        steps, write_epoch, dynamic_epoch, RunDirectStatusItemNearReturn);
+    *pc = (uint32_t)registers.k << 16 | registers.pc;
+    ++*steps;
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
 static bool ResumeDirectStatusItemRequestReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     /* The paired return can leave the child's program bank cached. */
@@ -9871,8 +9903,14 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         return RunDirectFieldRegionScriptCall(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     }
 #endif
-    if (*pc == 0x008380cdu)
-        return RunDirectFieldIdleBody(cpu, pc, steps, interp_step_cap(), write_epoch, dynamic_epoch, result);
+    if (*pc == 0x008380cdu) {
+        const long cap = interp_step_cap();
+        if (RunDirectFieldIdleBody(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        return *pc == 0x83808fu && cpu->PB == 0x83u && cpu->DB == 0x83u &&
+            cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D &&
+            ResumeDirectFieldFrameTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    }
     if (*pc == 0x83afe3u || *pc == 0x83b000u) {
         const long cap = interp_step_cap();
         if (RunDirectFieldFadeDecision(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
