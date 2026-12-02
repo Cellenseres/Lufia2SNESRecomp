@@ -385,6 +385,7 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
           (site == 0x838642u && target == 0x83ab61u) ||
           (site == 0x838645u && target == 0x80ef8eu) ||
           (site == 0x80efafu && target == 0x80f2f3u) ||
+          (site == 0x80f058u && target == 0x808e9du) ||
           (site == 0x828b39u && target == 0x82c627u) ||
           (site == 0x828b3cu && target == 0x868b55u)))
         return DIRECT_FIELD_CALL_DECLINED;
@@ -4659,7 +4660,7 @@ static void RunDirectAccountedSpan(CpuState *cpu, Interp816 *registers, uint32_t
     s_interp_bus_cycles = 0u;
     s_interp_bus_timing_active = 1;
     cpu->coprocessor_master_cycles = cpu->master_cycles;
-    if (!run_span(registers, cpu, site, opcode, *dynamic_epoch,
+    if (!run_span || !run_span(registers, cpu, site, opcode, *dynamic_epoch,
             *write_epoch, (unsigned)(cap - *steps), steps)) {
         const unsigned cycles = Lufia2RunCompiledInstruction(registers, opcode);
         Lufia2SpanAccountInstruction(cpu, cycles);
@@ -4676,6 +4677,9 @@ static void RunDirectAccountedSpan(CpuState *cpu, Interp816 *registers, uint32_t
     *pc = ((uint32_t)registers->k << 16) | registers->pc;
     ++*steps;
 }
+
+static bool ResumeDirectMapTilesetUpload(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 
 static bool ResumeMapReloadDecompression(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
@@ -4729,8 +4733,15 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     (void)result;
     return false;
 #else
-    if (*pc >= 0x808eefu && *pc <= 0x808f92u)
-        return ResumeMapReloadDecompression(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+    if (*pc >= 0x808eefu && *pc <= 0x808f92u) {
+        if (ResumeMapReloadDecompression(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        return ResumeDirectMapTilesetUpload(cpu, pc, steps, interp_step_cap(),
+            write_epoch, dynamic_epoch, result);
+    }
+    if (*pc >= 0x80f05cu && *pc < 0x80f081u)
+        return ResumeDirectMapTilesetUpload(cpu, pc, steps, interp_step_cap(),
+            write_epoch, dynamic_epoch, result);
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK)
     if (*pc == 0x85ec9au) {
         const bool finished = RunDirectBattleInput(cpu, pc, steps, write_epoch, dynamic_epoch, result);
@@ -6404,6 +6415,66 @@ static bool ResumeDirectMapTransitionActorFlags(CpuState *cpu, uint32_t *pc, lon
     return false;
 }
 
+static bool RunDirectMapGraphicsInstructions(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    uint32_t begin, uint32_t end) {
+    while (*pc >= begin && *pc < end) {
+        if (!DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, *pc);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, *pc, &opcode) ||
+            opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu ||
+            opcode == 0x60u || opcode == 0x6bu || opcode == 0x40u)
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+
+static bool ResumeDirectMapGraphicsIndex(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x80efb3u || cpu->S != 0x1feeu || cpu->PB != 0x80u || cpu->DB != 0x80u ||
+        !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff6u) != 0x838648u ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffbu) != 0x838599u)
+        return false;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            0x80efb3u, 0x80f058u))
+        return true;
+    if (*pc != 0x80f058u || cpu->S != 0x1feeu || cpu->PB != 0x80u || cpu->DB != 0x80u)
+        return false;
+    const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, 0x808e9du, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+    if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (child != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x808e9du || cpu->S != 0x1febu)
+        return false;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            0x808e9du, 0x808eefu))
+        return true;
+    if (*pc >= 0x808eefu && *pc <= 0x808f92u &&
+        ResumeMapReloadDecompression(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    return ResumeDirectMapTilesetUpload(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+}
+
+static bool ResumeDirectMapTilesetUpload(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc < 0x80f05cu || *pc >= 0x80f081u ||
+        cpu->S != 0x1feeu || cpu->PB != 0x80u || cpu->DB != 0x80u ||
+        !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff6u) != 0x838648u ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffbu) != 0x838599u)
+        return false;
+    return RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+        write_epoch, dynamic_epoch, result, 0x80f05cu, 0x80f081u);
+}
+
 static bool ResumeDirectMapReloadGraphics(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc != 0x838645u || cpu->S != 0x1ff8u || cpu->PB != 0x83u || cpu->DB != 0x83u ||
@@ -6484,13 +6555,15 @@ static bool ResumeDirectMapReloadGraphics(CpuState *cpu, uint32_t *pc, long *ste
         {0x80f334u, 0x2132u, 0x8du, 3u, 4u},
         {0x80f337u, 0x0u, 0x6bu, 1u, 6u},
     };
-    if (*pc == 0x80f2f9u)
-        return RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
-            custom_display, sizeof custom_display / sizeof custom_display[0]);
-    if (*pc == 0x80f321u)
-        return RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
-            default_display, sizeof default_display / sizeof default_display[0]);
-    return false;
+    if (*pc == 0x80f2f9u &&
+        RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            custom_display, sizeof custom_display / sizeof custom_display[0]))
+        return true;
+    if (*pc == 0x80f321u &&
+        RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            default_display, sizeof default_display / sizeof default_display[0]))
+        return true;
+    return ResumeDirectMapGraphicsIndex(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
 static bool ResumeDirectMapReloadClears(CpuState *cpu, uint32_t *pc, long *steps,
