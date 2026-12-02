@@ -7,6 +7,10 @@ static bool BattleDisplayHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
         hook == ActorBridgeBattleDisplayBlock;
 }
 
+bool Lufia2DecompBattleDisplayHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return BattleDisplayHookOwned(pc, hook);
+}
+
 static bool BattleDisplayClockSupported(const CpuState *cpu, uint32_t entry) {
     if (!BattleDisplayHookOwned(entry, ActorBridgeBattleDisplayBlock) ||
         cpu != &g_cpu || !cpu->ram || cpu->D || cpu->_flag_D ||
