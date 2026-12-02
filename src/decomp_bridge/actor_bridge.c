@@ -4197,6 +4197,10 @@ static bool ActorBridgePollRun(CpuState *cpu, uint32_t entry,
 static void ActorBridgeTransitionPoll(CpuState *cpu, uint32_t entry);
 
 #if defined(LUFIA2_HAVE_NATIVE_SCENE_WAITS)
+bool Lufia2DecompMapTransitionPollHookOwned(uint32_t pc, void (*hook)(CpuState *, uint32_t)) {
+    return pc == 0x8385afu && hook == ActorBridgeTransitionPoll;
+}
+
 static const uint32_t scene_wait_pcs[] = {0x8eb2bdu, 0x8eb2c0u, 0x8eb2e6u, 0x8eb2e9u};
 
 static void ActorBridgeSceneWait(CpuState *cpu, uint32_t pc) {
