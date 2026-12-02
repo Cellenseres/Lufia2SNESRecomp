@@ -4795,6 +4795,16 @@ bool Lufia2DecompFieldRebuildHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #endif
 }
 
+bool Lufia2DecompTilemapStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_TILEMAP_STEPS)
+    return NmiTilemapStepHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
+
 void Lufia2DecompInstallFrameReturnHooks(void) {
 #if defined(LUFIA2_HAVE_NATIVE_ACTOR_SCENE_VALUE_STEPS)
     static const uint32_t scene_value_entries[] = {0x83a92cu, 0x83a961u};
