@@ -4967,19 +4967,39 @@ static bool ResumeDirectMapObjectPass(CpuState *cpu, uint32_t *pc, long *steps,
 static bool ResumeDirectMapTilesetUpload(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 
+static uint16_t MapDecompressEpilogueStack(uint32_t pc, uint16_t stack) {
+    /* Reference copies save an index above the decompression frame. */
+    if ((pc >= 0x808f5fu && pc <= 0x808f6au) ||
+        (pc >= 0x808f72u && pc <= 0x808f90u) ||
+        (pc >= 0x808f39u && pc <= 0x808f3eu))
+        return stack + 2u;
+    if (pc == 0x808f22u || pc == 0x808f23u)
+        return stack - (pc - 0x808f21u);
+    return stack;
+}
+
 static bool ResumeMapReloadDecompression(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const bool restoring = *pc >= 0x808f21u && *pc <= 0x808f23u;
     if (cpu->PB != 0x80u || cpu->D || cpu->_flag_D ||
         (!restoring && (cpu->DB != 0x7eu || cpu->x_flag)) ||
         !cpu->ram || cpu->S < 0x1f03u || cpu->S > 0x1ff8u ||
-        Lufia2DecompStackLongReturn(cpu->ram + 0x1fecu) != 0x80f05bu ||
-        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffbu) != 0x838599u ||
         !g_snes || s_interp_bridge_depth != 1 || s_lle_sched_depth != 1 ||
         itrace_enabled() || s_interp_pctrace || g_interp_bridge_pc_hook ||
         Lufia2NativeObserversActive() || getenv("SNESRECOMP_INTERP_DTRACE") ||
         getenv("SNESRECOMP_WLOG_STATE") || getenv("SNESRECOMP_NO_POLLGATE"))
         return false;
+
+    const bool reload = Lufia2DecompStackLongReturn(cpu->ram + 0x1fecu) == 0x80f05bu &&
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffbu) == 0x838599u;
+    const uint16_t epilogue_stack = reload ? 0x1fe9u : MapDecompressEpilogueStack(*pc, cpu->S);
+    if (!reload) {
+        if (epilogue_stack > 0x1ffau)
+            return false;
+        const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + epilogue_stack + 3u);
+        if (caller != 0x80f05bu && caller != 0x8195e9u)
+            return false;
+    }
 
     const long cap = interp_step_cap();
     while (*pc >= 0x808eefu && *pc <= 0x808f92u) {
@@ -4987,7 +5007,7 @@ static bool ResumeMapReloadDecompression(CpuState *cpu, uint32_t *pc, long *step
         if (FinishDirectWait(cpu, site, *steps, cap, result))
             return true;
         if (!DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap) ||
-            (site >= 0x808f21u && site <= 0x808f23u && cpu->S != 0x1fe9u + (site - 0x808f21u)))
+            (site >= 0x808f21u && site <= 0x808f23u && cpu->S != epilogue_stack + (site - 0x808f21u)))
             return false;
         if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
                 Lufia2DecompDecompressHookOwned))
@@ -4998,7 +5018,8 @@ static bool ResumeMapReloadDecompression(CpuState *cpu, uint32_t *pc, long *step
         uint8_t opcode;
         if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
             opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu ||
-            opcode == 0x60u || (opcode == 0x6bu && site != 0x808f23u) || opcode == 0x40u)
+            opcode == 0x60u || opcode == 0x40u ||
+            (opcode == 0x6bu && (site != 0x808f23u || (!reload && interp_owner_crossed(cpu->S + 3u)))))
             return false;
 
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
