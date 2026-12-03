@@ -8135,6 +8135,78 @@ static bool ResumeDirectWorldDisplayDelay(CpuState *cpu, uint32_t *pc, long *ste
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 }
 
+static bool ResumeDirectWorldSceneGate(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    const long cap = interp_step_cap();
+    if (*pc != 0x869e38u || !cpu->ram || stack < 0x1f08u || stack > 0x1ffbu ||
+        cpu->PB != 0x86u || cpu->DB != 0x86u || !cpu->m_flag || cpu->x_flag ||
+        cpu->D || cpu->_flag_D || interp_owner_crossed(stack + 2u) ||
+        cpu->ram[stack + 1u] != 0x8au || cpu->ram[stack + 2u] != 0x9du)
+        return false;
+
+    while (cpu->S == stack) {
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        const uint32_t site = *pc;
+        uint8_t opcode;
+        unsigned length = 2u;
+        uint32_t target = 0u;
+        switch (site) {
+        case 0x869e38u: opcode = 0x80u; break;
+        case 0x869e17u: opcode = 0xa6u; break;
+        case 0x869e19u: opcode = 0xe0u; length = 3u; break;
+        case 0x869e1cu: opcode = 0xd0u; break;
+        case 0x869e21u: opcode = 0xadu; length = 3u; break;
+        case 0x869e24u: opcode = 0x30u; break;
+        case 0x869e1eu: target = 0x86d37du; break;
+        case 0x869e26u: target = 0x8694d4u; break;
+        case 0x869e29u: target = 0x86995bu; break;
+        case 0x869e2cu: target = 0x86a7ceu; break;
+        case 0x869e2fu: target = 0x86a791u; break;
+        case 0x869e32u: target = 0x86973eu; break;
+        case 0x869e35u: target = 0x86974fu; break;
+        case 0x869e3au: opcode = 0x60u; length = 1u; break;
+        default: return false;
+        }
+        if (target) {
+            const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+            if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (child == DIRECT_FIELD_CALL_NEXT && *pc == site + 3u)
+                continue;
+            if (child != DIRECT_FIELD_CALL_HANDOFF || target != 0x86974fu ||
+                (*pc != 0x869752u && *pc != 0x869754u) || cpu->S + 3u != stack ||
+                cpu->ram[stack - 1u] != 0x37u || cpu->ram[stack] != 0x9eu)
+                return false;
+            if (RunDirectSchedulerWait(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+                return true;
+            if (*pc != 0x869e38u)
+                return false;
+            continue;
+        }
+
+        if (!DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        if (BoundarySkipsInstruction(&registers) ||
+            !Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset))
+            return false;
+        if (opcode == 0x60u) {
+            RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+                write_epoch, dynamic_epoch, NULL);
+            return FinishDirectWait(cpu, *pc, *steps, cap, result);
+        }
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, 0u,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunWorldSceneGateOpcode);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+    }
+    return false;
+}
+
 static bool ResumeDirectWorldRegionDisplayReturn(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t stack = cpu->S;
@@ -9926,6 +9998,9 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
     if ((entry == 0x869752u || entry == 0x869754u) && *pc == 0x86d3a2u &&
         ResumeDirectWorldDisplayDelay(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if ((entry == 0x869752u || entry == 0x869754u) && *pc == 0x869e38u &&
+        ResumeDirectWorldSceneGate(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
     if ((entry == 0x869752u || entry == 0x869754u) && *pc == 0x869ecfu &&
         ResumeDirectWorldRegionDisplayReturn(cpu, pc, steps, write_epoch, dynamic_epoch, result))
