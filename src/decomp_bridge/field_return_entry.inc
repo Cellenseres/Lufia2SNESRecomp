@@ -3729,6 +3729,12 @@ static bool ResumeDirectBattleScriptYield(CpuState *cpu, uint32_t *pc, long *ste
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t yield_entry = *pc;
     const bool effect_done = yield_entry == 0x81915bu;
+    if (!cpu->ram || cpu->S > 0x1ffbu)
+        return false;
+    const bool actor_dispatch = cpu->ram[cpu->S + 1u] == 0x17u &&
+        cpu->ram[cpu->S + 2u] == 0x8bu && cpu->ram[cpu->S + 3u] == 0x19u &&
+        cpu->ram[cpu->S + 4u] == 0x8bu;
+    const uint16_t dispatch_stack = cpu->S;
     if ((!effect_done && yield_entry != 0x819169u) || cap - *steps < (effect_done ? 7 : 10) ||
         !DirectFieldBoundaryReady(cpu, yield_entry, effect_done ? 14u : 22u, *steps, cap) ||
         !RunDirectSpan(cpu, pc, 0xa9u, steps, write_epoch, dynamic_epoch, RunBattleEffectYield))
@@ -3736,9 +3742,11 @@ static bool ResumeDirectBattleScriptYield(CpuState *cpu, uint32_t *pc, long *ste
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
         return true;
     const uint32_t drop_command = 0x00818c58u;
-    if (*pc != drop_command || !cpu->ram || cpu->S > 0x1ffbu ||
-        cpu->ram[cpu->S + 1u] != 0xa6u || cpu->ram[cpu->S + 2u] != 0x8au ||
-        cpu->ram[cpu->S + 3u] != 0xa8u || cpu->ram[cpu->S + 4u] != 0x8au ||
+    if (*pc != drop_command || cpu->S != dispatch_stack ||
+        cpu->ram[cpu->S + 1u] != (actor_dispatch ? 0x17u : 0xa6u) ||
+        cpu->ram[cpu->S + 2u] != (actor_dispatch ? 0x8bu : 0x8au) ||
+        cpu->ram[cpu->S + 3u] != (actor_dispatch ? 0x19u : 0xa8u) ||
+        cpu->ram[cpu->S + 4u] != (actor_dispatch ? 0x8bu : 0x8au) ||
         interp_owner_crossed(cpu->S + 4u) ||
         !DirectFieldBoundaryReady(cpu, drop_command, 1u, *steps, cap) ||
         !RunDirectSpan(cpu, pc, 0xfau, steps,
@@ -3754,7 +3762,7 @@ static bool ResumeDirectBattleScriptYield(CpuState *cpu, uint32_t *pc, long *ste
         return false;
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
         return true;
-    const uint32_t restore_bank = 0x00818aa9u;
+    const uint32_t restore_bank = actor_dispatch ? 0x818b1au : 0x818aa9u;
     if (*pc != restore_bank || !cpu->ram || cpu->S > 0x1ffeu ||
         !cpu->m_flag || cpu->x_flag || interp_owner_crossed(cpu->S + 1u) ||
         !DirectFieldBoundaryReady(cpu, restore_bank, 1u, *steps, cap))
@@ -3770,7 +3778,7 @@ static bool ResumeDirectBattleScriptYield(CpuState *cpu, uint32_t *pc, long *ste
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
         return true;
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
-    const uint32_t slot_cursor = 0x00818aaau;
+    const uint32_t slot_cursor = restore_bank + 1u;
     if (*pc == slot_cursor) {
         if (RunDirectBattleEffectSlots(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
@@ -6374,11 +6382,18 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
 #if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
                 if ((*pc == 0x81915bu || *pc == 0x819169u) && cpu->ram &&
                     cpu->PB == 0x81u && cpu->DB == 0x81u && cpu->S >= 0x1f00u && cpu->S <= 0x1ffbu &&
-                    cpu->ram[cpu->S + 1u] == 0xa6u && cpu->ram[cpu->S + 2u] == 0x8au &&
-                    cpu->ram[cpu->S + 3u] == 0xa8u && cpu->ram[cpu->S + 4u] == 0x8au &&
+                    ((cpu->ram[cpu->S + 1u] == 0xa6u && cpu->ram[cpu->S + 2u] == 0x8au &&
+                      cpu->ram[cpu->S + 3u] == 0xa8u && cpu->ram[cpu->S + 4u] == 0x8au) ||
+                     (cpu->ram[cpu->S + 1u] == 0x17u && cpu->ram[cpu->S + 2u] == 0x8bu &&
+                      cpu->ram[cpu->S + 3u] == 0x19u && cpu->ram[cpu->S + 4u] == 0x8bu)) &&
                     !interp_owner_crossed(cpu->S + 4u) &&
                     ResumeDirectBattleScriptYield(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                     return true;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
+                if (*pc == 0x818b08u && BattleSlotCommandCallerMatches(cpu, *pc) &&
+                    ResumeDirectBattleActorCommands(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+                    return true;
+#endif
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
                 if (*pc == 0x819c76u &&
