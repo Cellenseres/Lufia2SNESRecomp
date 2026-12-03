@@ -11802,7 +11802,7 @@ static bool ResumeDirectFieldRegionTail(CpuState *cpu, uint32_t *pc, long *steps
     if (!cpu->ram || cpu->PB != 0x83u || !cpu->m_flag || cpu->x_flag ||
         cpu->D || cpu->_flag_D || cpu->ram[0x1ffeu] != 0x8eu || cpu->ram[0x1fffu] != 0x80u)
         return false;
-    if (*pc == 0x838285u || *pc == 0x83829eu) {
+    if (*pc == 0x838281u || *pc == 0x838285u || *pc == 0x83829eu) {
         if (cpu->S != 0x1ffcu || cpu->DB != 0x83u)
             return false;
     } else if (!Lufia2DecompFieldRegionEntry(*pc) || *pc > 0x83827du ||
@@ -12303,7 +12303,7 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
-    if (*pc == 0x83827du || *pc == 0x838285u || *pc == 0x83829eu)
+    if (*pc == 0x83827du || *pc == 0x838281u || *pc == 0x838285u || *pc == 0x83829eu)
         return ResumeDirectFieldRegionTail(cpu, pc, steps, interp_step_cap(),
             write_epoch, dynamic_epoch, result);
 #endif
