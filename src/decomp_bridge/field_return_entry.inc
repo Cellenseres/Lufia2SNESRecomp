@@ -282,7 +282,7 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     if (site == 0x83823bu)
         owns_hook = Lufia2DecompFieldRegionHookOwned;
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT)
-    if (site == 0x008381dbu || site == 0x008381fau)
+    if (site == 0x008381cfu || site == 0x008381dbu || site == 0x008381fau)
         owns_hook = Lufia2DecompFieldTriggerFrontHookOwned;
 #endif
     if (site == 0x80834cu)
@@ -1288,6 +1288,55 @@ static DirectFieldCallFlow RunDirectFieldContactTail(CpuState *cpu, uint32_t *pc
     return DIRECT_FIELD_CALL_HANDOFF;
 }
 
+static bool FinishDirectWait(CpuState *, uint32_t, long, long, int *);
+
+static bool RunDirectFieldContactSelection(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    if (*pc != 0x8381cfu || cpu->PB != 0x83u || cpu->DB != 0x83u || !cpu->ram ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompFieldTriggerFrontHookOwned))
+        return true;
+
+    static const struct {
+        uint32_t site;
+        uint16_t operand;
+        uint8_t opcode;
+        uint8_t length;
+        uint8_t cycles;
+    } checks[] = {
+        {0x8381cfu, 0x09a7u, 0xadu, 3u, 4u},
+        {0x8381d2u, 0x0001u, 0x89u, 2u, 2u},
+        {0x8381d4u, 0x0024u, 0xf0u, 2u, 2u},
+        {0x8381d6u, 0x0010u, 0xe2u, 2u, 3u},
+    };
+    for (unsigned index = 0u; index < sizeof checks / sizeof checks[0]; ++index) {
+        const uint32_t site = checks[index].site;
+        if (*pc != site)
+            break;
+        const uint8_t opcode = checks[index].opcode;
+        const unsigned length = checks[index].length;
+        if (!DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
+        if (!cart)
+            return false;
+        for (unsigned byte = 1u; byte < length; ++byte) {
+            if (cart->rom[offset + byte] != (uint8_t)(checks[index].operand >> (8u * (byte - 1u))))
+                return false;
+        }
+        const unsigned cycles = checks[index].cycles + (opcode == 0xf0u && cpu->_flag_Z);
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, cycles,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+    }
+    return *pc == 0x8381d8u || *pc == 0x8381fau;
+}
+
 static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, uint16_t return_word, int *result) {
     const uint16_t parent_stack = cpu->S;
@@ -1315,10 +1364,13 @@ static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *p
 #endif
     }
 
-    if (cpu->PB != 0x83u || *pc != 0x8381cfu ||
-        !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-            Lufia2DecompFieldTriggerFrontHookOwned))
+    if (!RunDirectFieldContactSelection(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch)) {
+        if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+            return DIRECT_FIELD_CALL_FINISHED;
         return DIRECT_FIELD_CALL_HANDOFF;
+    }
+    if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
+        return DIRECT_FIELD_CALL_FINISHED;
 
     if (*pc == 0x8381d8u) {
         const DirectFieldCallFlow idle = RunDirectFieldCall(cpu, pc, 0x8380cdu, 2u,
@@ -13040,9 +13092,8 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
     }
     if (*pc == 0x8381cfu) {
         const long cap = interp_step_cap();
-        if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompFieldTriggerFrontHookOwned) &&
-            FinishDirectWait(cpu, *pc, *steps, cap, result))
+        RunDirectFieldContactSelection(cpu, pc, steps, cap, write_epoch, dynamic_epoch);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }
     if (*pc == 0x8381d8u && cpu->PB == 0x83u && cpu->DB == 0x83u &&
