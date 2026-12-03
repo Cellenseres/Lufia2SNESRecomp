@@ -5360,7 +5360,9 @@ static bool RunDirectPaletteCounterChild(CpuState *cpu, uint32_t *pc, long *step
             (site >= 0x86911fu && site <= 0x869162u);
         const bool grid = site >= 0x828069u && site <= 0x8280c9u;
         const bool grid_wait = site >= 0x8293c2u && site <= 0x8293ceu;
-        const bool images = (site >= 0x868f6fu && site <= 0x869021u) ||
+        const bool staged_upload = (site >= 0x868f2du && site <= 0x868f44u) ||
+            (site >= 0x868f57u && site <= 0x868f6eu);
+        const bool images = staged_upload || (site >= 0x868f6fu && site <= 0x869021u) ||
             (site >= 0x828044u && site <= 0x828068u) || site == 0x86057du || site == 0x860580u;
         if (grid_wait) {
             if (cpu->PB != 0x82u || cpu->DB != 0x83u || !cpu->ram)
@@ -5400,7 +5402,7 @@ static bool RunDirectPaletteCounterChild(CpuState *cpu, uint32_t *pc, long *step
         uint8_t opcode;
         if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
             opcode == 0x40u || opcode == 0xfcu ||
-            (opcode == 0x22u && site != 0x868ff1u) ||
+            (opcode == 0x22u && site != 0x868ff1u && site != 0x868f40u && site != 0x868f6au) ||
             (opcode == 0x20u && site != 0x828080u && site != 0x8280a1u && site != 0x828065u &&
                 site != 0x868fa2u && site != 0x868fb5u && site != 0x868fc8u && site != 0x869009u) ||
             (opcode == 0x60u && (cpu->S > 0x1ffdu || interp_owner_crossed(cpu->S + 2u))) ||
@@ -5478,6 +5480,19 @@ static bool ResumeDirectPaletteCounterCaller(CpuState *cpu, uint32_t *pc, long *
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }
+}
+
+static bool ResumeDirectPaletteUpload(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (!cpu->ram || cpu->S != 0x1ff5u || cpu->PB != 0x86u || cpu->DB != 0x83u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) != 0x8eb014u)
+        return false;
+    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + 0x1ff6u);
+    if ((*pc != 0x868f2du || caller != 0x829a69u) &&
+        (*pc != 0x868f57u || caller != 0x829a6du))
+        return false;
+    return RunDirectPaletteCounterChild(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
 static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *steps,
@@ -7084,6 +7099,9 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
 #endif
     if (*pc >= 0x808eefu && *pc <= 0x808f92u) {
         if (ResumeMapReloadDecompression(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        if (ResumeDirectPaletteUpload(cpu, pc, steps, interp_step_cap(),
+                write_epoch, dynamic_epoch, result))
             return true;
         return ResumeDirectMapTilesetUpload(cpu, pc, steps, interp_step_cap(),
             write_epoch, dynamic_epoch, result);
