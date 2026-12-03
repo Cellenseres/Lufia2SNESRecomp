@@ -15265,25 +15265,30 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
             FinishDirectWait(cpu, *pc, *steps, step_cap, result))
             return true;
     }
-    if (*pc == 0x809c72u) {
-        if (RunDirectFieldTickEntry(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+    const bool field_tick_entry = *pc == 0x809c72u;
+    if (field_tick_entry && RunDirectFieldTickEntry(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x838077u && cpu->S == 0x1fffu && cpu->PB == 0x83u && cpu->DB == 0x83u) {
+        if (Lufia2DecompRunDirectFieldServices(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
-        if (*pc == 0x838077u && cpu->S == 0x1fffu && cpu->PB == 0x83u && cpu->DB == 0x83u) {
-            if (Lufia2DecompRunDirectFieldServices(cpu, pc, steps, write_epoch, dynamic_epoch, result))
-                return true;
-#if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
-            if (*pc == 0x83c0efu && cpu->S == 0x1ff4u && cpu->ram &&
-                cpu->ram[0x1ff5u] == 0x2au && cpu->ram[0x1ff6u] == 0xbdu) {
-                Lufia2DecompResumeFieldPlayerProbe(cpu, pc, steps, write_epoch, dynamic_epoch);
-                if (*pc == 0x83bd2bu && cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->m_flag && !cpu->D)
-                    return ResumeDirectPlayerMovementProbe(cpu, pc, steps, write_epoch, dynamic_epoch, result);
-            }
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+        if ((*pc == 0x838265u || *pc == 0x838268u) &&
+            ResumeDirectFieldRegionTail(cpu, pc, steps, interp_step_cap(),
+                write_epoch, dynamic_epoch, result))
+            return true;
 #endif
-            return false;
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
+        if (*pc == 0x83c0efu && cpu->S == 0x1ff4u && cpu->ram &&
+            cpu->ram[0x1ff5u] == 0x2au && cpu->ram[0x1ff6u] == 0xbdu) {
+            Lufia2DecompResumeFieldPlayerProbe(cpu, pc, steps, write_epoch, dynamic_epoch);
+            if (*pc == 0x83bd2bu && cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->m_flag && !cpu->D)
+                return ResumeDirectPlayerMovementProbe(cpu, pc, steps, write_epoch, dynamic_epoch, result);
         }
-        if (*pc != 0x8381a1u)
-            return false;
+#endif
+        return false;
     }
+    if (field_tick_entry && *pc != 0x8381a1u)
+        return false;
     if (*pc == 0x8381a1u && cpu->PB == 0x83u && cpu->DB == 0x83u &&
         cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D) {
         const long cap = interp_step_cap();
