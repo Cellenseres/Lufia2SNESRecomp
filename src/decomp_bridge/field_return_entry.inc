@@ -504,6 +504,7 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
           (site == 0x838645u && target == 0x80ef8eu) ||
           (site == 0x80efafu && target == 0x80f2f3u) ||
           (site == 0x80f058u && target == 0x808e9du) ||
+          (site == 0x80f24bu && target == 0x808e9du) ||
           (site == 0x80f2e5u && target == 0x80f338u) ||
           (site == 0x828b39u && target == 0x82c627u) ||
           (site == 0x828b3cu && target == 0x868b55u) ||
@@ -6562,7 +6563,7 @@ static bool ResumeMapReloadDecompression(CpuState *cpu, uint32_t *pc, long *step
         if (epilogue_stack > 0x1ffau)
             return false;
         const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + epilogue_stack + 3u);
-        const bool scene_palette = caller == 0x80f24eu && epilogue_stack == 0x1febu;
+        const bool scene_palette = caller == 0x80f24eu;
         const uint32_t menu_caller = Lufia2DecompStackLongReturn(cpu->ram + 0x1ff6u);
         const bool menu_palette = epilogue_stack == 0x1ff0u &&
             ((caller == 0x868f2cu && menu_caller == 0x829a69u) ||
@@ -7660,7 +7661,7 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
         if (ResumeDirectPaletteUpload(cpu, pc, steps, interp_step_cap(),
                 write_epoch, dynamic_epoch, result))
             return true;
-        if (*pc < 0x80f05cu || *pc >= 0x80f081u)
+        if (*pc != 0x80f24fu && (*pc < 0x80f05cu || *pc >= 0x80f081u))
             return false;
     }
     if (*pc >= 0x80f05cu && *pc < 0x80f081u) {
@@ -13181,6 +13182,26 @@ static bool ResumeDirectScenePalette(CpuState *cpu, uint32_t *pc, long *steps,
         RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
             0x80f1f0u, 0x80f2e5u))
         return true;
+    if (*pc == 0x80f24bu) {
+        const uint16_t stack = cpu->S;
+        const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, 0x808e9du, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+        if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (child != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x808e9du || cpu->S + 3u != stack)
+            return false;
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+                0x808e9du, 0x808eefu))
+            return true;
+        if (*pc >= 0x808eefu && *pc <= 0x808f92u &&
+            ResumeMapReloadDecompression(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc != 0x80f24fu || cpu->S != stack)
+            return false;
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+                0x80f24fu, 0x80f2e5u))
+            return true;
+    }
     if (*pc == 0x80f2e5u) {
         const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, 0x80f338u, 3u,
             steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
