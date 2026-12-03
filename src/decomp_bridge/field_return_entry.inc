@@ -5298,6 +5298,24 @@ static bool ResumeDirectNameEntryFieldReturn(CpuState *, uint32_t *, long *, lon
 #endif
 
 static bool PaletteCounterCaller(const CpuState *);
+
+static bool PaletteGridCaller(const CpuState *cpu) {
+    return cpu->S >= 0x1ff2u && cpu->S <= 0x1ff4u &&
+        cpu->ram[0x1ff5u] == 0xa3u && cpu->ram[0x1ff6u] == 0x80u &&
+        cpu->ram[0x1ff7u] == 0x8eu && cpu->ram[0x1ff8u] == 0x9au &&
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) == 0x8eb014u;
+}
+
+static bool IsPaletteRedrawSite(uint32_t site) {
+    return (site >= 0x8289a4u && site <= 0x8289bbu) ||
+        (site >= 0x868cdau && site <= 0x868cf4u) ||
+        (site >= 0x868e79u && site <= 0x868eafu) ||
+        (site >= 0x82a432u && site <= 0x82a43eu) ||
+        (site >= 0x8ee751u && site <= 0x8ee7bfu) ||
+        (site >= 0x8293cfu && site <= 0x8293f5u) ||
+        (site >= 0x829a8fu && site <= 0x829a96u) ||
+        (site >= 0x829ae0u && site <= 0x829af6u);
+}
 static bool ResumeMapReloadDecompression(CpuState *, uint32_t *, long *,
     uint64_t *, uint64_t *, int *);
 
@@ -5344,7 +5362,11 @@ static int RunDirectPaletteCounterSpan(Interp816 *registers, CpuState *cpu, uint
         if (site >= 0x868ff6u && site <= 0x869021u)
             return Lufia2DecompRunMenuImageCopyFrame(registers, cpu, site, opcode, dynamic_epoch,
                 write_epoch, room, steps);
-        if ((site >= 0x868f6fu && site <= 0x868ff5u) || (site >= 0x828044u && site <= 0x828068u))
+        if (site >= 0x868cdau && site <= 0x868cf4u)
+            return Lufia2DecompRunSpriteSetTableSpan(registers, cpu, site, opcode, dynamic_epoch,
+                write_epoch, room, steps);
+        if ((site >= 0x868f6fu && site <= 0x868ff5u) || (site >= 0x828044u && site <= 0x828068u) ||
+            IsPaletteRedrawSite(site))
             return Lufia2RunNativeContinuation(registers, cpu, site, dynamic_epoch,
                 write_epoch, true, room, steps);
         break;
@@ -5379,14 +5401,15 @@ static bool RunDirectPaletteCounterChild(CpuState *cpu, uint32_t *pc, long *step
         if (grid_wait) {
             if (cpu->PB != 0x82u || cpu->DB != 0x83u || !cpu->ram)
                 return false;
-            const bool grid_caller = cpu->S >= 0x1ff2u && cpu->S <= 0x1ff4u &&
-                cpu->ram[0x1ff5u] == 0xa3u && cpu->ram[0x1ff6u] == 0x80u &&
-                cpu->ram[0x1ff7u] == 0x8eu && cpu->ram[0x1ff8u] == 0x9au &&
+            const bool redraw_caller = cpu->S >= 0x1feau && cpu->S <= 0x1fecu &&
+                cpu->ram[0x1fedu] == 0x67u && cpu->ram[0x1feeu] == 0x80u &&
+                Lufia2DecompStackLongReturn(cpu->ram + 0x1fefu) == 0x868ff4u &&
+                Lufia2DecompStackLongReturn(cpu->ram + 0x1ff2u) == 0x829af9u &&
                 Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) == 0x8eb014u;
             const bool image_caller = cpu->S >= 0x1feeu && cpu->S <= 0x1ff0u &&
                 cpu->ram[0x1ff1u] == 0x67u && cpu->ram[0x1ff2u] == 0x80u &&
                 PaletteCounterCaller(cpu);
-            if (!grid_caller && !image_caller)
+            if (!PaletteGridCaller(cpu) && !image_caller && !redraw_caller)
                 return false;
 #if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
             if (site <= 0x8293c4u && RunDirectFieldHook(cpu, pc, steps, write_epoch,
@@ -5406,7 +5429,8 @@ static bool RunDirectPaletteCounterChild(CpuState *cpu, uint32_t *pc, long *step
                 return false;
             }
         }
-        if ((!palette && !grid && !grid_wait && !images && !medium_setup) ||
+        const bool redraw = IsPaletteRedrawSite(site);
+        if ((!palette && !grid && !grid_wait && !images && !medium_setup && !redraw) ||
             !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
             return false;
         Interp816 registers = DirectFieldRegisters(cpu, site);
@@ -5415,9 +5439,11 @@ static bool RunDirectPaletteCounterChild(CpuState *cpu, uint32_t *pc, long *step
         if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
             opcode == 0x40u || opcode == 0xfcu ||
             (opcode == 0x22u && site != 0x868ff1u && site != 0x868f40u &&
-                site != 0x868f53u && site != 0x868f6au) ||
+                site != 0x868f53u && site != 0x868f6au && site != 0x8289b0u &&
+                site != 0x829a92u && site != 0x82a43au && site != 0x8293d6u && site != 0x829af6u) ||
             (opcode == 0x20u && site != 0x828080u && site != 0x8280a1u && site != 0x828065u &&
-                site != 0x868fa2u && site != 0x868fb5u && site != 0x868fc8u && site != 0x869009u) ||
+                site != 0x868fa2u && site != 0x868fb5u && site != 0x868fc8u && site != 0x869009u &&
+                site != 0x829a8fu && site != 0x829a96u && site != 0x82a43eu && site != 0x829ae9u) ||
             (opcode == 0x60u && (cpu->S > 0x1ffdu || interp_owner_crossed(cpu->S + 2u))) ||
             (opcode == 0x6bu && (cpu->S > 0x1ffcu || interp_owner_crossed(cpu->S + 3u))))
             return false;
@@ -5510,6 +5536,12 @@ static bool ResumeDirectPaletteUpload(CpuState *cpu, uint32_t *pc, long *steps,
 
 static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc == 0x8280a4u && cpu->ram && cpu->PB == 0x82u && cpu->DB == 0x83u &&
+        cpu->S == 0x1ff6u && cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D &&
+        cpu->ram[0x1ff7u] == 0x8eu && cpu->ram[0x1ff8u] == 0x9au &&
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) == 0x8eb014u)
+        return RunDirectPaletteCounterChild(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result);
     if (*pc == 0x828068u && cpu->DB == 0x83u && cpu->S == 0x1ff2u)
         return ResumeDirectPaletteCounterCaller(cpu, pc, steps, cap,
             write_epoch, dynamic_epoch, result);
@@ -7418,7 +7450,8 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
               (cpu->ram[0x1ff0u] == 0x67u || cpu->ram[0x1ff0u] == 0xa3u) &&
               cpu->ram[0x1ff1u] == 0x80u) &&
             !(cpu->DB == 0x83u && cpu->S == 0x1feeu && cpu->ram[0x1ff1u] == 0x67u &&
-              cpu->ram[0x1ff2u] == 0x80u && PaletteCounterCaller(cpu)))
+              cpu->ram[0x1ff2u] == 0x80u && PaletteCounterCaller(cpu)) &&
+            !(cpu->DB == 0x83u && PaletteGridCaller(cpu)))
             return false;
         poll = 0x8293c8u;
         break;
