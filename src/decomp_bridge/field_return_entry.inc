@@ -5197,10 +5197,15 @@ static int RunDirectMenuCursorPixel(Interp816 *registers, CpuState *cpu, uint32_
 
 static bool ResumeDirectHorizontalMenuSlide(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (*pc != 0x828b06u || !cpu->ram || cpu->S != 0x1fedu ||
-        cpu->ram[0x1feeu] != 0xd5u || cpu->ram[0x1fefu] != 0x8au ||
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x828b06u || !cpu->ram || (stack != 0x1fedu && stack != 0x1fefu) ||
+        cpu->ram[stack + 1u] != 0xd5u || cpu->ram[stack + 2u] != 0x8au ||
         cpu->PB != 0x82u || cpu->DB != 0x87u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D || cpu->_flag_D || interp_owner_crossed(0x1fefu))
+        cpu->D || cpu->_flag_D || interp_owner_crossed(stack + 2u))
+        return false;
+    if (stack == 0x1fefu &&
+        (cpu->ram[0x1ff2u] != 0x9cu || cpu->ram[0x1ff3u] != 0xdbu ||
+         cpu->ram[0x1ff4u] != 0x02u || cpu->ram[0x1ff5u] != 0xdbu))
         return false;
 
     for (;;) {
@@ -5213,16 +5218,17 @@ static bool ResumeDirectHorizontalMenuSlide(CpuState *cpu, uint32_t *pc, long *s
                 return true;
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
             if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x828ad3u && *pc == 0x868b48u &&
-                cpu->S == 0x1fe3u && cpu->ram[0x1fe4u] == 0x6eu && cpu->ram[0x1fe5u] == 0x8bu &&
-                Lufia2DecompStackLongReturn(cpu->ram + 0x1febu) == 0x828b05u)
+                cpu->S == stack - 10u &&
+                cpu->ram[cpu->S + 1u] == 0x6eu && cpu->ram[cpu->S + 2u] == 0x8bu &&
+                Lufia2DecompStackLongReturn(cpu->ram + stack - 2u) == 0x828b05u)
                 return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 #endif
             if (child != DIRECT_FIELD_CALL_NEXT)
                 return false;
             continue;
         }
-        const bool returning = site == 0x828b06u && cpu->S == 0x1fedu;
-        const bool moving = site >= 0x828aa6u && site <= 0x828ad6u && cpu->S == 0x1fefu;
+        const bool returning = site == 0x828b06u && cpu->S == stack;
+        const bool moving = site >= 0x828aa6u && site <= 0x828ad6u && cpu->S == stack + 2u;
         if ((!returning && !moving) || !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
             return false;
 
