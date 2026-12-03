@@ -5694,16 +5694,43 @@ static int RunDirectPalettePanelSpan(Interp816 *registers, CpuState *cpu, uint32
         write_epoch, true, room, steps);
 }
 
+static bool MenuWindowCounterCaller(const CpuState *cpu, uint16_t stack) {
+    if (!cpu->ram || cpu->DB != 0x83u ||
+        (stack != 0x1ff0u && stack != 0x1ff2u) ||
+        cpu->ram[0x1ff5u] != 0xb3u || cpu->ram[0x1ff6u] != 0xa4u ||
+        cpu->ram[0x1ff7u] != 0x98u || cpu->ram[0x1ff8u] != 0x9au ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) != 0x8eb014u)
+        return false;
+    if (stack == 0x1ff0u)
+        return cpu->ram[0x1ff1u] == 0x97u && cpu->ram[0x1ff2u] == 0x99u &&
+            cpu->ram[0x1ff3u] == 0xb3u && cpu->ram[0x1ff4u] == 0xb6u;
+    return (cpu->ram[0x1ff3u] == 0xc4u && cpu->ram[0x1ff4u] == 0xb6u) ||
+        (cpu->ram[0x1ff3u] == 0x06u && cpu->ram[0x1ff4u] == 0xa7u);
+}
+
 static bool ResumeDirectPalettePanel(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (*pc != 0x828068u || cpu->S != 0x1feeu || cpu->PB != 0x82u || cpu->DB != 0x83u ||
-        !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+    if (cpu->PB != 0x82u || cpu->DB != 0x83u || !cpu->ram ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    const bool window = *pc == 0x82810bu && MenuWindowCounterCaller(cpu, cpu->S);
+    if (!window && (*pc != 0x828068u || cpu->S != 0x1feeu ||
         Lufia2DecompStackLongReturn(cpu->ram + 0x1fefu) != 0x868ff4u ||
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ff2u) != 0x829af9u ||
-        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) != 0x8eb014u)
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) != 0x8eb014u))
         return false;
     while (!FinishDirectWait(cpu, *pc, *steps, cap, result)) {
         const uint32_t site = *pc;
+#if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
+        if (window && (site == 0x828b0cu || site == 0x828b1cu))
+            return RunDirectMenuInputResume(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+        if (window && site == 0x828b36u)
+            return RunDirectMenuRedraw(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+#if defined(LUFIA2_HAVE_DIRECT_CURSOR_SLIDE)
+        if (window && site == 0x828b06u)
+            return ResumeDirectHorizontalMenuSlide(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
         if (site == 0x868b55u)
             return ResumeDirectMenuSpriteFrame(cpu, pc, steps, cap,
                 write_epoch, dynamic_epoch, result);
@@ -5725,7 +5752,18 @@ static bool ResumeDirectPalettePanel(CpuState *cpu, uint32_t *pc, long *steps,
             (site >= 0x868bcfu && site <= 0x868d46u) ||
             (site >= 0x868b1cu && site <= 0x868b2au) ||
             site == 0x828068u || site == 0x868ff5u;
-        if (!panel || cpu->S < 0x1f80u || cpu->S > 0x1ff4u ||
+        const bool window_caller = window && ((site >= 0x82810bu && site <= 0x82810du) ||
+            site == 0x828b08u ||
+            site == 0x828b0au || (site >= 0x82a707u && site <= 0x82a710u) ||
+            (site >= 0x82a4b4u && site <= 0x82a4bdu) ||
+            (site >= 0x82a441u && site <= 0x82a443u) ||
+            (site >= 0x8ee710u && site <= 0x8ee750u) ||
+            (site >= 0x829998u && site <= 0x82999au) ||
+            (site >= 0x82b685u && site <= 0x82b6e0u) ||
+            (site >= 0x829246u && site <= 0x829282u) ||
+            (site >= 0x8289fau && site <= 0x828afcu));
+        const uint16_t stack_limit = window ? 0x1ff6u : 0x1ff4u;
+        if ((!panel && !window_caller) || cpu->S < 0x1f80u || cpu->S > stack_limit ||
             !DirectFieldBoundaryReadyWithHook(cpu, site, 1u, *steps, cap,
                 PalettePanelDispatchHookOwned))
             return false;
@@ -5741,11 +5779,16 @@ static bool ResumeDirectPalettePanel(CpuState *cpu, uint32_t *pc, long *steps,
         uint8_t opcode;
         if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
             opcode == 0x40u || opcode == 0xfcu ||
-            (opcode == 0x60u && (cpu->S + 2u > 0x1ff4u || interp_owner_crossed(cpu->S + 2u))) ||
-            (opcode == 0x6bu && (cpu->S + 3u > 0x1ff4u || interp_owner_crossed(cpu->S + 3u))))
+            (opcode == 0x60u && (cpu->S + 2u > stack_limit || interp_owner_crossed(cpu->S + 2u))) ||
+            (opcode == 0x6bu && (cpu->S + 3u > stack_limit || interp_owner_crossed(cpu->S + 3u))))
             return false;
+        DirectAccountedSpan span = RunDirectPalettePanelSpan;
+#if defined(LUFIA2_HAVE_DIRECT_CURSOR_SLIDE)
+        if (window && site >= 0x828aa6u && site <= 0x828ad6u)
+            span = RunDirectCursorSlideSpan;
+#endif
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
-            write_epoch, dynamic_epoch, RunDirectPalettePanelSpan);
+            write_epoch, dynamic_epoch, span);
     }
     return true;
 }
@@ -5754,7 +5797,7 @@ static bool ResumeDirectPalettePanel(CpuState *cpu, uint32_t *pc, long *steps,
 static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
-    if (*pc == 0x828068u && cpu->S == 0x1feeu && cpu->DB == 0x83u)
+    if (*pc == 0x82810bu || (*pc == 0x828068u && cpu->S == 0x1feeu && cpu->DB == 0x83u))
         return ResumeDirectPalettePanel(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 #endif
     if (*pc == 0x8280a4u && cpu->ram && cpu->PB == 0x82u && cpu->DB == 0x83u &&
@@ -7677,7 +7720,13 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
               cpu->ram[0x1ff1u] == 0x80u) &&
             !(cpu->DB == 0x83u && cpu->S == 0x1feeu && cpu->ram[0x1ff1u] == 0x67u &&
               cpu->ram[0x1ff2u] == 0x80u && PaletteCounterCaller(cpu)) &&
-            !(cpu->DB == 0x83u && (PaletteGridCaller(cpu) || PaletteRedrawWaitCaller(cpu))))
+            !(cpu->DB == 0x83u && (PaletteGridCaller(cpu) || PaletteRedrawWaitCaller(cpu)))
+#if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+            && !(*pc <= 0x8293cau && (cpu->S == 0x1fecu || cpu->S == 0x1feeu) &&
+                cpu->ram[cpu->S + 3u] == 0x0au && cpu->ram[cpu->S + 4u] == 0x81u &&
+                MenuWindowCounterCaller(cpu, cpu->S + 4u))
+#endif
+            )
             return false;
         poll = 0x8293c8u;
         break;
