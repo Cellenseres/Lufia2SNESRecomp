@@ -507,6 +507,7 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
           (site == 0x80f2e5u && target == 0x80f338u) ||
           (site == 0x828b39u && target == 0x82c627u) ||
           (site == 0x828b3cu && target == 0x868b55u) ||
+          (site == 0x8297f4u && target == 0x868b55u) ||
           ((site == 0x868b27u || site == 0x868b3du) && target == 0x868b55u) ||
           (site == 0x829a6au && target == 0x868f45u) ||
           (site == 0x829a6eu && target == 0x868f6fu) ||
@@ -9955,6 +9956,46 @@ static bool ResumeDirectEquipmentSlideReturn(CpuState *cpu, uint32_t *pc, long *
 }
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP) && \
+    defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
+    defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool ResumeDirectMenuMosaicFrame(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    const long cap = interp_step_cap();
+    if (*pc != 0x8297f8u || (stack != 0x1ff2u && stack != 0x1feau) ||
+        cpu->PB != 0x82u || cpu->DB != 0x83u || !cpu->m_flag || cpu->x_flag ||
+        cpu->D || cpu->_flag_D)
+        return false;
+
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result, 0x8297ecu, 0x8297ffu))
+        return true;
+    if (*pc == 0x8297f4u && cpu->S == stack) {
+        const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, 0x868b55u, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+        if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (child == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x868b55u)
+            return ResumeDirectMenuSpriteFrame(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+        return false;
+    }
+
+    if (*pc != 0x8297ffu || cpu->S != stack + 2u || interp_owner_crossed(cpu->S + 2u) ||
+        !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned offset;
+    if (BoundarySkipsInstruction(&registers) ||
+        !Lufia2DecompPlainRomOpcode(&registers, *pc, 0x60u, 1u, &offset))
+        return false;
+    RunDirectAccountedSpan(cpu, &registers, pc, 0x60u, steps, cap,
+        write_epoch, dynamic_epoch, NULL);
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+#endif
+
 static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
@@ -9969,6 +10010,11 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
 #endif
     if (RunDirectSchedulerWait(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
+#if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+    if ((entry == 0x868b4eu || entry == 0x868b50u) && *pc == 0x8297f8u &&
+        ResumeDirectMenuMosaicFrame(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+#endif
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN) && defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE) && \
     defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS)
     if (entry == 0x85ec9au && *pc == 0x85920eu) {
@@ -12440,6 +12486,7 @@ static inline bool MenuSpriteFrameParent(const CpuState *cpu, uint16_t stack) {
 #endif
     return cpu->ram && stack >= 0x1fe7u && stack <= 0x1ff1u && (stack & 1u) &&
         (Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x828b3fu ||
+         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x8297f7u ||
          Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x868b40u ||
          (stack == 0x1febu &&
           Lufia2DecompStackLongReturn(cpu->ram + 0x1fecu) == 0x868b2au &&
