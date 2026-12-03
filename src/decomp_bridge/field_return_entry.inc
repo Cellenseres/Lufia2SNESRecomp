@@ -5638,7 +5638,9 @@ static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *step
     if (entry == 0x819935u) {
         return_site = 0x819967u;
         span = RunDirectBattleBrightnessSpan;
-    } else if (entry == 0x819af7u)
+    } else if (entry == 0x8194ebu)
+        return_site = 0x8194ffu;
+    else if (entry == 0x819af7u)
         return_site = 0x819b55u;
     else if (entry == 0x819b56u)
         return_site = 0x819b7du;
