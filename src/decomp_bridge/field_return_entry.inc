@@ -6668,6 +6668,59 @@ static int RunDirectWorldMenuIdle(Interp816 *registers, CpuState *cpu, uint32_t 
     return cycles;
 }
 
+static bool ResumeDirectWorldDisplayDelay(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    const long cap = interp_step_cap();
+    if (*pc != 0x86d3a2u || !cpu->ram || stack < 0x1f08u || stack > 0x1ffdu ||
+        cpu->PB != 0x86u || cpu->DB != 0x86u || !cpu->m_flag || cpu->x_flag ||
+        cpu->D || cpu->_flag_D || interp_owner_crossed(stack + 2u))
+        return false;
+    const uint16_t saved = cpu->ram[stack + 1u] | (uint16_t)cpu->ram[stack + 2u] << 8;
+    if (saved < 0x8002u || saved == 0xffffu)
+        return false;
+    const uint32_t caller = 0x860000u | (saved - 2u);
+    Interp816 registers = DirectFieldRegisters(cpu, caller);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, caller, 0x20u, 3u, &offset);
+    if (!cart || cart->rom[offset + 1u] != 0x97u || cart->rom[offset + 2u] != 0xd3u)
+        return false;
+
+    while (*pc >= 0x86d397u && *pc < 0x86d3a4u && cpu->S == stack) {
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x86d397u, 0x86d3a4u))
+            return true;
+        const uint32_t site = *pc;
+        if (site != 0x86d39cu && site != 0x86d39fu)
+            break;
+        const uint32_t target = site == 0x86d39cu ? 0x86973eu : 0x86974fu;
+        const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+        if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (child == DIRECT_FIELD_CALL_NEXT)
+            continue;
+        if (child != DIRECT_FIELD_CALL_HANDOFF || site != 0x86d39fu ||
+            (*pc != 0x869752u && *pc != 0x869754u) || cpu->S + 3u != stack ||
+            cpu->ram[stack - 1u] != 0xa1u || cpu->ram[stack] != 0xd3u)
+            return false;
+        if (RunDirectSchedulerWait(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc != 0x86d3a2u || cpu->S != stack)
+            return false;
+    }
+    if (*pc != 0x86d3a4u || cpu->S != stack ||
+        !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
+        return false;
+    registers = DirectFieldRegisters(cpu, *pc);
+    if (BoundarySkipsInstruction(&registers) ||
+        !Lufia2DecompPlainRomOpcode(&registers, *pc, 0x60u, 1u, &offset))
+        return false;
+    RunDirectAccountedSpan(cpu, &registers, pc, 0x60u, steps, cap,
+        write_epoch, dynamic_epoch, NULL);
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
 static bool ResumeDirectWorldFrameTransitions(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const long cap = interp_step_cap();
@@ -7848,6 +7901,9 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
         return true;
 #if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER) && defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_TAIL) && \
     defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
+    if ((entry == 0x869752u || entry == 0x869754u) && *pc == 0x86d3a2u &&
+        ResumeDirectWorldDisplayDelay(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
     if ((entry == 0x869752u || entry == 0x869754u) &&
         (*pc == 0x869279u || *pc == 0x869288u || *pc == 0x869adbu) &&
         ResumeDirectWorldFrameTransitions(cpu, pc, steps, write_epoch, dynamic_epoch, result))
