@@ -6802,6 +6802,74 @@ static bool ResumeDirectWorldDisplayDelay(CpuState *cpu, uint32_t *pc, long *ste
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 }
 
+static bool ResumeDirectWorldRegionDisplayReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    const long cap = interp_step_cap();
+    if (*pc != 0x869ecfu || !cpu->ram || stack < 0x1f08u || stack > 0x1ffbu ||
+        cpu->PB != 0x86u || cpu->DB != 0x86u || !cpu->m_flag || cpu->x_flag ||
+        cpu->D || cpu->_flag_D)
+        return false;
+    const uint16_t saved_stack = cpu->ram[0x09e8u] | (uint16_t)cpu->ram[0x09e9u] << 8;
+    if (saved_stack < 0x1f08u || saved_stack > 0x1ffau ||
+        interp_owner_crossed(saved_stack + 5u) ||
+        Lufia2DecompStackLongReturn(cpu->ram + saved_stack + 3u) != 0x83b21fu)
+        return false;
+    const DirectFieldCallFlow reset = RunDirectFieldCall(cpu, pc, 0x86d32du, 2u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+    if (reset == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (reset != DIRECT_FIELD_CALL_NEXT || *pc != 0x869ed2u || cpu->S != stack)
+        return false;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, 0x869ed2u, 0x869ed8u))
+        return true;
+    if (*pc != 0x869ed8u || cpu->S != saved_stack + 2u ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x83b21fu ||
+        !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned offset;
+    if (BoundarySkipsInstruction(&registers) ||
+        !Lufia2DecompPlainRomOpcode(&registers, *pc, 0x6bu, 1u, &offset))
+        return false;
+    RunDirectAccountedSpan(cpu, &registers, pc, 0x6bu, steps, cap,
+        write_epoch, dynamic_epoch, NULL);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != 0x83b220u || cpu->PB != 0x83u || cpu->S != saved_stack + 5u)
+        return false;
+    const DirectFieldCallFlow restore = RunDirectFieldCall(cpu, pc, 0x83b062u, 2u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+    if (restore == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (restore != DIRECT_FIELD_CALL_NEXT || *pc != 0x83b223u)
+        return false;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, 0x83b223u, 0x83b254u))
+        return true;
+    if (*pc != 0x83b18eu)
+        return false;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, 0x83b18eu, 0x83b1a4u))
+        return true;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+    if (*pc == 0x83b1a4u) {
+        const DirectFieldCallFlow wait = RunDirectFieldCall(cpu, pc, 0x83900cu, 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+        if (wait == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        while (*pc == 0x83900cu || *pc == 0x83900eu || *pc == 0x839010u) {
+            if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2NativeCounterWaitHookOwned))
+                break;
+            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+        }
+    }
+#endif
+    return false;
+}
+
 static bool ResumeDirectWorldFrameTransitions(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const long cap = interp_step_cap();
@@ -8108,6 +8176,9 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
     if ((entry == 0x869752u || entry == 0x869754u) && *pc == 0x86d3a2u &&
         ResumeDirectWorldDisplayDelay(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if ((entry == 0x869752u || entry == 0x869754u) && *pc == 0x869ecfu &&
+        ResumeDirectWorldRegionDisplayReturn(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
     if ((entry == 0x869752u || entry == 0x869754u) &&
         (*pc == 0x869279u || *pc == 0x869288u || *pc == 0x869adbu) &&
