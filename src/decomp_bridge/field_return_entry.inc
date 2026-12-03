@@ -7226,6 +7226,11 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
         ResumeDirectTextRecoveryWait(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
 #endif
+#if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+    if (*pc == 0x868b7au)
+        return ResumeDirectMenuSpriteFrame(cpu, pc, steps, interp_step_cap(),
+            write_epoch, dynamic_epoch, result);
+#endif
     if (*pc >= 0x808eefu && *pc <= 0x808f92u) {
         if (ResumeMapReloadDecompression(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
@@ -11724,10 +11729,14 @@ static int RunDirectMenuSpriteBatch(Interp816 *registers, CpuState *cpu, uint32_
 
 static bool ResumeDirectMenuSpriteFrame(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint16_t parent = cpu->S;
-    if (*pc != 0x868b55u || cpu->PB != 0x86u || cpu->DB != 0x83u ||
-        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+    const bool resuming = *pc == 0x868b7au;
+    const uint16_t parent = resuming ? cpu->S + 8u : cpu->S;
+    if ((!resuming && *pc != 0x868b55u) || cpu->PB != 0x86u || cpu->DB != 0x83u ||
+        !cpu->m_flag || cpu->x_flag != resuming || cpu->D || cpu->_flag_D ||
         !MenuSpriteFrameParent(cpu, parent))
+        return false;
+    if (resuming && (cpu->S != 0x1fe3u ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1fe4u) != 0x868b5fu))
         return false;
     while (*pc >= 0x868b55u && *pc <= 0x868d46u) {
         const uint32_t site = *pc;
