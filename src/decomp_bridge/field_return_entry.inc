@@ -10192,12 +10192,19 @@ static int RunDirectBattleSpriteBatch(Interp816 *registers, CpuState *cpu, uint3
 static bool ResumeDirectBattleFrameSprites(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t parent = cpu->S;
-    if (*pc != 0x81b5c4u || !cpu->ram || parent > 0x1fd4u || cpu->PB != 0x81u ||
+    if (*pc != 0x81b5c4u || !cpu->ram || parent > 0x1fd5u || cpu->PB != 0x81u ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
     const bool display = parent == 0x1fbcu && cpu->DB == 0x81u &&
         Lufia2DecompStackLongReturn(cpu->ram + parent + 4u) == 0x8195c1u;
-    if ((!display && (parent < 0x1fc3u || (cpu->DB != 0x7eu && cpu->DB != 0x97u))) ||
+    const bool party = parent == 0x1fd5u;
+    if (party) {
+        const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + parent + 4u);
+        if ((cpu->DB != 0x81u || caller != 0x81c333u) &&
+            (cpu->DB != 0x97u || caller != 0x81c354u))
+            return false;
+    }
+    if ((!display && !party && (parent < 0x1fc3u || (cpu->DB != 0x7eu && cpu->DB != 0x97u))) ||
         Lufia2DecompStackLongReturn(cpu->ram + parent + 1u) != 0x85ec8eu)
         return false;
     const long cap = interp_step_cap();
