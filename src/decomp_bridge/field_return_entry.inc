@@ -347,6 +347,10 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     if (site == 0x828b0cu)
         owns_hook = Lufia2DecompCursorPollHookOwned;
 #endif
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
+    if (site == 0x869288u)
+        owns_hook = Lufia2DecompFrameDecisionHookOwned;
+#endif
     if (site == 0x868b52u || site == 0x868b6fu || site == 0x869756u)
         owns_hook = Lufia2DecompFrameRestoreHookOwned;
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS)
@@ -6139,6 +6143,105 @@ static bool ResumeDirectBattleDecelerationVector(CpuState *cpu, uint32_t *pc, lo
 #endif
 #endif
 
+#if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER) && defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_TAIL) && \
+    defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS) && defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && \
+    defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && \
+    !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static int RunDirectWorldMenuIdle(Interp816 *registers, CpuState *cpu, uint32_t site, uint8_t opcode,
+    uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
+    if (budget < 8u)
+        return 0;
+    long tail_steps;
+    const int cycles = Lufia2DecompRunWorldMenuIdle(registers, cpu, site, opcode,
+        dynamic_epoch, write_epoch, &tail_steps);
+    if (cycles)
+        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+    return cycles;
+}
+
+static bool ResumeDirectWorldFrameTransitions(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const long cap = interp_step_cap();
+    if (!cpu->ram || cpu->PB != 0x86u || cpu->DB != 0x86u || cpu->D || cpu->_flag_D ||
+        s_interp_bridge_depth != 1 || s_lle_sched_depth != 1 || s_interp_bounce_owner_depth ||
+        s_lle_unwind_active || s_interp_bus_timing_active ||
+        !cpu->m_flag || cpu->x_flag)
+        return false;
+    const uint16_t frame_stack = cpu->ram[0x09e8u] | (uint16_t)cpu->ram[0x09e9u] << 8;
+    if (frame_stack < 0x1f20u || frame_stack > 0x1ffcu)
+        return false;
+    while (cap - *steps >= 32) {
+        const uint32_t site = *pc;
+        if (site == 0x869adbu) {
+            if (cpu->S != frame_stack - 2u || interp_owner_crossed(frame_stack) ||
+                cpu->ram[frame_stack - 1u] != 0x7eu || cpu->ram[frame_stack] != 0x92u ||
+                !DirectFieldBoundaryReady(cpu, site, 2u, *steps, cap))
+                return false;
+            Interp816 registers = DirectFieldRegisters(cpu, site);
+            unsigned offset;
+            if (BoundarySkipsInstruction(&registers) ||
+                !Lufia2DecompPlainRomOpcode(&registers, site, 0xa5u, 2u, &offset))
+                return false;
+            RunDirectAccountedSpan(cpu, &registers, pc, 0xa5u, steps, cap,
+                write_epoch, dynamic_epoch, RunDirectWorldMenuIdle);
+            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (*pc != 0x86927fu)
+                return false;
+            continue;
+        }
+        if (cpu->S != frame_stack)
+            return false;
+        if (site == 0x869288u) {
+            if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                    Lufia2DecompFrameDecisionHookOwned) &&
+                RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                    write_epoch, dynamic_epoch, result, site, 0x869290u))
+                return true;
+            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (*pc == site)
+                return false;
+            continue;
+        }
+        if (!Lufia2DecompWorldFrameEntry(site))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        const WorldFrameOwnerFlow owner = RunNativeWorldFrameOwner(cpu, &registers,
+            pc, steps, false, true, result);
+        if (owner == WORLD_FRAME_OWNER_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (owner == WORLD_FRAME_OWNER_CONTINUE) {
+            if (*pc == site)
+                return false;
+            continue;
+        }
+        uint32_t target;
+        switch (site) {
+        case 0x869279u: target = 0x869c71u; break;
+        case 0x86927cu: target = 0x869adbu; break;
+        case 0x86927fu: target = 0x869758u; break;
+        case 0x869282u: target = 0x86e11fu; break;
+        case 0x869285u: target = 0x8699bfu; break;
+        case 0x869290u: target = 0x86a7ceu; break;
+        case 0x869293u: target = 0x86a791u; break;
+        case 0x869296u: target = 0x86e1b9u; break;
+        case 0x869299u: target = 0x86973eu; break;
+        default: return false;
+        }
+        const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunAotCallSite);
+        if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (child == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x869adbu)
+            continue;
+        if (child != DIRECT_FIELD_CALL_NEXT || *pc != site + 3u)
+            return false;
+    }
+    return false;
+}
+#endif
+
 static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
@@ -6147,6 +6250,13 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     const uint32_t entry = *pc;
     if (RunDirectSchedulerWait(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
+#if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER) && defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_TAIL) && \
+    defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
+    if ((entry == 0x869752u || entry == 0x869754u) &&
+        (*pc == 0x869279u || *pc == 0x869288u || *pc == 0x869adbu) &&
+        ResumeDirectWorldFrameTransitions(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+#endif
     if (*pc == 0x868b2bu || *pc == 0x868b41u)
         return ResumeDirectMenuDisplayFade(cpu, pc, steps, interp_step_cap(),
             write_epoch, dynamic_epoch, result);
