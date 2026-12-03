@@ -13282,13 +13282,13 @@ static int RunDirectReloadActorSpan(Interp816 *registers, CpuState *cpu, uint32_
 static bool ResumeDirectReloadActors(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (!cpu->ram || cpu->D || cpu->_flag_D || cpu->PB != (uint8_t)(*pc >> 16) ||
-        cpu->S < 0x1fe6u || cpu->S > 0x1ff8u ||
-        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffbu) != 0x838599u)
+        cpu->S < 0x1fe6u || cpu->S > 0x1ffcu)
         return false;
     if (*pc == 0x838649u) {
-        if (cpu->S != 0x1ff8u || cpu->DB != 0x83u || !cpu->m_flag || cpu->x_flag)
+        if (cpu->DB != 0x83u || !cpu->m_flag || cpu->x_flag)
             return false;
-    } else if (cpu->ram[0x1ff7u] != 0x4bu || cpu->ram[0x1ff8u] != 0x86u) {
+    } else if (cpu->S > 0x1ff8u || cpu->ram[0x1ff7u] != 0x4bu || cpu->ram[0x1ff8u] != 0x86u ||
+               Lufia2DecompStackLongReturn(cpu->ram + 0x1ffbu) != 0x838599u) {
         return false;
     }
     while (IsDirectReloadActorSite(*pc)) {
@@ -13302,10 +13302,10 @@ static bool ResumeDirectReloadActors(CpuState *cpu, uint32_t *pc, long *steps,
                 continue;
         }
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
-        if (site >= 0x83ab4fu && site <= 0x83ab60u && cpu->S == 0x1ff2u &&
-            Lufia2DecompStackLongReturn(cpu->ram + 0x1ff3u) == 0x83a786u) {
+        if (site >= 0x83ab4fu && site <= 0x83ab60u && cpu->S <= 0x1ffcu &&
+            Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) == 0x83a786u) {
             if (ResumeDirectActorRecord(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                    0x1ff5u, 0x83a787u))
+                    cpu->S + 3u, 0x83a787u))
                 continue;
             return FinishDirectWait(cpu, *pc, *steps, cap, result);
         }
@@ -13326,7 +13326,9 @@ static bool ResumeDirectReloadActors(CpuState *cpu, uint32_t *pc, long *steps,
         registers.write_word = bridge_bus_write_word;
         uint8_t opcode;
         if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
-            opcode == 0xfcu || opcode == 0x40u)
+            opcode == 0xfcu || opcode == 0x40u ||
+            (opcode == 0x60u && (cpu->S > 0x1ffdu || interp_owner_crossed(cpu->S + 2u))) ||
+            (opcode == 0x6bu && (cpu->S > 0x1ffcu || interp_owner_crossed(cpu->S + 3u))))
             return false;
         if ((opcode == 0x20u || opcode == 0x22u) &&
             (site < 0x83a9bau || site > 0x83abf3u) &&
