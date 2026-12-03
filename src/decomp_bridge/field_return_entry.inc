@@ -503,7 +503,7 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
           (site == 0x80f2e5u && target == 0x80f338u) ||
           (site == 0x828b39u && target == 0x82c627u) ||
           (site == 0x828b3cu && target == 0x868b55u) ||
-          (site == 0x868b27u && target == 0x868b55u) ||
+          ((site == 0x868b27u || site == 0x868b3du) && target == 0x868b55u) ||
           (site == 0x829a6au && target == 0x868f45u) ||
           (site == 0x829a6eu && target == 0x868f6fu) ||
           (site == 0x829a72u && target == 0x8690c0u) ||
@@ -2399,9 +2399,10 @@ static int RunDirectMenuDisplayFadeBoundary(Interp816 *registers, uint32_t site,
 
 static bool ResumeDirectMenuDisplayFade(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint32_t entry = *pc;
-    if ((entry != 0x868b2bu && entry != 0x868b41u) ||
-        !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompMenuFadeHookOwned))
+    const uint32_t entry = *pc == 0x868b3du ? 0x868b41u : *pc;
+    if (*pc != 0x868b3du &&
+        ((entry != 0x868b2bu && entry != 0x868b41u) ||
+         !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompMenuFadeHookOwned)))
         return false;
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
         return true;
@@ -9556,7 +9557,7 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
         ResumeDirectWorldFrameTransitions(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
 #endif
-    if (*pc == 0x868b2bu || *pc == 0x868b41u) {
+    if (*pc == 0x868b2bu || *pc == 0x868b41u || *pc == 0x868b3du) {
         const long cap = interp_step_cap();
         if (ResumeDirectMenuDisplayFade(cpu, pc, steps, cap,
                 write_epoch, dynamic_epoch, result))
@@ -11977,6 +11978,7 @@ static inline bool MenuSpriteFrameParent(const CpuState *cpu, uint16_t stack) {
 #endif
     return cpu->ram && stack >= 0x1fe7u && stack <= 0x1ff1u && (stack & 1u) &&
         (Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x828b3fu ||
+         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x868b40u ||
          (stack == 0x1febu &&
           Lufia2DecompStackLongReturn(cpu->ram + 0x1fecu) == 0x868b2au &&
           Lufia2DecompStackLongReturn(cpu->ram + 0x1ff0u) == 0x82871eu &&
