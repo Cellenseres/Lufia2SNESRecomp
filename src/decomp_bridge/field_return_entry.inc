@@ -12242,6 +12242,22 @@ static bool ResumeDirectFieldTextCountdown(CpuState *cpu, uint32_t *pc, long *st
 }
 #endif
 
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+static bool IsDirectFieldFadeWaitCaller(const CpuState *cpu) {
+    if (!cpu->ram || cpu->PB != 0x83u || !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    if (cpu->DB == 0x83u) {
+        if (cpu->S == 0x1ffbu)
+            return true;
+        return cpu->S == 0x1ff8u && cpu->ram[0x1ffau] == 0x03u && cpu->ram[0x1ffbu] == 0xb0u &&
+            Lufia2DecompStackLongReturn(cpu->ram + 0x1ffcu) == 0x80c98eu;
+    }
+    return cpu->S == 0x1ff6u && cpu->DB == 0x87u &&
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff7u) == 0xa339a4u &&
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffau) == 0x833780u;
+}
+#endif
+
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
@@ -12331,8 +12347,7 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
             ResumeDirectFieldFrameTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     }
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
-    if (*pc == 0x83affdu && cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->S == 0x1ffbu &&
-        cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D)
+    if (*pc == 0x83affdu && IsDirectFieldFadeWaitCaller(cpu))
         return RunDirectFieldWait(cpu, pc, steps, interp_step_cap(), write_epoch, dynamic_epoch, result);
 #endif
     if (*pc == 0x83afe3u || *pc == 0x83b000u) {
@@ -12348,7 +12363,8 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
             return true;
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
         if (frame == DIRECT_FIELD_CALL_NEXT &&
-            (*pc == 0x83afe0u || (*pc == 0x83affdu && cpu->S == 0x1ffbu)))
+            (*pc == 0x83afe0u || (*pc == 0x83affdu &&
+                (cpu->S == 0x1ffbu || IsDirectFieldFadeWaitCaller(cpu)))))
             return RunDirectFieldWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 #endif
         return false;
