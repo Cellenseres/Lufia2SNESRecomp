@@ -332,6 +332,8 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
                 if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
                     return DIRECT_FIELD_CALL_FINISHED;
             } while (*pc == 0x809cd9u || *pc == 0x809d00u);
+            if (*pc == 0x80bce4u && cpu->S == field_stack - 2u)
+                continue;
             if (*pc != 0x809d22u && *pc != 0x809d2eu && *pc != 0x809d32u)
                 return DIRECT_FIELD_CALL_HANDOFF;
         }
@@ -343,6 +345,33 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
             return DIRECT_FIELD_CALL_FINISHED;
         if (*pc != previous_pc)
             continue;
+
+        if (cpu->S == field_stack - 2u && cpu->PB == 0x80u && cpu->m_flag &&
+            !cpu->x_flag && !cpu->D && !cpu->_flag_D) {
+            uint32_t glyph_end = 0u;
+            switch (*pc) {
+            case 0x80bce4u: glyph_end = 0x80bcf2u; break;
+            case 0x80bcf5u: glyph_end = 0x80bd02u; break;
+            case 0x80bd02u: glyph_end = 0x80bd05u; break;
+            case 0x80bd08u: glyph_end = 0x80bd38u; break;
+            }
+            if (glyph_end) {
+                if (RunDirectMapGraphicsInstructions(cpu, pc, steps, step_cap,
+                        write_epoch, dynamic_epoch, result, previous_pc, glyph_end))
+                    return DIRECT_FIELD_CALL_FINISHED;
+                if (*pc != previous_pc)
+                    continue;
+            }
+        }
+        if (*pc == 0x80bd3cu && cpu->S == field_stack - 4u && cpu->PB == 0x80u &&
+            cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D &&
+            cpu->ram[cpu->S + 1u] == 0x07u && cpu->ram[cpu->S + 2u] == 0xbdu) {
+            if (RunDirectMapGraphicsInstructions(cpu, pc, steps, step_cap,
+                    write_epoch, dynamic_epoch, result, 0x80bd3cu, 0x80bd6bu))
+                return DIRECT_FIELD_CALL_FINISHED;
+            if (*pc != 0x80bd3cu)
+                continue;
+        }
 
         if (prompt_tick && ((*pc >= 0x809c85u && *pc < 0x809ca2u) ||
                             (*pc >= 0x809ca8u && *pc < 0x809cb2u))) {

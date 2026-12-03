@@ -274,7 +274,9 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
         owns_hook = Lufia2DecompTargetMarkerHookOwned;
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
-    if (site == 0x809cb8u || site == 0x809cd9u || site == 0x809d00u)
+    if (site == 0x809cb8u || site == 0x809cd9u || site == 0x809d00u ||
+        site == 0x80bce4u || site == 0x80bcf5u || site == 0x80bd02u ||
+        site == 0x80bd08u || site == 0x80bd3cu)
         owns_hook = Lufia2DecompTextStepHookOwned;
 #endif
     if (site == 0x83823bu)
