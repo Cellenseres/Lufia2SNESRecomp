@@ -2045,6 +2045,11 @@ static bool ResumeDirectHorizontalMenuSlide(CpuState *, uint32_t *, long *, long
     uint64_t *, uint64_t *, int *);
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_MENU_FRAME_COUNTDOWN)
+static bool ResumeDirectMenuFrameCountdown(CpuState *, uint32_t *, long *, long,
+    uint64_t *, uint64_t *, int *);
+#endif
+
 #if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN)
 static bool RunDirectSpriteWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
@@ -2078,6 +2083,11 @@ static bool RunDirectSpriteWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
 #if defined(LUFIA2_HAVE_DIRECT_CURSOR_SLIDE)
     if (*pc == 0x828b06u)
         return ResumeDirectHorizontalMenuSlide(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+#endif
+#if defined(LUFIA2_HAVE_DIRECT_MENU_FRAME_COUNTDOWN)
+    if (*pc == 0x82934cu)
+        return ResumeDirectMenuFrameCountdown(cpu, pc, steps, step_cap,
+            write_epoch, dynamic_epoch, result);
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
     return RunDirectMenuInputResume(cpu, pc, steps, step_cap,
@@ -5250,6 +5260,72 @@ static bool ResumeDirectMenuClearCarry(CpuState *cpu, uint32_t *pc, long *steps,
             return true;
         if (returning)
             return ResumeDirectShopChoice(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    }
+}
+#endif
+
+#if defined(LUFIA2_HAVE_DIRECT_MENU_FRAME_COUNTDOWN)
+static int RunDirectMenuFrameCountdownPoll(Interp816 *registers, CpuState *cpu, uint32_t site,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
+    (void)budget;
+    const int cycles = Lufia2DecompRunMenuWaitPoll(registers, cpu, site, opcode);
+    if (!cycles)
+        return 0;
+    Lufia2SpanAccountInstruction(cpu, (unsigned)cycles);
+    if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch) {
+        Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
+        *steps = 0;
+    }
+    return cycles;
+}
+
+static bool ResumeDirectMenuFrameCountdown(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x82934cu || cpu->PB != 0x82u || !cpu->ram || cpu->D || cpu->_flag_D ||
+        !cpu->m_flag || cpu->x_flag || cpu->S < 0x1f20u || cpu->S > 0x1ffbu)
+        return false;
+    const uint16_t stack = cpu->S;
+    for (;;) {
+        const uint32_t site = *pc;
+        if (site == 0x829336u || site == 0x829348u) {
+            const uint32_t target = site == 0x829336u ? 0x828b4bu : 0x868b55u;
+            const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, 3u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+            if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (child == DIRECT_FIELD_CALL_NEXT)
+                continue;
+#if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+            if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x829348u) {
+                if (*pc == 0x868b55u)
+                    return ResumeDirectMenuSpriteFrame(cpu, pc, steps, cap,
+                        write_epoch, dynamic_epoch, result);
+                if (*pc == 0x868b48u && cpu->S == stack - 10u &&
+                    cpu->ram[cpu->S + 1u] == 0x6eu && cpu->ram[cpu->S + 2u] == 0x8bu &&
+                    Lufia2DecompStackLongReturn(cpu->ram + stack - 2u) == 0x82934bu)
+                    return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            }
+#endif
+            return false;
+        }
+        const bool countdown = site == 0x82934cu && cpu->S == stack;
+        const bool buttons = site == 0x82933au && cpu->S == stack;
+        const bool scalar = ((site >= 0x82933du && site < 0x829348u) ||
+            (site > 0x82934cu && site < 0x829350u) || site == 0x829335u);
+        if ((!countdown && !buttons && !scalar) ||
+            !DirectFieldBoundaryReady(cpu, site, buttons ? 14u : countdown ? 4u : 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu ||
+            opcode == 0x6bu || opcode == 0x60u || opcode == 0x40u)
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, countdown || buttons ? RunDirectMenuFrameCountdownPoll : NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
     }
 }
 #endif
