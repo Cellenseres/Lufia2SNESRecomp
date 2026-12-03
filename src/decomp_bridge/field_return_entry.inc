@@ -5268,8 +5268,18 @@ static bool ResumeDirectShopQuantityLimit(CpuState *cpu, uint32_t *pc, long *ste
     }
 }
 
+#if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
+static bool ResumeDirectNameEntryLayerReturn(CpuState *, uint32_t *, long *, long,
+    uint64_t *, uint64_t *, int *);
+#endif
+
 static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+#if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
+    if (*pc == 0x8283b4u)
+        return ResumeDirectNameEntryLayerReturn(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result);
+#endif
     if ((*pc != 0x828068u && *pc != 0x8280a4u) || cpu->S != 0x1ff1u ||
         cpu->DB != 0x87u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
@@ -5469,7 +5479,37 @@ static bool RunDirectNameEntryCounterWait(CpuState *cpu, uint32_t *pc, long *ste
         if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, MenuWorldWaitHookOwned))
             return false;
     }
+    if (*pc == 0x8293ccu && stack == 0x1ff4u)
+        return RunDirectFrameWaitReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
+static bool ResumeDirectNameEntryLayerReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x8283b4u || !cpu->ram || cpu->S != 0x1ff8u ||
+        cpu->PB != 0x82u || cpu->DB != 0x83u || !cpu->m_flag || cpu->x_flag ||
+        cpu->D || cpu->_flag_D || cpu->ram[0x1ff9u] != 0xc2u ||
+        cpu->ram[0x1ffau] != 0xe8u || cpu->ram[0x1ffbu] != 0x75u ||
+        cpu->ram[0x1ffcu] != 0xe7u || interp_owner_crossed(cpu->S + 2u) ||
+        !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned offset;
+    if (BoundarySkipsInstruction(&registers) ||
+        !Lufia2DecompPlainRomOpcode(&registers, *pc, 0x60u, 1u, &offset))
+        return false;
+    RunDirectAccountedSpan(cpu, &registers, pc, 0x60u, steps, cap,
+        write_epoch, dynamic_epoch, NULL);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != 0x82e8c3u || cpu->S != 0x1ffau)
+        return false;
+    const DirectFieldCallFlow frame = RunDirectFieldCall(cpu, pc, 0x8293c2u, 2u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+    if (frame == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    return frame == DIRECT_FIELD_CALL_HANDOFF &&
+        RunDirectNameEntryCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
 static bool ResumeDirectMenuNameEntryParent(CpuState *cpu, uint32_t *pc, long *steps,
