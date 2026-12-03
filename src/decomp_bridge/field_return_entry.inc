@@ -5116,7 +5116,17 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
         case 0x82d6c6u: target = 0x868f45u; break;
         case 0x82d6cau: target = 0x868f6fu; break;
         case 0x82d6ceu: target = 0x8690c0u; break;
+        case 0x82d6d2u: target = 0x8690e6u; break;
+        case 0x82d6d6u: target = 0x8690f9u; break;
+        case 0x82d6dau: target = 0x86911fu; break;
+        case 0x82d6ebu: target = 0x8293cfu; call_frame = 2u; break;
+        case 0x82d6eeu: target = 0x8289a4u; call_frame = 2u; break;
+        case 0x82d6f1u: target = 0x868e79u; break;
+        case 0x82d6f5u: target = 0x82da8fu; call_frame = 2u; break;
         case 0x82d71du: target = 0x8299f3u; call_frame = 2u; break;
+        case 0x82daa1u: target = 0x82d721u; call_frame = 2u; break;
+        case 0x82daa4u: target = 0x82d749u; call_frame = 2u; break;
+        case 0x82daa7u: target = 0x82dad8u; call_frame = 2u; break;
         default: break;
         }
         if (target) {
@@ -5128,11 +5138,14 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
                 return false;
             continue;
         }
-        const bool short_return = site == 0x8280a4u;
+        const bool short_return = site == 0x8280a4u ||
+            (site == 0x82d720u && cpu->S == 0x1ff3u &&
+             cpu->ram[0x1ff4u] == 0xa0u && cpu->ram[0x1ff5u] == 0xdau);
         const bool long_return = site == 0x828068u || site == 0x868ef0u ||
             site == 0x868f44u || site == 0x868f6eu || site == 0x868ff5u;
         const bool setup = (site >= 0x868ec7u && site < 0x868ed5u) ||
-            (site >= 0x868ed9u && site < 0x868eecu) || site == 0x82d71bu;
+            (site >= 0x868ed9u && site < 0x868eecu) ||
+            (site >= 0x82d6deu && site < 0x82d6ebu) || site == 0x82d71bu;
         const unsigned pulls = long_return ? 3u : short_return ? 2u : 0u;
         if ((!pulls && !setup) || (pulls && (cpu->S > 0x1fffu - pulls ||
              interp_owner_crossed(cpu->S + pulls))) ||
