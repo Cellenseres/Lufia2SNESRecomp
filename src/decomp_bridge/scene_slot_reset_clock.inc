@@ -4,7 +4,7 @@ enum { SCENE_RESET_SLOT_COUNT = 40u };
 
 static void ActorBridgeSceneSlotReset(CpuState *cpu, uint32_t entry);
 
-static bool SceneSlotResetHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+bool Lufia2DecompSceneSlotResetHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return (pc == 0x83a692u || pc == 0x83a6a6u) && hook == ActorBridgeSceneSlotReset;
 }
 
@@ -19,7 +19,7 @@ static bool SceneSlotResetTimingSupported(const CpuState *cpu, uint32_t entry, u
 }
 
 static void ActorBridgeSceneSlotReset(CpuState *cpu, uint32_t entry) {
-    if (!SceneSlotResetHookOwned(entry, ActorBridgeSceneSlotReset) || cpu != &g_cpu ||
+    if (!Lufia2DecompSceneSlotResetHookOwned(entry, ActorBridgeSceneSlotReset) || cpu != &g_cpu ||
         cpu->PB != 0x83u || cpu->m_flag != 1u || cpu->x_flag != 1u || cpu->D ||
         cpu->_flag_D || cpu->X >= SCENE_RESET_SLOT_COUNT ||
         !((cpu->DB & 0x7fu) < 0x40u || cpu->DB == 0x7eu || cpu->DB == 0x7fu) ||
@@ -38,7 +38,7 @@ static void ActorBridgeSceneSlotReset(CpuState *cpu, uint32_t entry) {
         end = first && !both ? 0x83a6a6u : 0x83a6c1u;
         if (cpu->master_cycles > UINT64_MAX - reserve ||
             !SceneSlotResetTimingSupported(cpu, entry, reserve) ||
-            !Lufia2DecompFrameRangeAllows(entry, end, SceneSlotResetHookOwned))
+            !Lufia2DecompFrameRangeAllows(entry, end, Lufia2DecompSceneSlotResetHookOwned))
             continue;
         const unsigned budget = both
             ? Lufia2DecompFrameOwnedSpanBudget(entry, end, ActorBridgeSceneSlotReset)

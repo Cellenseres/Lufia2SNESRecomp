@@ -4907,7 +4907,7 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
     static const uint32_t scene_claim_entries[] = {0x83a6c7u, 0x83a6d5u};
     for (unsigned i = 0u; i < sizeof scene_claim_entries / sizeof scene_claim_entries[0]; ++i)
         if (Lufia2DecompFrameRangeAllows(scene_claim_entries[i], scene_claim_entries[i] + 1u,
-                SceneClaimStepHookOwned))
+                Lufia2DecompSceneClaimStepHookOwned))
             interp_bridge_set_pre_opcode_hook(scene_claim_entries[i], ActorBridgeSceneClaimStep);
 #endif
 
@@ -5032,9 +5032,9 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
         interp_bridge_set_pre_opcode_hook(0x83a804u, ActorBridgeSceneObjectStep);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_SCENE_SLOT_RESET_STEPS)
-    if (Lufia2DecompFrameRangeAllows(0x83a692u, 0x83a693u, SceneSlotResetHookOwned))
+    if (Lufia2DecompFrameRangeAllows(0x83a692u, 0x83a693u, Lufia2DecompSceneSlotResetHookOwned))
         interp_bridge_set_pre_opcode_hook(0x83a692u, ActorBridgeSceneSlotReset);
-    if (Lufia2DecompFrameRangeAllows(0x83a6a6u, 0x83a6a7u, SceneSlotResetHookOwned))
+    if (Lufia2DecompFrameRangeAllows(0x83a6a6u, 0x83a6a7u, Lufia2DecompSceneSlotResetHookOwned))
         interp_bridge_set_pre_opcode_hook(0x83a6a6u, ActorBridgeSceneSlotReset);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_GAUGE_STEPS)

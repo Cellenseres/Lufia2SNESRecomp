@@ -5,7 +5,7 @@ _Static_assert(LUFIA2_ACTOR_SCENE_CLAIM_MAX_OPCODES <= 32u,
 
 static void ActorBridgeSceneClaimStep(CpuState *cpu, uint32_t entry);
 
-static bool SceneClaimStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+bool Lufia2DecompSceneClaimStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return (pc == 0x83a6c7u || pc == 0x83a6d5u) && hook == ActorBridgeSceneClaimStep;
 }
 
@@ -37,14 +37,14 @@ static unsigned PlanSceneClaimStep(uint32_t entry, unsigned slot, FixedSpanOpcod
 
 static void ActorBridgeSceneClaimStep(CpuState *cpu, uint32_t entry) {
     const unsigned reserve = 384u;
-    if (!SceneClaimStepHookOwned(entry, ActorBridgeSceneClaimStep) || cpu != &g_cpu ||
+    if (!Lufia2DecompSceneClaimStepHookOwned(entry, ActorBridgeSceneClaimStep) || cpu != &g_cpu ||
         cpu->PB != 0x83u || !cpu->ram || cpu->D || cpu->_flag_D || cpu->m_flag != 1u ||
         cpu->x_flag != 1u || (entry == 0x83a6d5u && cpu->X > 7u) ||
         !Lufia2DecompFrameReturnCpuReady() ||
         cpu->coprocessor_master_cycles != cpu->master_cycles ||
         cpu->master_cycles > UINT64_MAX - reserve ||
         !NativeOpcodeWindowSupported(cpu, entry, reserve, 0x1fffu, false) ||
-        !Lufia2DecompFrameRangeAllows(entry, 0x83a6dcu, SceneClaimStepHookOwned))
+        !Lufia2DecompFrameRangeAllows(entry, 0x83a6dcu, Lufia2DecompSceneClaimStepHookOwned))
         return;
     FixedSpanOpcode timing[LUFIA2_ACTOR_SCENE_CLAIM_MAX_OPCODES];
     uint32_t next;
