@@ -12264,10 +12264,11 @@ static bool ResumeDirectFieldContact(CpuState *cpu, uint32_t *pc, long *steps,
         cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D &&
         cpu->S >= 0x1f1fu && cpu->S <= 0x1ffcu &&
         cpu->ram[cpu->S + 2u] == 0x8eu && cpu->ram[cpu->S + 3u] == 0x80u) {
-        const DirectFieldCallFlow flow = RunDirectFieldTriggerReturn(cpu, pc, steps,
-            cap, write_epoch, dynamic_epoch, cpu->S + 1u, 0x808eu, result);
-        if (flow == DIRECT_FIELD_CALL_FINISHED)
+        if (ResumeDirectFieldRegionTrigger(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
+        if (*pc == 0x83808fu && cpu->PB == 0x83u && cpu->DB == 0x83u &&
+            cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D)
+            return ResumeDirectFieldFrameTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     }
 #endif
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
