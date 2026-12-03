@@ -5519,6 +5519,64 @@ static bool ResumeDirectScriptTargetStatus(CpuState *cpu, uint32_t *pc, long *st
 }
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_PREPARATION) && \
+    !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool RecoveryFrameWaitHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return (pc == 0x80bf0bu || pc == 0x80bf0du || pc == 0x80bf0fu) &&
+        Lufia2DecompFramePollHookIsNative(hook);
+}
+
+static bool ResumeDirectTextRecoveryWait(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if ((*pc != 0x80bf0du && *pc != 0x80bf0fu) || !cpu->ram ||
+        cpu->PB != 0x80u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        cpu->S != 0x1ff6u || cpu->ram[0x1ff7u] != 0xfeu || cpu->ram[0x1ff8u] != 0xa2u ||
+        g_interp_bridge_pc_hook || Lufia2NativeObserversActive())
+        return false;
+
+    const long cap = interp_step_cap();
+    const uint32_t exit = 0x80bf11u;
+    for (;;) {
+        while (*pc == 0x80bf0bu || *pc == 0x80bf0du || *pc == 0x80bf0fu) {
+            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, RecoveryFrameWaitHookOwned))
+                return false;
+        }
+        if (*pc != exit || cpu->S != 0x1ff6u ||
+            !DirectFieldBoundaryReady(cpu, exit, 1u, *steps, cap))
+            return FinishDirectWait(cpu, *pc, *steps, cap, result);
+        Interp816 registers = DirectFieldRegisters(cpu, exit);
+        unsigned offset;
+        if (!Lufia2DecompPlainRomOpcode(&registers, exit, 0x60u, 1u, &offset))
+            return false;
+        RunDirectFieldBoundary(cpu, &registers, exit, 0x60u, 6u,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunFrameWaitBoundary);
+        *pc = ((uint32_t)registers.k << 16) | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (*pc != 0x80a2ffu)
+            return false;
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x80a2ffu, 0x80a302u))
+            return true;
+        if (*pc == 0x80a302u)
+            return RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x80a302u, 0x80a30au);
+        if (*pc != 0x80a2fcu)
+            return false;
+        const DirectFieldCallFlow wait = RunDirectFieldCall(cpu, pc, 0x80bf0bu, 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+        if (wait == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (wait != DIRECT_FIELD_CALL_HANDOFF ||
+            (*pc != 0x80bf0bu && *pc != 0x80bf0du && *pc != 0x80bf0fu))
+            return false;
+    }
+}
+#endif
+
 static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
@@ -5530,6 +5588,11 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     (void)result;
     return false;
 #else
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_PREPARATION)
+    if ((*pc == 0x80bf0du || *pc == 0x80bf0fu) &&
+        ResumeDirectTextRecoveryWait(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+#endif
     if (*pc >= 0x808eefu && *pc <= 0x808f92u) {
         if (ResumeMapReloadDecompression(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
