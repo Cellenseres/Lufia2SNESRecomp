@@ -2184,9 +2184,11 @@ static bool RunDirectSpriteWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
 #if defined(LUFIA2_HAVE_DIRECT_CURSOR_SLIDE)
     if (*pc == 0x828b06u) {
 #if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
-        if (cpu->DB == 0x83u)
-            return ResumeDirectVerticalMenuSlide(cpu, pc, steps, step_cap,
-                write_epoch, dynamic_epoch, result);
+        if (cpu->DB == 0x83u &&
+            ResumeDirectVerticalMenuSlide(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc != 0x828b06u)
+            return false;
 #endif
         return ResumeDirectHorizontalMenuSlide(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
     }
@@ -5214,9 +5216,10 @@ static bool PanelVerticalSlideCaller(const CpuState *cpu, uint16_t stack) {
         cpu->ram[stack + 6u] == 0x9fu;
 }
 
-static int RunDirectVerticalSlideSpan(Interp816 *registers, CpuState *cpu, uint32_t site,
+static int RunDirectCursorSlideSpan(Interp816 *registers, CpuState *cpu, uint32_t site,
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned room, long *steps) {
-    if (site == 0x828a75u || site == 0x828a81u || site == 0x828a9bu)
+    if (site == 0x828a75u || site == 0x828a81u || site == 0x828a9bu ||
+        site == 0x828aa6u || site == 0x828ab2u || site == 0x828ad6u)
         return RunDirectMenuCursorPixel(registers, cpu, site, opcode, dynamic_epoch,
             write_epoch, room, steps);
     return Lufia2RunNativeContinuation(registers, cpu, site, dynamic_epoch,
@@ -5249,28 +5252,52 @@ static bool ResumeDirectVerticalMenuSlide(CpuState *cpu, uint32_t *pc, long *ste
             (opcode == 0x60u && (cpu->S + 2u > stack + 2u || interp_owner_crossed(cpu->S + 2u))))
             return false;
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
-            write_epoch, dynamic_epoch, RunDirectVerticalSlideSpan);
+            write_epoch, dynamic_epoch, RunDirectCursorSlideSpan);
     }
     return true;
 }
 #endif
 
+static bool PanelHorizontalSlideCaller(const CpuState *cpu, uint16_t stack) {
+    if (!cpu->ram || cpu->DB != 0x83u || (stack != 0x1fecu && stack != 0x1ff0u) ||
+        cpu->ram[stack + 1u] != 0xd5u || cpu->ram[stack + 2u] != 0x8au)
+        return false;
+    if (stack == 0x1ff0u)
+        return cpu->ram[0x1ff3u] == 0xe2u && cpu->ram[0x1ff4u] == 0xb6u &&
+            cpu->ram[0x1ff5u] == 0xb3u && cpu->ram[0x1ff6u] == 0xa4u &&
+            Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) == 0x8eb014u;
+    return cpu->ram[0x1fefu] == 0xf8u && cpu->ram[0x1ff0u] == 0x89u &&
+        cpu->ram[0x1ff1u] == 0x0au && cpu->ram[0x1ff2u] == 0x9fu &&
+        ((cpu->ram[0x1ff3u] == 0x7eu && cpu->ram[0x1ff4u] == 0xb6u) ||
+         (cpu->ram[0x1ff3u] == 0x00u && cpu->ram[0x1ff4u] == 0xb3u));
+}
+
 static bool ResumeDirectHorizontalMenuSlide(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t stack = cpu->S;
-    if (*pc != 0x828b06u || !cpu->ram || (stack != 0x1fedu && stack != 0x1fefu) ||
-        cpu->ram[stack + 1u] != 0xd5u || cpu->ram[stack + 2u] != 0x8au ||
-        cpu->PB != 0x82u || cpu->DB != 0x87u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D || cpu->_flag_D || interp_owner_crossed(stack + 2u))
+    if (*pc != 0x828b06u || !cpu->ram || cpu->PB != 0x82u || !cpu->m_flag ||
+        cpu->x_flag || cpu->D || cpu->_flag_D || interp_owner_crossed(stack + 2u))
         return false;
-    if (stack == 0x1fefu &&
-        (cpu->ram[0x1ff2u] != 0x9cu || cpu->ram[0x1ff3u] != 0xdbu ||
-         cpu->ram[0x1ff4u] != 0x02u || cpu->ram[0x1ff5u] != 0xdbu))
+    const bool shop = cpu->DB == 0x87u && (stack == 0x1fedu || stack == 0x1fefu) &&
+        cpu->ram[stack + 1u] == 0xd5u && cpu->ram[stack + 2u] == 0x8au &&
+        (stack == 0x1fedu || (cpu->ram[0x1ff2u] == 0x9cu && cpu->ram[0x1ff3u] == 0xdbu &&
+         cpu->ram[0x1ff4u] == 0x02u && cpu->ram[0x1ff5u] == 0xdbu));
+#if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+    const bool panel = PanelHorizontalSlideCaller(cpu, stack);
+#else
+    const bool panel = false;
+#endif
+    if (!shop && !panel)
         return false;
 
     for (;;) {
         const uint32_t site = *pc;
-        if (site == 0x828aafu || site == 0x828ad3u) {
+#if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+        if (panel && site == 0x868b55u)
+            return ResumeDirectMenuSpriteFrame(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result);
+#endif
+        if (shop && (site == 0x828aafu || site == 0x828ad3u)) {
             const uint32_t target = site == 0x828aafu ? 0x828ae9u : 0x828afau;
             const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, 2u,
                 steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
@@ -5282,6 +5309,10 @@ static bool ResumeDirectHorizontalMenuSlide(CpuState *cpu, uint32_t *pc, long *s
                 cpu->ram[cpu->S + 1u] == 0x6eu && cpu->ram[cpu->S + 2u] == 0x8bu &&
                 Lufia2DecompStackLongReturn(cpu->ram + stack - 2u) == 0x828b05u)
                 return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN)
+            if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x828ad3u && *pc == 0x868b55u)
+                return ResumeDirectMenuSpriteFrame(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
 #endif
             if (child != DIRECT_FIELD_CALL_NEXT)
                 return false;
@@ -5289,18 +5320,28 @@ static bool ResumeDirectHorizontalMenuSlide(CpuState *cpu, uint32_t *pc, long *s
         }
         const bool returning = site == 0x828b06u && cpu->S == stack;
         const bool moving = site >= 0x828aa6u && site <= 0x828ad6u && cpu->S == stack + 2u;
-        if ((!returning && !moving) || !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+        const bool correction = panel && site >= 0x828ae9u && site <= 0x828af9u && cpu->S == stack;
+        const bool frame = panel && site >= 0x828afau && site < 0x828b06u && cpu->S == stack;
+        if ((!returning && !moving && !correction && !frame) ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
             return false;
 
         Interp816 registers = DirectFieldRegisters(cpu, site);
         registers.write_word = bridge_bus_write_word;
         uint8_t opcode;
         if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
-            (opcode == 0x60u && !returning) || opcode == 0x20u || opcode == 0x22u ||
+            (opcode == 0x60u && !returning && (!correction || site != 0x828af9u)) ||
+            (opcode == 0x20u && (!panel || (site != 0x828aafu && site != 0x828ad3u))) ||
+            (opcode == 0x22u && (!frame || site != 0x828b02u)) ||
             opcode == 0xfcu || opcode == 0x6bu || opcode == 0x40u)
             return false;
+        DirectAccountedSpan batch = RunDirectMenuCursorPixel;
+#if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+        if (panel)
+            batch = RunDirectCursorSlideSpan;
+#endif
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
-            write_epoch, dynamic_epoch, RunDirectMenuCursorPixel);
+            write_epoch, dynamic_epoch, batch);
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }
@@ -11893,7 +11934,8 @@ static bool ResumeDirectBattleCommandDraw(CpuState *cpu, uint32_t *pc, long *ste
 #if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
 static inline bool MenuSpriteFrameParent(const CpuState *cpu, uint16_t stack) {
 #if defined(LUFIA2_HAVE_DIRECT_CURSOR_SLIDE)
-    if ((stack == 0x1fe7u || stack == 0x1fe9u) && PanelVerticalSlideCaller(cpu, stack + 3u) &&
+    if ((stack == 0x1fe7u || stack == 0x1fe9u || stack == 0x1fedu) &&
+        (PanelVerticalSlideCaller(cpu, stack + 3u) || PanelHorizontalSlideCaller(cpu, stack + 3u)) &&
         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x828b05u)
         return true;
 #endif
