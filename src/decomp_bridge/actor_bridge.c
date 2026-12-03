@@ -4601,6 +4601,16 @@ static void ActorBridgeMenuRectangleStep(CpuState *cpu, uint32_t entry) {
 }
 #endif
 
+bool Lufia2DecompMenuRectangleHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_MENU_RECTANGLE_STEPS)
+    return pc >= 0x8283b5u && pc <= 0x8283e9u && hook == ActorBridgeMenuRectangleStep;
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
+
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_POLL_RUNS)
 #if defined(LUFIA2_HAVE_NATIVE_BOOT_NMI_WAIT)
 #include "boot_nmi_wait_clock.inc"
