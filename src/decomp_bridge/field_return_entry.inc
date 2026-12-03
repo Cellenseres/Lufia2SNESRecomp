@@ -7748,6 +7748,12 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     if (entry == 0x85ec9au && *pc >= 0x81a69au && *pc <= 0x81a770u &&
         RunDirectBattleActorMotion(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
+    if (entry == 0x85ec9au && *pc >= 0x81a605u && *pc <= 0x81a655u &&
+        (*pc - 0x81a605u) % 10u == 0u && cpu->ram && cpu->PB == 0x81u && cpu->DB == 0x81u &&
+        cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D &&
+        ResumeDirectBattleActorLeaf(cpu, pc, steps, interp_step_cap(),
+            write_epoch, dynamic_epoch, result, *pc + 9u))
+        return true;
     if (entry == 0x85ec9au && (*pc == 0x818b18u || *pc == 0x818b08u) &&
         ResumeDirectBattleActorCommands(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
