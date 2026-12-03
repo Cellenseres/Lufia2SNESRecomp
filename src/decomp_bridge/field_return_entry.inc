@@ -11914,6 +11914,12 @@ static bool RunDirectFieldRegionScriptCall(CpuState *cpu, uint32_t *pc, long *st
     if (selected == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
         return true;
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+    if (selected == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x83b722u) {
+        if (ResumeDirectFieldEventStart(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        return *pc == 0x83827du &&
+            ResumeDirectFieldRegionTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    }
     return selected == DIRECT_FIELD_CALL_NEXT &&
         ResumeDirectFieldRegionTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 #else
