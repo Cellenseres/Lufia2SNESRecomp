@@ -224,6 +224,10 @@ static bool MenuWindowNumberHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 }
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
+bool Lufia2DecompTextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+#endif
+
 static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
     bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
@@ -266,6 +270,10 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
 #if defined(LUFIA2_BATTLE_TARGET_MARKER_CLOCK_H)
     if (site == 0x81d60eu)
         owns_hook = Lufia2DecompTargetMarkerHookOwned;
+#endif
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
+    if (site == 0x809cb8u || site == 0x809cd9u || site == 0x809d00u)
+        owns_hook = Lufia2DecompTextStepHookOwned;
 #endif
     if (site == 0x83823bu)
         owns_hook = Lufia2DecompFieldRegionHookOwned;
@@ -5987,6 +5995,54 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
 #endif
 }
 
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static int RunDirectTextWindowClearCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x848328u,
+        true, true, registers->xf);
+}
+
+static DirectFieldCallFlow ResumeDirectFieldWindowTimer(CpuState *cpu, uint32_t *pc,
+    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = 0x80c21au;
+    const uint32_t clear = 0x80c234u;
+    const uint32_t return_site = 0x80c23cu;
+    const uint16_t stack = cpu->S;
+    if (*pc != entry || cpu->PB != 0x80u || cpu->DB != 0x83u || !cpu->ram ||
+        !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
+        stack < 0x1f08u || stack > 0x1ffau || interp_owner_crossed(stack + 2u) ||
+        cpu->ram[stack + 1u] != 0x78u || cpu->ram[stack + 2u] != 0x9cu)
+        return DIRECT_FIELD_CALL_HANDOFF;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result, entry, clear))
+        return DIRECT_FIELD_CALL_FINISHED;
+    if (*pc == clear) {
+        const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, 0x848328u, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, RunDirectTextWindowClearCall);
+        if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return DIRECT_FIELD_CALL_FINISHED;
+        if (child != DIRECT_FIELD_CALL_NEXT || *pc != 0x80c237u || cpu->S != stack)
+            return DIRECT_FIELD_CALL_HANDOFF;
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x80c237u, return_site))
+            return DIRECT_FIELD_CALL_FINISHED;
+    }
+    if (*pc != return_site || cpu->S != stack ||
+        !DirectFieldBoundaryReady(cpu, return_site, 1u, *steps, cap))
+        return DIRECT_FIELD_CALL_HANDOFF;
+    Interp816 registers = DirectFieldRegisters(cpu, return_site);
+    unsigned offset;
+    if (BoundarySkipsInstruction(&registers) ||
+        !Lufia2DecompPlainRomOpcode(&registers, return_site, 0x60u, 1u, &offset))
+        return DIRECT_FIELD_CALL_HANDOFF;
+    RunDirectAccountedSpan(cpu, &registers, pc, 0x60u, steps, cap,
+        write_epoch, dynamic_epoch, NULL);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return DIRECT_FIELD_CALL_FINISHED;
+    return *pc == 0x809c79u && cpu->S == stack + 2u ? DIRECT_FIELD_CALL_NEXT : DIRECT_FIELD_CALL_HANDOFF;
+}
+#endif
+
 static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
@@ -6025,6 +6081,10 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
         if (flow == DIRECT_FIELD_CALL_NEXT)
             continue;
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
+        if (flow == DIRECT_FIELD_CALL_HANDOFF && site == 0x838073u && *pc == 0x80c21au &&
+            ResumeDirectFieldWindowTimer(cpu, pc, steps, step_cap,
+                write_epoch, dynamic_epoch, result) == DIRECT_FIELD_CALL_FINISHED)
+            return true;
         if (flow == DIRECT_FIELD_CALL_HANDOFF && site == 0x838073u && *pc == 0x809c79u) {
             const DirectFieldCallFlow text = RunDirectFieldText(
                 cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
@@ -9425,8 +9485,12 @@ static bool RunDirectFieldTickEntry(CpuState *cpu, uint32_t *pc, long *steps,
     if (effects != DIRECT_FIELD_CALL_NEXT || *pc != 0x809c76u)
         return false;
 
-    const DirectFieldCallFlow timers = RunDirectFieldCall(cpu, pc, 0x80c21au, 2u,
+    DirectFieldCallFlow timers = RunDirectFieldCall(cpu, pc, 0x80c21au, 2u,
         steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectTextOpcode);
+#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+    if (timers == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x80c21au)
+        timers = ResumeDirectFieldWindowTimer(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+#endif
     if (timers == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, step_cap, result))
         return true;
     if (timers != DIRECT_FIELD_CALL_NEXT || *pc != 0x809c79u)

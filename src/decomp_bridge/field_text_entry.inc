@@ -1,5 +1,4 @@
 bool Lufia2DecompDirectFieldTextReady(const CpuState *cpu, bool *body_ready);
-bool Lufia2DecompTextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 
 static int RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
     switch (site) {
@@ -136,6 +135,20 @@ static int RunDirectTextSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
     (void)opcode;
     return Lufia2RunNativeContinuation(registers, cpu, pc, dynamic_epoch, write_epoch, true, budget, steps);
+}
+
+static bool RunDirectTextLoopPrefix(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = *pc;
+    uint32_t next;
+    switch (entry) {
+    case 0x809cb8u: next = 0x809cd9u; break;
+    case 0x809cd9u: next = 0x809d00u; break;
+    case 0x809d00u: next = 0x809d32u; break;
+    default: return false;
+    }
+    return RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+        write_epoch, dynamic_epoch, result, entry, next);
 }
 
 static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
@@ -303,8 +316,14 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         if (!body_ready && *pc == 0x809cb8u) {
             do {
                 if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                        Lufia2DecompTextStepHookOwned))
-                    break;
+                        Lufia2DecompTextStepHookOwned)) {
+                    const uint32_t prior = *pc;
+                    if (RunDirectTextLoopPrefix(cpu, pc, steps, step_cap,
+                            write_epoch, dynamic_epoch, result))
+                        return DIRECT_FIELD_CALL_FINISHED;
+                    if (*pc == prior)
+                        break;
+                }
                 if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
                     return DIRECT_FIELD_CALL_FINISHED;
             } while (*pc == 0x809cd9u || *pc == 0x809d00u);
@@ -313,6 +332,11 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         }
         if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
             Lufia2DecompTextStepHookOwned))
+            continue;
+        const uint32_t previous_pc = *pc;
+        if (RunDirectTextLoopPrefix(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+            return DIRECT_FIELD_CALL_FINISHED;
+        if (*pc != previous_pc)
             continue;
 
         unsigned call = 0;
