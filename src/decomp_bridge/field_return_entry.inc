@@ -503,6 +503,7 @@ static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
           (site == 0x80f2e5u && target == 0x80f338u) ||
           (site == 0x828b39u && target == 0x82c627u) ||
           (site == 0x828b3cu && target == 0x868b55u) ||
+          (site == 0x868b27u && target == 0x868b55u) ||
           (site == 0x829a6au && target == 0x868f45u) ||
           (site == 0x829a6eu && target == 0x868f6fu) ||
           (site == 0x829a72u && target == 0x8690c0u) ||
@@ -2397,6 +2398,10 @@ static bool ResumeDirectMenuDisplayFade(CpuState *cpu, uint32_t *pc, long *steps
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
         if (frame == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x868b48u)
             return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+#if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+        if (frame == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x868b55u)
+            return ResumeDirectMenuSpriteFrame(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 #endif
         return false;
     }
@@ -9251,6 +9256,47 @@ static bool ResumeDirectBattleResultWindow(CpuState *cpu, uint32_t *pc, long *st
 #endif
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP) && \
+    !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool ResumeDirectPaletteFadeFrame(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if ((*pc != 0x868b27u && *pc != 0x868b2bu) ||
+        !cpu->ram || cpu->S != 0x1feeu || cpu->PB != 0x86u || cpu->DB != 0x83u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff0u) != 0x82871eu ||
+        cpu->ram[0x1ff3u] != 0x0eu || cpu->ram[0x1ff4u] != 0x9bu ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) != 0x8eb014u)
+        return false;
+    const long cap = interp_step_cap();
+    while (*pc == 0x868b2bu || *pc == 0x868b2eu) {
+        const uint32_t site = *pc;
+        if (!DirectFieldBoundaryReadyWithHook(cpu, site, 1u, *steps, cap,
+                Lufia2DecompMenuFadeHookOwned))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode))
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    if (*pc != 0x868b27u)
+        return false;
+    const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, 0x868b55u, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, RunDirectMenuDisplayFadeBoundary);
+    if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (child != DIRECT_FIELD_CALL_HANDOFF)
+        return false;
+    if (*pc == 0x868b48u)
+        return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    return ResumeDirectMenuSpriteFrame(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+}
+#endif
+
 static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
@@ -9265,6 +9311,10 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
 #endif
     if (RunDirectSchedulerWait(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
+#if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+    if (*pc == 0x868b27u && ResumeDirectPaletteFadeFrame(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER) && defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_TAIL) && \
     defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
     if ((entry == 0x869752u || entry == 0x869754u) && *pc == 0x86d3a2u &&
@@ -9283,6 +9333,11 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
         if (ResumeDirectMenuDisplayFade(cpu, pc, steps, cap,
                 write_epoch, dynamic_epoch, result))
             return true;
+#if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+        if ((*pc == 0x868b2bu || *pc == 0x868b27u) &&
+            ResumeDirectPaletteFadeFrame(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+#endif
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
         if ((entry == 0x868b4eu || entry == 0x868b50u) && *pc == 0x82ec53u) {
             if (ResumeDirectMenuNameEntryChoice(cpu, pc, steps, cap,
