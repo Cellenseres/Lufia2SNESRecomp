@@ -9258,6 +9258,33 @@ static bool ResumeDirectBattleResultWindow(CpuState *cpu, uint32_t *pc, long *st
 
 #if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP) && \
     !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
+static bool ResumeDirectPaletteFadeExit(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    static const uint32_t sites[] = {
+        0x868b30u, 0x868b31u, 0x82871fu, 0x829b0fu,
+        0x82a441u, 0x82a443u, 0x828b08u, 0x828b0au,
+    };
+    for (unsigned index = 0u; index < sizeof sites / sizeof sites[0]; ++index) {
+        const uint32_t site = sites[index];
+        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            (opcode == 0x60u && (cpu->S > 0x1ffdu || interp_owner_crossed(cpu->S + 2u))) ||
+            (opcode == 0x6bu && (cpu->S > 0x1ffcu || interp_owner_crossed(cpu->S + 3u))))
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return RunDirectMenuInputResume(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+}
+#endif
+
 static bool ResumeDirectPaletteFadeFrame(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if ((*pc != 0x868b27u && *pc != 0x868b2bu) ||
@@ -9283,6 +9310,10 @@ static bool ResumeDirectPaletteFadeFrame(CpuState *cpu, uint32_t *pc, long *step
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }
+#if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
+    if (*pc == 0x868b30u)
+        return ResumeDirectPaletteFadeExit(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
     if (*pc != 0x868b27u)
         return false;
     const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, 0x868b55u, 3u,
