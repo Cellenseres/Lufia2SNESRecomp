@@ -2150,7 +2150,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 if(_music_cache_spans)
                     string(APPEND _native_opcode "        if (!_cyc && !n_stop && (!yield_pc || auto_quiescent) &&\n            (!g_snes || (!g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&\n             (!g_snes->nmiEnabled || s_lle_master_deadline))))\n            _cyc = Lufia2DecompRunMusicCacheSpan(&in, cpu, pc_before, op);\n")
                     string(PREPEND _text
-                        "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2DecompRunMusicCacheSpan(Interp816 *, CpuState *, uint32_t, uint8_t);\n")
+                        "#include \"interp816.h\"\n#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_MUSIC_CACHE_SPANS 1\nstatic int Lufia2DecompRunMusicCacheSpan(Interp816 *, CpuState *, uint32_t, uint8_t);\n")
                     string(APPEND _timing_suffix
                         "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/music_cache_spans.inc\"\n")
                 endif()

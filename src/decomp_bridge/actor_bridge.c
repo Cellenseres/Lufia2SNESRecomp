@@ -4771,6 +4771,16 @@ static void ActorBridgePlayerContinuation(CpuState *cpu, uint32_t entry);
 #include "effect_background_clock.inc"
 #endif
 
+bool Lufia2DecompBattleTilemapHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_TILEMAP_SPANS)
+    return BattleTilemapHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
+
 bool Lufia2DecompEffectBackgroundHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_BACKGROUND_STEPS)
     return EffectBackgroundHookOwned(pc, hook);
@@ -22582,6 +22592,19 @@ RecompReturn Lufia2DecompBridge_81E38F(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_UPKEEP_STEPS)
 #include "battle_upkeep_clock.inc"
 #endif
+
+bool Lufia2DecompSoundBoundaryHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && \
+    (defined(LUFIA2_HAVE_NATIVE_SOUND_POLL_RUNS) || defined(LUFIA2_HAVE_NATIVE_FRAME_POLL_RUNS)) && \
+    (defined(LUFIA2_HAVE_NATIVE_SOUND_POLLS) || defined(LUFIA2_HAVE_NATIVE_SOUND_UPLOAD_STEPS) || \
+     defined(LUFIA2_HAVE_NATIVE_SOUND_HANDSHAKE_STEPS) || defined(LUFIA2_HAVE_NATIVE_SOUND_TRANSFER_OPCODES))
+    return ActorBridgeSoundHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
 
 bool Lufia2DecompEventTimerStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return EventTimerStepHookOwned(pc, hook);
