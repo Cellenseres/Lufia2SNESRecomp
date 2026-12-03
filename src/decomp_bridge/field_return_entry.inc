@@ -5115,6 +5115,64 @@ static bool ResumeDirectHorizontalMenuSlide(CpuState *cpu, uint32_t *pc, long *s
 }
 #endif
 
+static bool ResumeDirectShopQuantityLimit(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x82faf4u || cpu->S != 0x1fefu || cpu->PB != 0x82u ||
+        cpu->DB != 0x87u || cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        cpu->ram[0x1ff0u] != 0xd4u || cpu->ram[0x1ff1u] != 0xe3u ||
+        cpu->ram[0x1ff2u] != 0xf0u || cpu->ram[0x1ff3u] != 0xdau)
+        return false;
+    for (;;) {
+        const uint32_t site = *pc;
+        uint32_t target;
+        unsigned frame_size = 2u;
+        switch (site) {
+        case 0x82e3ccu: target = 0x82fb1fu; frame_size = 3u; break;
+        case 0x82e3d2u: target = 0x82faf4u; break;
+        case 0x82e42fu: target = 0x828c85u; break;
+        case 0x82daf1u: target = 0x82dc69u; break;
+        case 0x82daaau: target = 0x828704u; break;
+        case 0x82daafu: target = 0x828b08u; break;
+        default: target = 0u; break;
+        }
+        if (target) {
+            const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, frame_size,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+            if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (child == DIRECT_FIELD_CALL_NEXT)
+                continue;
+#if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+            if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x82daaau && *pc == 0x868b48u &&
+                cpu->S == 0x1fe5u && cpu->ram[0x1fe6u] == 0x6eu && cpu->ram[0x1fe7u] == 0x8bu)
+                return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+            if (child != DIRECT_FIELD_CALL_DECLINED || site != 0x82e3d2u)
+                return false;
+        }
+        const bool returning = site == 0x82fb01u || site == 0x82fb03u ||
+            site == 0x82e432u || site == 0x82daf4u;
+        const bool within_list = (site >= 0x82faf4u && site < 0x82fb04u) ||
+            (site >= 0x82e3c5u && site < 0x82e432u) || (site >= 0x82daaau && site < 0x82dab2u);
+        if ((!within_list && !returning) || (returning && (cpu->S > 0x1ffdu ||
+             interp_owner_crossed(cpu->S + 2u))) ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            (returning && opcode != 0x60u) || (opcode == 0x60u && !returning) ||
+            (opcode == 0x20u && site != 0x82e3d2u) ||
+            opcode == 0x22u || opcode == 0xfcu || opcode == 0x6bu || opcode == 0x40u)
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+}
+
 static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if ((*pc != 0x828068u && *pc != 0x8280a4u) || cpu->S != 0x1ff1u ||
@@ -5149,6 +5207,9 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
                 steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
             if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
                 return true;
+            if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x82daa7u && *pc == 0x82faf4u)
+                return ResumeDirectShopQuantityLimit(cpu, pc, steps, cap,
+                    write_epoch, dynamic_epoch, result);
             if (child != DIRECT_FIELD_CALL_NEXT)
                 return false;
             continue;
