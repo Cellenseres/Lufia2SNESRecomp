@@ -12262,8 +12262,12 @@ static bool IsDirectFieldFadeWaitCaller(const CpuState *cpu) {
     if (cpu->DB == 0x83u) {
         if (cpu->S == 0x1ffbu)
             return true;
-        return cpu->S == 0x1ff8u && cpu->ram[0x1ffau] == 0x03u && cpu->ram[0x1ffbu] == 0xb0u &&
-            Lufia2DecompStackLongReturn(cpu->ram + 0x1ffcu) == 0x80c98eu;
+        if (cpu->S == 0x1ff8u)
+            return cpu->ram[0x1ffau] == 0x03u && cpu->ram[0x1ffbu] == 0xb0u &&
+                Lufia2DecompStackLongReturn(cpu->ram + 0x1ffcu) == 0x80c98eu;
+        return cpu->S == 0x1ff6u &&
+            Lufia2DecompStackLongReturn(cpu->ram + 0x1ff7u) == 0x838927u &&
+            Lufia2DecompStackLongReturn(cpu->ram + 0x1ffau) == 0x829d83u;
     }
     return cpu->S == 0x1ff6u && cpu->DB == 0x87u &&
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ff7u) == 0xa339a4u &&
