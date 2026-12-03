@@ -412,6 +412,10 @@ static bool DirectFieldBoundaryReadyWithHook(const CpuState *cpu, uint32_t site,
         Lufia2DecompFrameRangeAllows(site, site + length, owns_hook);
 }
 
+#if defined(LUFIA2_HAVE_DIRECT_SELECT_POLL_RETURN)
+bool Lufia2DecompSelectResumeHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+#endif
+
 static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
     return DirectFieldBoundaryReadyWithHook(cpu, site, length, steps, step_cap, NULL);
@@ -2465,6 +2469,79 @@ static bool ResumeDirectMenuDisplayFade(CpuState *cpu, uint32_t *pc, long *steps
 static bool ResumeDirectMenuCounterCaller(CpuState *, uint32_t *, long *, long,
     uint64_t *, uint64_t *, int *);
 
+#if defined(LUFIA2_HAVE_DIRECT_SELECT_POLL_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME) && \
+    defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+static bool ResumeDirectSelectPoll(CpuState *cpu, uint32_t *pc, long *steps, long cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const bool input = *pc == 0x868352u;
+    const uint16_t stack = cpu->S;
+    if (!cpu->ram || cpu->DB != 0x7eu || cpu->PB != 0x86u || !cpu->m_flag ||
+        cpu->x_flag || cpu->D || cpu->_flag_D ||
+        (input ? stack != 0x1fe5u : (*pc != 0x8682fcu || stack != 0x1fe7u ||
+            cpu->ram[stack + 1u] != 0x13u || cpu->ram[stack + 2u] != 0x82u)))
+        return false;
+
+    const uint32_t begin = input ? 0x868339u : 0x8682c8u;
+    const uint32_t end = input ? 0x86835au : 0x868304u;
+    while (*pc >= begin && *pc <= end) {
+        const uint32_t site = *pc;
+        if (cpu->PB != 0x86u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+            cpu->S < stack - 2u || cpu->S > stack + 2u)
+            return false;
+        if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                Lufia2DecompSelectResumeHookOwned)) {
+            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            continue;
+        }
+
+        uint32_t target = 0u;
+        uint8_t call_frame = 2u;
+        switch (site) {
+        case 0x8682ceu: case 0x86833au: target = 0x828b4bu; call_frame = 3u; break;
+        case 0x8682e0u: target = 0x868637u; break;
+        case 0x8682e5u: case 0x86834cu: target = 0x8686edu; break;
+        case 0x8682e8u: target = 0x86838cu; break;
+        case 0x8682ebu: target = 0x868996u; break;
+        case 0x8682eeu: target = 0x868bcfu; call_frame = 3u; break;
+        case 0x8682f2u: target = 0x8688beu; break;
+        case 0x8682f9u: case 0x86834fu: target = 0x868b48u; break;
+        default: break;
+        }
+        if (target) {
+            const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, call_frame,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunSelectTransitionBoundary);
+            if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (child == DIRECT_FIELD_CALL_HANDOFF && target == 0x868b48u &&
+                *pc >= 0x868b48u && *pc <= 0x868b4eu)
+                return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            if (child != DIRECT_FIELD_CALL_NEXT)
+                return false;
+            cpu->PB = (uint8_t)(*pc >> 16);
+            continue;
+        }
+
+        if (!DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu ||
+            opcode == 0x6bu || opcode == 0x40u ||
+            (opcode == 0x60u && (cpu->S > 0x1ffdu || interp_owner_crossed(cpu->S + 2u))))
+            return false;
+        RunDirectFieldBoundary(cpu, &registers, site, opcode, 0u,
+            steps, write_epoch, dynamic_epoch, Lufia2DecompRunSelectTransitionBoundary);
+        *pc = (uint32_t)registers.k << 16 | registers.pc;
+        ++*steps;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+#endif
+
 static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = *pc;
@@ -2508,6 +2585,11 @@ static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     ++*steps;
     if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
         return true;
+#if defined(LUFIA2_HAVE_DIRECT_SELECT_POLL_RETURN) && \
+    defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+    if (return_site == 0x868b54u && (*pc == 0x868352u || *pc == 0x8682fcu))
+        return ResumeDirectSelectPoll(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+#endif
     if (return_site == 0x8293ceu)
         return ResumeDirectMenuCounterCaller(cpu, pc, steps, step_cap,
             write_epoch, dynamic_epoch, result);
@@ -9768,6 +9850,10 @@ static bool ResumeDirectEquipmentSlideReturn(CpuState *cpu, uint32_t *pc, long *
         const bool returning = site == 0x828b07u || site == 0x8289f9u ||
             site == 0x828b08u || site == 0x828b0au;
         bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
+#if defined(LUFIA2_HAVE_DIRECT_SELECT_POLL_RETURN)
+    if (site == 0x868333u || site == 0x868352u || site == 0x8682fcu)
+        owns_hook = Lufia2DecompSelectResumeHookOwned;
+#endif
         if (site >= 0x8283b5u && site <= 0x8283e9u)
             owns_hook = Lufia2DecompMenuRectangleHookOwned;
         const uint16_t stack_limit = site == 0x82b81bu ? 0x1ff2u : 0x1ff0u;

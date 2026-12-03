@@ -3701,6 +3701,10 @@ static void ActorBridgeSelectResume(CpuState *cpu, uint32_t entry) {
     Lufia2DecompFrameReturnComplete(schedule.count, bus.progress_mask);
     interp_bridge_pre_opcode_redirect(result.pc);
 }
+bool Lufia2DecompSelectResumeHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return (pc == 0x868333u || pc == 0x868352u || pc == 0x8682fcu) && hook == ActorBridgeSelectResume;
+}
+
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_SOUND_POLLS)
