@@ -9506,13 +9506,19 @@ static bool RunDirectBattleResultWindowReturn(CpuState *cpu, uint32_t *pc, long 
     return true;
 }
 
+static bool ResumeDirectBattleResultCycle(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
 static bool ResumeDirectBattleResultWindowUpload(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     uint16_t parent_stack) {
     if (*pc < 0x85ecdbu || *pc > 0x85ecefu || cpu->S > parent_stack ||
         cpu->S < parent_stack - 12u || cpu->DB != 0x7eu || cpu->m_flag || cpu->x_flag ||
-        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x859c0bu ||
-        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 4u) != 0x81de50u)
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x859c0bu)
+        return false;
+    const uint16_t upload_stack = cpu->S;
+    const uint32_t upload_caller = Lufia2DecompStackLongReturn(cpu->ram + upload_stack + 4u);
+    if (upload_caller != 0x81de50u && upload_caller != 0x81de87u)
         return false;
     if (RunDirectBattleQueueRows(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
@@ -9531,6 +9537,8 @@ static bool ResumeDirectBattleResultWindowUpload(CpuState *cpu, uint32_t *pc, lo
         return false;
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
         return true;
+    if (*pc == 0x81de88u && cpu->S == upload_stack + 6u)
+        return ResumeDirectBattleResultCycle(cpu, pc, steps, write_epoch, dynamic_epoch, result);
     if (*pc != 0x81de51u || cpu->S != parent_stack - 3u || cpu->ram[cpu->S + 1u] != 0x81u)
         return false;
     if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
@@ -9557,15 +9565,30 @@ static bool RunDirectBattleResultWindowLine(CpuState *cpu, uint32_t *pc, long *s
 
 static bool ResumeDirectBattleResultCycle(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint16_t stack = cpu->S;
+    const bool start = *pc == 0x81de88u;
+    const uint16_t stack = cpu->S - start;
     const long cap = interp_step_cap();
-    if (*pc != 0x81de93u || !cpu->ram || stack < 0x1fd1u || stack > 0x1fd9u ||
+    if ((!start && *pc != 0x81de93u) || !cpu->ram || stack < 0x1fd1u || stack > 0x1fd9u ||
         cpu->PB != 0x81u || cpu->DB != 0x7eu || cpu->D || cpu->_flag_D ||
-        !cpu->m_flag || cpu->x_flag ||
+        cpu->m_flag == start || cpu->x_flag ||
         Lufia2DecompStackLongReturn(cpu->ram + stack + 2u) != 0x81de0du)
         return false;
 
-    while (*pc == 0x81de93u && cpu->S == stack) {
+    if (start && !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompBattleResultHookOwned) &&
+        RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result, 0x81de88u, 0x81de8eu))
+        return true;
+    if (*pc == 0x81de95u && cpu->S == stack + 1u &&
+        !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompBattleResultHookOwned) &&
+        RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result, 0x81de95u, 0x81de9du))
+        return true;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+
+    while ((*pc == 0x81de93u && cpu->S == stack) ||
+           (*pc == 0x81de8eu && cpu->S == stack + 1u)) {
         if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
                 Lufia2DecompBattleResultHookOwned) &&
             RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
@@ -9682,13 +9705,18 @@ static bool ResumeDirectBattleResultWindow(CpuState *cpu, uint32_t *pc, long *st
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t stack = cpu->S;
     const long cap = interp_step_cap();
-    if (!cpu->ram || (stack != 0x1fd7u && stack != 0x1fd9u) || cpu->PB != 0x81u || cpu->DB != 0x81u ||
-        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
-        Lufia2DecompStackLongReturn(cpu->ram + 0x1fdcu) != 0x890681u)
+    if (!cpu->ram || stack < 0x1fd5u || stack > 0x1fddu ||
+        cpu->PB != 0x81u || cpu->DB != 0x81u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
     const uint16_t caller = cpu->ram[stack + 1u] | (uint16_t)cpu->ram[stack + 2u] << 8;
-    if ((stack != 0x1fd9u || (caller != 0xda96u && caller != 0xda9fu)) &&
-        (stack != 0x1fd7u || caller != 0xdbebu))
+    const bool item_list = stack == 0x1fd5u && caller >= 0xdb55u && caller <= 0xdbb7u &&
+        (caller - 0xdb55u) % 14u == 0u;
+    const bool two_lines = stack == 0x1fd7u && caller == 0xdbebu;
+    const bool short_result = stack >= 0x1fd9u && (caller == 0xda96u || caller == 0xda9fu);
+    const unsigned root_offset = item_list ? 7u : two_lines ? 5u : 3u;
+    if ((!item_list && !two_lines && !short_result) ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + root_offset) != 0x890681u)
         return false;
     if (!RunDirectBattleResultWindowReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x60u))
         return false;
@@ -9696,14 +9724,17 @@ static bool ResumeDirectBattleResultWindow(CpuState *cpu, uint32_t *pc, long *st
         return true;
     if (*pc != (0x810001u + caller) || cpu->S != stack + 2u)
         return false;
-    const bool two_lines = caller == 0xdbebu;
     const bool followup = caller == 0xda9fu;
-    const uint32_t draw_site = two_lines ? 0x81dd57u : (followup ? 0x81dac0u : 0x81da9au);
+    const uint32_t fixed_draw = two_lines ? 0x81dd57u : followup ? 0x81dac0u : 0x81da9au;
+    const uint32_t list_end = 0x81dbb8u;
     const uint32_t draw_begin = two_lines ? 0x81dac6u : *pc;
-    const uint16_t parent_stack = 0x1fdbu;
+    const uint16_t parent_stack = two_lines ? stack + 4u : stack + 2u;
     if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, result, draw_begin, draw_site))
+            write_epoch, dynamic_epoch, result, draw_begin, item_list ? list_end : fixed_draw))
         return true;
+    if (item_list && (*pc < 0x81db5eu || *pc >= list_end || (*pc - 0x81db5eu) % 14u != 0u))
+        return false;
+    const uint32_t draw_site = item_list ? *pc : fixed_draw;
     if (*pc != draw_site || cpu->S != parent_stack)
         return false;
     if (RunDirectBattleResultWindowLine(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
