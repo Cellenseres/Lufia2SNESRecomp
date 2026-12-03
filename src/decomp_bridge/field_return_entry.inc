@@ -6043,6 +6043,13 @@ static DirectFieldCallFlow ResumeDirectFieldWindowTimer(CpuState *cpu, uint32_t 
 }
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static DirectFieldCallFlow ResumeDirectIdleScreenEffects(CpuState *, uint32_t *, long *,
+    long, uint64_t *, uint64_t *, int *);
+static bool RunDirectFieldTickEntry(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);
+#endif
+
 static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
@@ -6085,6 +6092,14 @@ static bool Lufia2DecompRunDirectFieldServices(CpuState *cpu, uint32_t *pc, long
             ResumeDirectFieldWindowTimer(cpu, pc, steps, step_cap,
                 write_epoch, dynamic_epoch, result) == DIRECT_FIELD_CALL_FINISHED)
             return true;
+        if (flow == DIRECT_FIELD_CALL_HANDOFF && site == 0x838073u && *pc == 0x848000u) {
+            const DirectFieldCallFlow effects = ResumeDirectIdleScreenEffects(cpu, pc, steps,
+                step_cap, write_epoch, dynamic_epoch, result);
+            if (effects == DIRECT_FIELD_CALL_FINISHED)
+                return true;
+            if (effects == DIRECT_FIELD_CALL_NEXT)
+                return RunDirectFieldTickEntry(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+        }
         if (flow == DIRECT_FIELD_CALL_HANDOFF && site == 0x838073u && *pc == 0x809c79u) {
             const DirectFieldCallFlow text = RunDirectFieldText(
                 cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
@@ -9405,6 +9420,35 @@ static int RunDirectRecoveryActorSlotCall(Interp816 *registers, uint32_t site, u
 }
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static DirectFieldCallFlow ResumeDirectIdleScreenEffects(CpuState *cpu, uint32_t *pc,
+    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    const uint32_t exit = 0x8480bfu;
+    if (*pc != 0x848000u || !cpu->ram || cpu->PB != 0x84u || cpu->DB != 0x83u ||
+        !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
+        cpu->ram[0x1261u] || cpu->ram[0x1262u] || stack < 0x1f08u || stack > 0x1ffcu ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x809c75u ||
+        interp_owner_crossed(stack + 3u))
+        return DIRECT_FIELD_CALL_HANDOFF;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result, *pc, exit))
+        return DIRECT_FIELD_CALL_FINISHED;
+    if (*pc != exit || cpu->S != stack ||
+        !DirectFieldBoundaryReady(cpu, exit, 1u, *steps, cap))
+        return DIRECT_FIELD_CALL_HANDOFF;
+    Interp816 registers = DirectFieldRegisters(cpu, exit);
+    unsigned offset;
+    if (BoundarySkipsInstruction(&registers) ||
+        !Lufia2DecompPlainRomOpcode(&registers, exit, 0x6bu, 1u, &offset))
+        return DIRECT_FIELD_CALL_HANDOFF;
+    RunDirectAccountedSpan(cpu, &registers, pc, 0x6bu, steps, cap,
+        write_epoch, dynamic_epoch, NULL);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return DIRECT_FIELD_CALL_FINISHED;
+    return *pc == 0x809c76u && cpu->S == stack + 3u ?
+        DIRECT_FIELD_CALL_NEXT : DIRECT_FIELD_CALL_HANDOFF;
+}
+
 static int RunDirectFieldRaiseBrightnessCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x8480e6u, false, true, true);
 }
@@ -9462,7 +9506,7 @@ static DirectFieldCallFlow RunDirectFieldBrightness(CpuState *cpu, uint32_t *pc,
 
 static bool RunDirectFieldTickEntry(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (*pc != 0x809c72u || cpu->PB != 0x80u || !cpu->ram ||
+    if ((*pc != 0x809c72u && *pc != 0x809c76u) || cpu->PB != 0x80u || !cpu->ram ||
         cpu->S < 0x1f08u || cpu->S > 0x1ffcu ||
         !cpu->m_flag || cpu->D || cpu->_flag_D)
         return false;
@@ -9471,14 +9515,22 @@ static bool RunDirectFieldTickEntry(CpuState *cpu, uint32_t *pc, long *steps,
         return false;
 
     const long step_cap = interp_step_cap();
-    DirectFieldCallFlow effects = DIRECT_FIELD_CALL_DECLINED;
+    DirectFieldCallFlow effects = DIRECT_FIELD_CALL_NEXT;
+    if (*pc == 0x809c72u) {
+        effects = DIRECT_FIELD_CALL_DECLINED;
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
-    effects = RunDirectFieldBrightness(cpu, pc, steps, step_cap,
-        write_epoch, dynamic_epoch, result);
+        effects = RunDirectFieldBrightness(cpu, pc, steps, step_cap,
+            write_epoch, dynamic_epoch, result);
 #endif
-    if (effects == DIRECT_FIELD_CALL_DECLINED)
-        effects = RunDirectFieldCall(cpu, pc, 0x848000u, 3u,
-            steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectTextOpcode);
+        if (effects == DIRECT_FIELD_CALL_DECLINED)
+            effects = RunDirectFieldCall(cpu, pc, 0x848000u, 3u,
+                steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectTextOpcode);
+#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+        if (effects == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x848000u)
+            effects = ResumeDirectIdleScreenEffects(cpu, pc, steps, step_cap,
+                write_epoch, dynamic_epoch, result);
+#endif
+    }
     if (effects == DIRECT_FIELD_CALL_FINISHED ||
         FinishDirectWait(cpu, *pc, *steps, step_cap, result))
         return true;
