@@ -5572,7 +5572,8 @@ static bool ResumeMapReloadDecompression(CpuState *cpu, uint32_t *pc, long *step
         if (epilogue_stack > 0x1ffau)
             return false;
         const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + epilogue_stack + 3u);
-        if (caller != 0x80f05bu && caller != 0x8195e9u && caller != 0x819627u)
+        const bool scene_palette = caller == 0x80f24eu && epilogue_stack == 0x1febu;
+        if (caller != 0x80f05bu && caller != 0x8195e9u && caller != 0x819627u && !scene_palette)
             return false;
     }
 
