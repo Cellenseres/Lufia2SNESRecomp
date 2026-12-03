@@ -4504,7 +4504,8 @@ static void ActorBridgeFrameSaveStep(CpuState *cpu, uint32_t entry) {
 
 bool Lufia2DecompMenuWaitSaveHookOwned(
     uint32_t pc, void (*hook)(CpuState *, uint32_t)) {
-    return pc >= 0x868b48u && pc <= 0x868b4au && hook == ActorBridgeFrameSaveStep;
+    return ((pc >= 0x868b48u && pc <= 0x868b4au) ||
+            (pc >= 0x8293c2u && pc <= 0x8293c4u)) && hook == ActorBridgeFrameSaveStep;
 }
 #endif
 
