@@ -3561,6 +3561,16 @@ bool Lufia2DecompSwirlRimHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_MENU_FADE_CONTINUATIONS)
 #include "menu_fade_clock.inc"
 #endif
+
+bool Lufia2DecompMenuFadeHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_MENU_FADE_CONTINUATIONS)
+    return (pc == 0x868b2bu || pc == 0x868b41u) && hook == ActorBridgeMenuFadeContinuation;
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
 #if defined(LUFIA2_HAVE_NATIVE_EQUIPMENT_GROUP_STEPS)
 #include "equipment_group_clock.inc"
 #endif

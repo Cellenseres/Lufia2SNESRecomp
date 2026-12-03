@@ -2204,6 +2204,48 @@ static bool RunDirectCaveFrameTail(CpuState *cpu, uint32_t *pc, long *steps,
     return false;
 }
 
+bool Lufia2DecompMenuFadeHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+
+static int RunDirectMenuDisplayFadeBoundary(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    if (opcode == 0x22u)
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x868b55u, true);
+    return Lufia2DecompRunReturn(registers, site, opcode, true, registers->mf, registers->xf);
+}
+
+static bool ResumeDirectMenuDisplayFade(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint32_t entry = *pc;
+    if ((entry != 0x868b2bu && entry != 0x868b41u) ||
+        !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompMenuFadeHookOwned))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc == entry - 4u) {
+        const DirectFieldCallFlow frame = RunDirectFieldCall(cpu, pc, 0x868b55u, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, RunDirectMenuDisplayFadeBoundary);
+        if (frame == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+#if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+        if (frame == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x868b48u)
+            return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+        return false;
+    }
+    const uint32_t site = entry + 6u;
+    if (*pc != site || cpu->S > 0x1ffcu || interp_owner_crossed(cpu->S + 3u) ||
+        !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned offset;
+    if (!Lufia2DecompPlainRomOpcode(&registers, site, 0x6bu, 1u, &offset))
+        return false;
+    RunDirectFieldBoundary(cpu, &registers, site, 0x6bu, 6u,
+        steps, write_epoch, dynamic_epoch, RunDirectMenuDisplayFadeBoundary);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
+    ++*steps;
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
 static bool RunDirectFrameWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t site = *pc;
@@ -6037,6 +6079,9 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     const uint32_t entry = *pc;
     if (RunDirectSchedulerWait(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
+    if (*pc == 0x868b2bu || *pc == 0x868b41u)
+        return ResumeDirectMenuDisplayFade(cpu, pc, steps, interp_step_cap(),
+            write_epoch, dynamic_epoch, result);
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN) && defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
     if (entry == 0x85ec9au && *pc == 0x85dd63u &&
         ResumeDirectBattleDecelerationVector(cpu, pc, steps, write_epoch, dynamic_epoch, result))
