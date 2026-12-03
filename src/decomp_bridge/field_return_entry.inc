@@ -5156,14 +5156,15 @@ static bool ResumeMapReloadDecompression(CpuState *cpu, uint32_t *pc, long *step
 }
 #endif
 
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS) && \
-    !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
     defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && \
     defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
 static bool ResumeDirectBattleFrameUpkeep(CpuState *, uint32_t *, long *, long,
     uint64_t *, uint64_t *, int *, uint16_t, uint32_t, uint8_t);
 #endif
+
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS) && \
+    !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 
 static bool RunDirectActorEffectsToFrameWait(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
@@ -5918,18 +5919,27 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
                 if (flow == DIRECT_FIELD_CALL_FINISHED ||
                     FinishDirectWait(cpu, *pc, *steps, cap, result))
                     return true;
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_UPKEEP_OWNER)
-                if (flow == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x85ec81u) {
-                    if (RunDirectResultBattleUpkeep(cpu, pc, steps, cap,
-                            write_epoch, dynamic_epoch, result))
-                        return true;
-#if defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
-                    if ((*pc == 0x85ec94u || *pc == 0x85ec96u) &&
-                        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                            Lufia2NativeCounterWaitHookOwned)) {
-                        return FinishDirectWait(cpu, *pc, *steps, cap, result);
-                    }
+                if (flow != DIRECT_FIELD_CALL_HANDOFF)
+                    return false;
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
+    defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && \
+    defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
+                if (cpu->ram && cpu->S <= 0x1ffcu &&
+                    ResumeDirectBattleFrameUpkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                        result, cpu->S, 0x81dea1u, cpu->DB))
+                    return true;
+#elif defined(LUFIA2_HAVE_NATIVE_BATTLE_UPKEEP_OWNER)
+                if (*pc == 0x85ec81u &&
+                    RunDirectResultBattleUpkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                    return true;
 #endif
+#if defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
+                while (*pc == 0x85ec94u || *pc == 0x85ec96u || *pc == 0x85ec98u) {
+                    if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                            Lufia2NativeCounterWaitHookOwned))
+                        break;
+                    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                        return true;
                 }
 #endif
             }
@@ -8316,6 +8326,14 @@ static bool ResumeDirectSecondBattleQueue(CpuState *cpu, uint32_t *pc, long *ste
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_UPKEEP_OWNER)
     if (frame == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x85ec81u &&
         RunDirectResultBattleUpkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS) && \
+    defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
+    if (frame == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x85ec85u &&
+        (cpu->DB == 0x97u || cpu->DB == 0x7eu) &&
+        ResumeDirectBattleFrameUpkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, stack + 3u, 0x81ccebu, cpu->DB))
         return true;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
