@@ -5367,6 +5367,58 @@ static bool ResumeDirectShopChoice(CpuState *cpu, uint32_t *pc, long *steps,
     }
 }
 
+static bool ResumeDirectMenuNameEntryChoice(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x82ec0du || !cpu->ram || cpu->S != 0x1ff6u ||
+        cpu->PB != 0x82u || cpu->DB != 0x83u || !cpu->m_flag || cpu->x_flag ||
+        cpu->D || cpu->_flag_D || cpu->ram[0x1ff7u] != 0x5bu ||
+        cpu->ram[0x1ff8u] != 0xe9u || cpu->ram[0x1ff9u] != 0xbfu ||
+        cpu->ram[0x1ffau] != 0xe8u)
+        return false;
+    for (;;) {
+        const uint32_t site = *pc;
+        uint32_t target;
+        unsigned frame_size = 2u;
+        switch (site) {
+        case 0x82ec0au: target = 0x828b08u; break;
+        case 0x82ec2bu: target = 0x80953bu; frame_size = 3u; break;
+        case 0x82ec37u: target = 0x82f5afu; break;
+        case 0x82ec3au: target = 0x82f523u; break;
+        default: target = 0u; break;
+        }
+        if (target) {
+            const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, frame_size,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+            if (child == DIRECT_FIELD_CALL_NEXT)
+                cpu->PB = 0x82u;
+            if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+#if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+            if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x82ec0au && *pc == 0x868b48u)
+                return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+            if (child != DIRECT_FIELD_CALL_NEXT)
+                return false;
+            continue;
+        }
+        if (site < 0x82ec08u || site > 0x82ec3du || cpu->S != 0x1ff6u ||
+            (site == 0x82ec0du && (uint8_t)cpu->A != 2u) ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0x20u || opcode == 0x22u || opcode == 0x40u || opcode == 0x60u ||
+            opcode == 0x6bu || opcode == 0xfcu || opcode == 0x6cu || opcode == 0x7cu || opcode == 0xdcu)
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+}
+
 static bool ResumeDirectMenuClearCarry(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
@@ -5397,8 +5449,11 @@ static bool ResumeDirectMenuClearCarry(CpuState *cpu, uint32_t *pc, long *steps,
             write_epoch, dynamic_epoch, NULL);
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
-        if (returning)
+        if (returning) {
+            if (*pc == 0x82ec0du)
+                return ResumeDirectMenuNameEntryChoice(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
             return ResumeDirectShopChoice(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+        }
     }
 }
 #endif
