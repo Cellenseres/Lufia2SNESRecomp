@@ -14962,6 +14962,7 @@ static bool ResumeDirectFieldTextExpiry(CpuState *cpu, uint32_t *pc, long *steps
         {0x80bfe0u, 0x80bfaau, 3u}, {0x80a880u, 0x80bf6fu, 3u},
         {0x80a898u, 0x83fa12u, 3u}, {0x80b887u, 0x80c0b7u, 2u},
         {0x80b892u, 0x80969fu, 3u}, {0x80b896u, 0x848311u, 3u},
+        {0x80afe7u, 0x80c0b7u, 2u}, {0x80afeau, 0x80bf6fu, 3u},
     };
     for (;;) {
         const uint32_t site = *pc;
@@ -14974,10 +14975,11 @@ static bool ResumeDirectFieldTextExpiry(CpuState *cpu, uint32_t *pc, long *steps
         const bool prefix = site >= 0x809d00u && site <= 0x809d3bu;
         const bool command = (site >= 0x80a80fu && site <= 0x80a8f2u) ||
             (site >= 0x80b887u && site <= 0x80b89cu);
+        const bool request_actor = site >= 0x80afe7u && site <= 0x80b002u;
         const bool number = site >= 0x80bfd9u && site <= 0x80bfe6u;
         const bool scroll = site >= 0x80c0ecu && site <= 0x80c101u;
         const bool restore = site >= 0x809db0u && site <= 0x809db2u;
-        if ((!prefix && !command && !number && !scroll && !restore) ||
+        if ((!prefix && !command && !request_actor && !number && !scroll && !restore) ||
             !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
             break;
         if (number || scroll) {
@@ -14985,7 +14987,7 @@ static bool ResumeDirectFieldTextExpiry(CpuState *cpu, uint32_t *pc, long *steps
                 break;
             const uint16_t caller = cpu->ram[0x1ff9u] | (uint16_t)cpu->ram[0x1ffau] << 8;
             if ((number && caller != 0xa864u) ||
-                (scroll && caller != 0xa822u && caller != 0xa8eeu && caller != 0xa8f1u))
+                (scroll && caller != 0xa822u && caller != 0xa8eeu && caller != 0xa8f1u && caller != 0xb001u))
                 break;
         }
         if (restore && cpu->S != 0x1ffau + (site - 0x809db0u))
@@ -15006,7 +15008,7 @@ static bool ResumeDirectFieldTextExpiry(CpuState *cpu, uint32_t *pc, long *steps
         if (site == 0x809d3bu) {
             static const DirectFieldTextStep dispatch = {0x809d3bu, 0xca14u, 0x7cu, 3u, 6u};
             if (!RunDirectTextStep(cpu, &dispatch, pc, steps, cap, write_epoch, dynamic_epoch) ||
-                (*pc != 0x80a80fu && *pc != 0x80b887u))
+                (*pc != 0x80a80fu && *pc != 0x80b887u && *pc != 0x80afe7u))
                 return false;
         } else {
             Interp816 registers = DirectFieldRegisters(cpu, site);
@@ -15014,7 +15016,7 @@ static bool ResumeDirectFieldTextExpiry(CpuState *cpu, uint32_t *pc, long *steps
             uint8_t opcode;
             if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
                 (opcode == 0x20u && site != 0x80a820u && site != 0x80a862u &&
-                    site != 0x80a8ecu && site != 0x80a8efu) ||
+                    site != 0x80a8ecu && site != 0x80a8efu && site != 0x80afffu) ||
                 (opcode == 0x60u && site != 0x80bfe6u && site != 0x80c101u) ||
                 (opcode == 0x6bu && site != 0x809db2u) ||
                 opcode == 0x22u || opcode == 0xfcu || opcode == 0x40u)
@@ -15093,7 +15095,7 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
     if (*pc == 0x80b89du && ResumeDirectFieldTextCountdown(cpu, pc, steps,
             write_epoch, dynamic_epoch, result))
         return true;
-    if (*pc == 0x809d00u && ResumeDirectFieldTextExpiry(cpu, pc, steps,
+    if ((*pc == 0x809d00u || *pc == 0x80afe7u) && ResumeDirectFieldTextExpiry(cpu, pc, steps,
             write_epoch, dynamic_epoch, result))
         return true;
 #endif
