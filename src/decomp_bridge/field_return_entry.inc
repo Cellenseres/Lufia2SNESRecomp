@@ -9847,6 +9847,139 @@ static int RunDirectPlayerCellProbeCall(Interp816 *registers, uint32_t site, uin
 }
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
+static bool ResumeDirectPlayerMapCell(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x83fb71u || stack != 0x1ff3u || !cpu->ram ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x83bd2eu)
+        return false;
+    const DirectFieldCallFlow offset = RunDirectFieldCall(cpu, pc, 0x83f9d4u, 2u,
+        steps, cap, write_epoch, dynamic_epoch, result, RunDirectPlayerCellProbeCall);
+    if (offset == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (offset != DIRECT_FIELD_CALL_NEXT)
+        return false;
+    while (*pc >= 0x83fb74u && *pc <= 0x83fb8au) {
+        const uint32_t site = *pc;
+        if (cpu->S > stack || !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu ||
+            opcode == 0x60u || opcode == 0x40u ||
+            (opcode == 0x6bu && (site != 0x83fb8au || cpu->S != stack || interp_owner_crossed(stack + 3u))))
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap, write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+
+static bool ResumeDirectPlayerItemRegion(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x8eb653u || cpu->S != 0x1ff2u || !cpu->ram ||
+        cpu->PB != 0x8eu || cpu->DB != 0x7eu || cpu->D || cpu->_flag_D ||
+        !cpu->m_flag || cpu->x_flag || cpu->ram[0x1ff3u] != 0x83u ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff4u) != 0x83bd61u)
+        return false;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            0x8eb653u, 0x8eb739u))
+        return true;
+    const uint32_t site = 0x8eb739u;
+    if (*pc != site || cpu->S != 0x1ff3u || cpu->DB != 0x83u ||
+        interp_owner_crossed(0x1ff6u) || !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned offset;
+    if (BoundarySkipsInstruction(&registers) ||
+        !Lufia2DecompPlainRomOpcode(&registers, site, 0x6bu, 1u, &offset))
+        return false;
+    RunDirectAccountedSpan(cpu, &registers, pc, 0x6bu, steps, cap, write_epoch, dynamic_epoch, NULL);
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
+static bool ResumeDirectPlayerMovementRegion(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc == 0x83fb71u && ResumeDirectPlayerMapCell(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc != 0x83bd2fu || cpu->S != 0x1ff6u)
+        return false;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            0x83bd2fu, 0x83bd45u))
+        return true;
+    if (*pc != 0x83bd44u)
+        return false;
+    const DirectFieldCallFlow movement = RunDirectFieldCall(cpu, pc, 0x83fb12u, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, RunDirectPlayerFacingCellCall);
+    if (movement == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (movement != DIRECT_FIELD_CALL_NEXT || *pc != 0x83bd48u)
+        return false;
+    const DirectFieldCallFlow probe = RunDirectFieldCall(cpu, pc, 0x83fb8bu, 2u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+    if (probe == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (probe != DIRECT_FIELD_CALL_NEXT || *pc != 0x83bd4bu)
+        return false;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result, 0x83bd4bu, 0x83bd5bu))
+        return true;
+    if (*pc != 0x83bd5au)
+        return false;
+    const DirectFieldCallFlow action = RunDirectFieldCall(cpu, pc, 0x83d350u, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+    if (action == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (action != DIRECT_FIELD_CALL_NEXT || *pc != 0x83bd5eu)
+        return false;
+    const DirectFieldCallFlow vehicle = RunDirectFieldCall(cpu, pc, 0x8eb63bu, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+    if (vehicle == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (vehicle == DIRECT_FIELD_CALL_HANDOFF &&
+        ResumeDirectPlayerItemRegion(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc != 0x83bd62u)
+        return false;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            0x83bd62u, 0x83bd68u))
+        return true;
+    if (*pc != 0x83bd67u)
+        return false;
+    const DirectFieldCallFlow terrain = RunDirectFieldCall(cpu, pc, 0x8ebbafu, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+    if (terrain == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (terrain != DIRECT_FIELD_CALL_NEXT)
+        return false;
+    while (*pc >= 0x83bd6bu && *pc < 0x83bd96u && cpu->S == 0x1ff6u) {
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, 0x83bd6bu, 0x83bd96u))
+            return true;
+        uint32_t target;
+        unsigned frame_size = 2u;
+        switch (*pc) {
+        case 0x83bd74u: target = 0x83bdfcu; break;
+        case 0x83bd82u: target = 0x83c01cu; break;
+        case 0x83bd8fu: target = 0x83d350u; frame_size = 3u; break;
+        default:
+            return ResumeDirectPlayerMovementTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+        }
+        const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, frame_size,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+        if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (child != DIRECT_FIELD_CALL_NEXT)
+            return false;
+    }
+    return ResumeDirectPlayerMovementTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+}
+#endif
+
 static int RunDirectStatusItemNearReturn(Interp816 *registers, uint32_t site, uint8_t opcode) {
     return Lufia2DecompRunReturn(registers, site, opcode, false, true, true);
 }
@@ -10430,7 +10563,9 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
             const long cap = interp_step_cap();
             const DirectFieldCallFlow cell = RunDirectFieldCall(cpu, pc, 0x83fb71u, 3u,
                 steps, cap, write_epoch, dynamic_epoch, result, RunDirectPlayerCellProbeCall);
-            return cell == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result);
+            if (cell == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            return ResumeDirectPlayerMovementRegion(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
         }
         if (*pc == 0x83bda2u && cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->m_flag && !cpu->D) {
             const long step_cap = interp_step_cap();

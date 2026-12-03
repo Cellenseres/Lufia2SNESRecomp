@@ -114,8 +114,14 @@ typedef struct VehicleTerrainClock {
     unsigned offset;
     unsigned last_progress;
     bool paired;
+    bool fetch_dispatch_opcode;
     uint16_t product;
 } VehicleTerrainClock;
+
+static bool VehicleTerrainDispatchFetch(const VehicleTerrainClock *clock, unsigned index) {
+    return clock->fetch_dispatch_opcode &&
+        (clock->plan->banks[index] == 0x8eu || clock->plan->opcodes[index].pc >= 0xfb00u);
+}
 
 static void PrepareVehicleTerrainClock(VehicleTerrainClock *clock) {
     for (;;) {
@@ -135,10 +141,13 @@ static void PrepareVehicleTerrainClock(VehicleTerrainClock *clock) {
         unsigned count = 1u;
         const unsigned bank = clock->plan->banks[clock->offset];
         while (count < 32u && clock->offset + count < clock->plan->count &&
-            clock->plan->banks[clock->offset + count] == bank)
+            clock->plan->banks[clock->offset + count] == bank &&
+            VehicleTerrainDispatchFetch(clock, clock->offset + count) ==
+                VehicleTerrainDispatchFetch(clock, clock->offset))
             ++count;
         clock->span = (FixedSpanClock){.cpu = clock->span.cpu, .bank = bank << 16,
-            .timing = clock->plan->opcodes + clock->offset, .count = count};
+            .timing = clock->plan->opcodes + clock->offset, .count = count,
+            .fetch_dispatch_opcode = VehicleTerrainDispatchFetch(clock, clock->offset)};
     }
 }
 
@@ -147,6 +156,9 @@ static uint8_t VehicleTerrainRead(void *context, uint32_t address) {
     PrepareVehicleTerrainClock(clock);
     FixedSpanClock *span = &clock->span;
     assert(clock->offset < clock->plan->count && span->index < span->count);
+    if (clock->fetch_dispatch_opcode && span->bank == 0x830000u &&
+        span->timing[span->index].pc == 0xf9edu && span->remaining == 2u)
+        (void)Lufia2DecompNmiReadByte(span->cpu, 0x83f9edu);
     if (span->bank != 0x830000u || span->timing[span->index].pc != 0xfa09u)
         return FixedSpanRead(span, address);
     bool progress = false;
@@ -263,9 +275,10 @@ static void ActorBridgeVehicleTerrain(CpuState *cpu, uint32_t entry) {
 
 static RecompReturn ActorBridgeTimedVehicleTerrain(CpuState *cpu) {
     VehicleTerrainPlan plan;
+    const uint32_t return_pc = Lufia2DecompFramePairedReturnPc(cpu, 0x8ebbafu);
     if (!VehicleTerrainWindowSupported(cpu, 0u, true) ||
-        Lufia2DecompFramePairedReturnPc(cpu, 0x8ebbafu) != 0x83c202u ||
-        (cpu->ram[cpu->S + 1u] | (unsigned)cpu->ram[cpu->S + 2u] << 8) != 0xc201u ||
+        (return_pc != 0x83c202u && return_pc != 0x83bd6bu) ||
+        (cpu->ram[cpu->S + 1u] | (unsigned)cpu->ram[cpu->S + 2u] << 8) != (uint16_t)(return_pc - 1u) ||
         cpu->ram[cpu->S + 3u] != 0x83u ||
         !Lufia2DecompFrameRangeAllows(0x8ebbafu, 0x8ebbd1u, VehicleTerrainHookOwned) ||
         !Lufia2DecompFrameRangeQuiet(0x83f9d4u, 0x83fa12u) ||
@@ -277,8 +290,9 @@ static RecompReturn ActorBridgeTimedVehicleTerrain(CpuState *cpu) {
         const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
         return ActorBridgeFallback(cpu, &frame, 0x8ebbafu);
     }
-    const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, 0x83c202u};
-    VehicleTerrainClock clock = {.span = {.cpu = cpu}, .plan = &plan, .paired = true};
+    const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, return_pc};
+    VehicleTerrainClock clock = {.span = {.cpu = cpu}, .plan = &plan, .paired = true,
+        .fetch_dispatch_opcode = return_pc == 0x83bd6bu};
     const Lufia2Memory memory = {VehicleTerrainRead, VehicleTerrainWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
@@ -294,6 +308,8 @@ static RecompReturn ActorBridgeTimedVehicleTerrain(CpuState *cpu) {
             frame.entry_s, frame.hrv);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x8ebbd0u);
     bool progress = false;
+    if (clock.fetch_dispatch_opcode)
+        (void)Lufia2DecompNmiReadByte(cpu, result.pc);
     const RecompReturn returned = ReturnTimedLongCallWithProgress(
         cpu, &frame, result.pc, &progress);
     Lufia2DecompFramePairedAccountSpan(cpu, 0x8ebbafu, 1u, progress);
