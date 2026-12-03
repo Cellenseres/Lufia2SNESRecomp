@@ -5843,14 +5843,40 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
         return ResumeDirectNameEntryFieldReturn(cpu, pc, steps, cap,
             write_epoch, dynamic_epoch, result);
 #endif
-    if ((*pc != 0x828068u && *pc != 0x8280a4u) || cpu->S != 0x1ff1u ||
+    if (!cpu->ram || (*pc != 0x828068u && *pc != 0x8280a4u) ||
         cpu->DB != 0x87u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    bool select_graphics = false;
+    if (*pc == 0x828068u && cpu->S == 0x1fe9u) {
+        const uint32_t saved_return = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u);
+        select_graphics = saved_return == 0x868103u || saved_return == 0x86812cu || saved_return == 0x868155u;
+    }
+    if (cpu->S != 0x1ff1u && !select_graphics)
         return false;
     for (;;) {
         const uint32_t site = *pc;
         uint32_t target = 0u;
         uint8_t call_frame = 3u;
         switch (site) {
+        case 0x868025u: case 0x868028u: case 0x86802bu:
+            if (select_graphics) {
+                target = site == 0x868025u ? 0x868157u :
+                    site == 0x868028u ? 0x86817au : 0x8681d0u;
+                call_frame = 2u;
+            }
+            break;
+        case 0x86802eu:
+            if (select_graphics)
+                target = 0x868dbbu;
+            break;
+        case 0x868112u: case 0x86813bu:
+            if (select_graphics)
+                target = 0x808e9du;
+            break;
+        case 0x868129u: case 0x868152u:
+            if (select_graphics)
+                target = 0x828044u;
+            break;
         case 0x868ed5u: target = 0x808e9du; break;
         case 0x868eecu: target = 0x828044u; break;
         case 0x82d6c2u: target = 0x868f1bu; break;
@@ -5878,18 +5904,30 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
             if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x82daa7u && *pc == 0x82faf4u)
                 return ResumeDirectShopQuantityLimit(cpu, pc, steps, cap,
                     write_epoch, dynamic_epoch, result);
+#if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+            if (child == DIRECT_FIELD_CALL_HANDOFF && select_graphics &&
+                (*pc == 0x868b4cu || *pc == 0x868b4eu))
+                return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
             if (child != DIRECT_FIELD_CALL_NEXT)
                 return false;
             continue;
         }
         const bool short_return = site == 0x8280a4u ||
+            (site == 0x868156u && select_graphics && cpu->S == 0x1fecu &&
+             cpu->ram[0x1fedu] == 0x24u && cpu->ram[0x1feeu] == 0x80u) ||
+            (site == 0x868032u && select_graphics && cpu->S == 0x1feeu) ||
             (site == 0x82d720u && cpu->S == 0x1ff3u &&
              cpu->ram[0x1ff4u] == 0xa0u && cpu->ram[0x1ff5u] == 0xdau);
         const bool long_return = site == 0x828068u || site == 0x868ef0u ||
             site == 0x868f44u || site == 0x868f6eu || site == 0x868ff5u;
         const bool setup = (site >= 0x868ec7u && site < 0x868ed5u) ||
             (site >= 0x868ed9u && site < 0x868eecu) ||
-            (site >= 0x82d6deu && site < 0x82d6ebu) || site == 0x82d71bu;
+            (site >= 0x82d6deu && site < 0x82d6ebu) || site == 0x82d71bu ||
+            (select_graphics && ((site >= 0x868104u && site < 0x868112u) ||
+             (site >= 0x868116u && site < 0x868129u) ||
+             (site >= 0x86812du && site < 0x86813bu) ||
+             (site >= 0x86813fu && site < 0x868152u)));
         const unsigned pulls = long_return ? 3u : short_return ? 2u : 0u;
         if ((!pulls && !setup) || (pulls && (cpu->S > 0x1fffu - pulls ||
              interp_owner_crossed(cpu->S + pulls))) ||
@@ -7823,6 +7861,10 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
             write_epoch, dynamic_epoch, result);
     uint32_t poll;
     bool (*owns)(uint32_t, InterpPreOpcodeHook) = MenuWorldWaitHookOwned;
+    const bool select_graphics_wait = (*pc == 0x8293c8u || *pc == 0x8293cau) &&
+        cpu->ram && cpu->S == 0x1fe5u && cpu->DB == 0x87u && cpu->m_flag &&
+        (cpu->ram[0x1fe6u] & 0x20u) && cpu->ram[0x1fe8u] == 0x67u &&
+        cpu->ram[0x1fe9u] == 0x80u;
     switch (*pc) {
 #if defined(LUFIA2_HAVE_NATIVE_BOOT_NMI_WAIT) && defined(LUFIA2_HAVE_LOGO_WAIT_BATCH)
     case 0x808084u: case 0x808086u:
@@ -7836,7 +7878,7 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     case 0x8293c8u: case 0x8293cau: case 0x8293ccu: case 0x8293cdu: case 0x8293ceu:
         if (!cpu->ram || cpu->D || cpu->x_flag)
             return false;
-        if (!(cpu->DB == 0x87u && cpu->S >= 0x1fedu && cpu->S <= 0x1fefu &&
+        if (!select_graphics_wait && !(cpu->DB == 0x87u && cpu->S >= 0x1fedu && cpu->S <= 0x1fefu &&
               (cpu->ram[0x1ff0u] == 0x67u || cpu->ram[0x1ff0u] == 0xa3u) &&
               cpu->ram[0x1ff1u] == 0x80u) &&
             !(cpu->DB == 0x83u && cpu->S == 0x1feeu && cpu->ram[0x1ff1u] == 0x67u &&
@@ -7886,7 +7928,8 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
             if (RunDirectFrameWaitReturn(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
                 return true;
             if (poll != 0x8293c8u || (*pc != poll && *pc != poll + 2u) ||
-                cpu->S != 0x1fedu || cpu->PB != 0x82u || cpu->DB != 0x87u || !cpu->m_flag ||
+                cpu->S != (select_graphics_wait ? 0x1fe5u : 0x1fedu) ||
+                cpu->PB != 0x82u || cpu->DB != 0x87u || !cpu->m_flag ||
                 cpu->x_flag || cpu->D || g_snes->inNmi || g_snes->inIrq ||
                 g_snes->hIrqEnabled || g_snes->vIrqEnabled)
                 return false;
