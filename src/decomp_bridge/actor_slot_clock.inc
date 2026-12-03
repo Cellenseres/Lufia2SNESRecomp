@@ -292,10 +292,22 @@ static void ActorBridgeActorSlotPhase(CpuState *cpu, uint32_t entry) {
         return;
     }
 #endif
-    const unsigned reserve = entry == 0x83bbcfu
+    unsigned reserve = entry == 0x83bbcfu
         ? ACTOR_SLOT_CHILD_RETURN_CLOCK_RESERVE : ACTOR_SLOT_PHASE_CLOCK_RESERVE;
-    if (!ActorSlotPhaseClockSupportedWindow(cpu, entry, reserve))
+    bool fetch_dispatch_opcode = false;
+    if (!ActorSlotPhaseClockSupportedWindow(cpu, entry, reserve)) {
+#if defined(LUFIA2_HAVE_NATIVE_ACTOR_SLOT_BOUNDARIES)
+        if (entry != 0x83bb93u)
+            return;
+        /* The entry takes at most 17 CPU cycles and one WRAM refresh. */
+        reserve = 17u * 8u + 40u;
+        if (!ActorSlotPhaseClockSupportedWindow(cpu, entry, reserve))
+            return;
+        fetch_dispatch_opcode = true;
+#else
         return;
+#endif
+    }
     FixedSpanOpcode timing[ACTOR_SLOT_PHASE_MAX_OPCODES];
     uint32_t landing;
     const unsigned count = PlanActorSlotPhaseClocksForSlot(
@@ -319,7 +331,8 @@ static void ActorBridgeActorSlotPhase(CpuState *cpu, uint32_t entry) {
     if (budget < count)
         return;
     const uint64_t start = cpu->master_cycles;
-    FixedSpanClock clock = {.cpu = cpu, .bank = 0x830000u, .timing = timing, .count = count};
+    FixedSpanClock clock = {.cpu = cpu, .bank = 0x830000u, .timing = timing, .count = count,
+        .fetch_dispatch_opcode = fetch_dispatch_opcode};
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
