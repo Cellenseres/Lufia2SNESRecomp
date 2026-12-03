@@ -9328,6 +9328,54 @@ static bool ResumeDirectPaletteFadeFrame(CpuState *cpu, uint32_t *pc, long *step
 }
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME) && defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && \
+    defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static bool ResumeDirectPaletteCursor(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x828b22u || !cpu->ram || cpu->S != 0x1ff4u || cpu->PB != 0x82u ||
+        cpu->DB != 0x83u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        cpu->ram[0x1ff5u] != 0x45u || cpu->ram[0x1ff6u] != 0xa4u ||
+        cpu->ram[0x1ff7u] != 0x98u || cpu->ram[0x1ff8u] != 0x9au ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) != 0x8eb014u)
+        return false;
+    const long cap = interp_step_cap();
+    while (!FinishDirectWait(cpu, *pc, *steps, cap, result)) {
+        const uint32_t site = *pc;
+        if (site == 0x828b0cu || site == 0x828b1cu)
+            return RunDirectMenuInputResume(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+        const bool sound = (site >= 0x80953bu && site <= 0x809553u) ||
+            (site >= 0x8099fdu && site <= 0x809a33u);
+        const bool cursor = (site >= 0x828720u && site <= 0x8287acu) ||
+            (site >= 0x828892u && site <= 0x82891du) ||
+            (site >= 0x828000u && site <= 0x828027u);
+        const bool input = (site >= 0x828b22u && site <= 0x828b44u) ||
+            site == 0x82a446u || site == 0x82a441u || site == 0x82a443u ||
+            site == 0x828b08u || site == 0x828b0au;
+        const bool menu_loop = site == 0x82a446u || site == 0x82a441u || site == 0x82a443u;
+        if ((!sound && !cursor && !input) || cpu->S < 0x1fc0u ||
+            cpu->S > (menu_loop ? 0x1ff6u : 0x1ff4u) ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        if (sound && RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                Lufia2DecompSoundBoundaryHookOwned))
+            continue;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0x40u || opcode == 0xfcu ||
+            (opcode == 0x60u && (cpu->S + 2u > (site == 0x828b44u ? 0x1ff6u : 0x1ff4u) ||
+                interp_owner_crossed(cpu->S + 2u))) ||
+            (opcode == 0x6bu && (cpu->S + 3u > 0x1ff4u || interp_owner_crossed(cpu->S + 3u))))
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, RunDirectPalettePanelSpan);
+    }
+    return true;
+}
+#endif
+
 static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
@@ -9342,6 +9390,12 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
 #endif
     if (RunDirectSchedulerWait(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
+#if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME) && defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && \
+    defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+    if ((entry == 0x868b4eu || entry == 0x868b50u) &&
+        ResumeDirectPaletteCursor(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+#endif
 #if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
     if (*pc == 0x868b27u && ResumeDirectPaletteFadeFrame(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
