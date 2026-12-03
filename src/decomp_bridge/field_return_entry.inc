@@ -1750,11 +1750,13 @@ static bool ResumeDirectMenuSpriteFrame(CpuState *cpu, uint32_t *pc, long *steps
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 #endif
 
+static bool ResumeDirectMenuClearCarry(CpuState *, uint32_t *, long *, long,
+    uint64_t *, uint64_t *, int *);
+
 static bool RunDirectMenuRedraw(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc != 0x828b20u || cpu->PB != 0x82u || cpu->m_flag != 1u ||
-        cpu->x_flag || !cpu->_flag_C ||
-        !DirectFieldBoundaryReady(cpu, *pc, 2u, *steps, step_cap))
+        cpu->x_flag || !DirectFieldBoundaryReady(cpu, *pc, 2u, *steps, step_cap))
         return false;
 
     Interp816 registers = DirectFieldRegisters(cpu, *pc);
@@ -1762,10 +1764,13 @@ static bool RunDirectMenuRedraw(CpuState *cpu, uint32_t *pc, long *steps,
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0xb0u, 2u, &offset);
     if (!cart || cart->rom[offset + 1u] != 0x14u)
         return false;
-    RunDirectFieldBoundary(cpu, &registers, *pc, 0xb0u, 3u,
+    RunDirectFieldBoundary(cpu, &registers, *pc, 0xb0u, 2u + registers.c,
         steps, write_epoch, dynamic_epoch, Lufia2DecompRunMenuInputBoundary);
     *pc = (uint32_t)registers.k << 16 | registers.pc;
     ++*steps;
+    if (*pc == 0x828b22u && ResumeDirectMenuClearCarry(cpu, pc, steps, step_cap,
+            write_epoch, dynamic_epoch, result))
+        return true;
 
     static const struct {
         uint32_t site;
@@ -5164,6 +5169,90 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
             return true;
     }
 }
+
+#if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
+static bool ResumeDirectShopChoice(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x82db35u || cpu->S != 0x1ff3u || cpu->DB != 0x87u ||
+        (uint8_t)cpu->A != 1u ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff4u) != 0xf7db02u)
+        return false;
+    for (;;) {
+        const uint32_t site = *pc;
+        uint32_t target;
+        switch (site) {
+        case 0x82db32u: target = 0x828b08u; break;
+        case 0x82db6fu: target = 0x82dc10u; break;
+        case 0x82dbedu: target = 0x828c43u; break;
+        default: target = 0u; break;
+        }
+        if (target) {
+            const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+            if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+#if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+            if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x82db32u && *pc == 0x868b48u &&
+                cpu->S == 0x1fe7u && cpu->ram[0x1fe8u] == 0x6eu && cpu->ram[0x1fe9u] == 0x8bu &&
+                Lufia2DecompStackLongReturn(cpu->ram + 0x1fefu) == 0x828b3fu)
+                return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+            if (child != DIRECT_FIELD_CALL_NEXT)
+                return false;
+            continue;
+        }
+        if (((site < 0x82db35u || site > 0x82db75u) && (site < 0x82dbf0u || site >= 0x82dc10u)) ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu ||
+            opcode == 0x60u || opcode == 0x6bu || opcode == 0x40u)
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+}
+
+static bool ResumeDirectMenuClearCarry(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    const DirectFieldCallFlow cursor = RunDirectFieldCall(cpu, pc, 0x828720u, 2u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunMenuInputBoundary);
+    if (cursor == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (cursor != DIRECT_FIELD_CALL_NEXT || *pc != 0x828b25u)
+        return false;
+
+    for (;;) {
+        const uint32_t site = *pc;
+        const bool returning = site == 0x828b44u || site == 0x828b47u || site == 0x828b4au;
+        const bool selecting = (site >= 0x828b25u && site <= 0x828b34u) ||
+            site == 0x828b42u || site == 0x828b45u || site == 0x828b48u;
+        if ((!selecting && !returning) || (returning && (cpu->S > 0x1ffdu ||
+             interp_owner_crossed(cpu->S + 2u))) ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            (returning && opcode != 0x60u) || (!returning && opcode != 0xb0u && opcode != 0xc9u &&
+             opcode != 0xd0u && opcode != 0xbdu && opcode != 0x0au && opcode != 0x80u && opcode != 0xa9u))
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (returning)
+            return ResumeDirectShopChoice(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    }
+}
+#endif
 
 #if defined(LUFIA2_BATTLE_EFFECT_SLOT_BEGIN_API)
 static bool RunDirectBattleMovingSlotStart(CpuState *cpu, uint32_t *pc, long *steps,
