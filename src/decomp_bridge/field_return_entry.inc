@@ -5626,7 +5626,7 @@ static bool ResumeDirectBattleActorSpawn(CpuState *cpu, uint32_t *pc, long *step
 static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = *pc;
-    const uint16_t stack = cpu->S;
+    const uint16_t stack = cpu->S + (entry == 0x819ba1u ? 2u : 0u);
     if (!cpu->ram || cpu->PB != 0x81u || cpu->DB != 0x81u ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
         stack < 0x1f08u || stack > 0x1ffbu || interp_owner_crossed(stack + 2u) ||
@@ -5642,6 +5642,8 @@ static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *step
         return_site = 0x819b55u;
     else if (entry == 0x819b56u)
         return_site = 0x819b7du;
+    else if (entry == 0x819ba1u)
+        return_site = 0x819ba2u;
     else if (entry == 0x819bacu)
         return_site = 0x819bbdu;
     else if (entry == 0x819cccu)
@@ -5660,9 +5662,15 @@ static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *step
         const uint32_t site = *pc;
         const bool copy = portrait && site >= 0x81bb75u && site <= 0x81bbdfu;
         const bool palette = brightness && site >= 0x81b396u && site <= 0x81b443u;
-        if ((!copy && !palette && (site < entry || site > return_site)) || cpu->S > stack ||
+        const bool battler = entry == 0x819cccu && site >= 0x81b2b5u && site <= 0x81b2dau;
+        if ((!copy && !palette && !battler && (site < entry || site > return_site)) || cpu->S > stack ||
             (site == return_site && cpu->S != stack) ||
             !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        if (battler && (site == 0x81b2b5u || site == 0x81b2dau) &&
+            (cpu->S != stack - 5u ||
+             Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x819cf3u ||
+             interp_owner_crossed(cpu->S + 3u)))
             return false;
         if (site == 0x81bb75u) {
             const uint16_t caller = cpu->ram[cpu->S + 1u] | (uint16_t)cpu->ram[cpu->S + 2u] << 8;
@@ -5684,10 +5692,10 @@ static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *step
         if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
             (opcode == 0x20u && !portrait_call && !(brightness &&
                 (site == 0x819963u || site == 0x81b3bbu || site == 0x81b3e1u))) ||
-            opcode == 0x22u || opcode == 0xfcu ||
+            (opcode == 0x22u && (entry != 0x819cccu || site != 0x819cf0u)) || opcode == 0xfcu ||
             (opcode == 0x60u && site != return_site && site != 0x81bbdfu &&
                 site != 0x81b3f7u && site != 0x81b443u) ||
-            opcode == 0x6bu || opcode == 0x40u)
+            (opcode == 0x6bu && (!battler || site != 0x81b2dau)) || opcode == 0x40u)
             return false;
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
             write_epoch, dynamic_epoch, copy ? RunDirectBattleScriptPortraitCopy : span);
