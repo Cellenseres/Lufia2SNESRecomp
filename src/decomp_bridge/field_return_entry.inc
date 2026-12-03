@@ -15147,6 +15147,55 @@ static bool RunDirectFieldFadeDecision(CpuState *cpu, uint32_t *pc, long *steps,
     return false;
 }
 
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+static bool ResumeDirectFieldColourFade(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x83aeb5u || !cpu->ram || stack != 0x1ff6u ||
+        cpu->PB != 0x83u || cpu->DB != 0x83u || !cpu->m_flag || !cpu->x_flag ||
+        cpu->D || cpu->_flag_D || cpu->ram[0x09a9u] != 1u ||
+        cpu->ram[stack + 1u] != 0xdfu || cpu->ram[stack + 2u] != 0xafu ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 4u) != 0x8eb032u)
+        return false;
+
+    while (*pc >= 0x83aeb5u && *pc <= 0x83afccu) {
+        const uint32_t site = *pc;
+        if (cpu->PB != 0x83u || cpu->S < stack - 12u || cpu->S > stack ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0x22u || opcode == 0x40u || opcode == 0x6bu || opcode == 0xfcu)
+            return false;
+        if (opcode == 0x20u) {
+            const uint16_t child = site == 0x83aee4u ? 0xaeedu : site == 0x83aee7u ? 0xaf54u : 0u;
+            unsigned offset;
+            const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, 3u, &offset);
+            if (!child || cpu->S != stack - 2u || !cart ||
+                cart->rom[offset + 1u] != (uint8_t)child || cart->rom[offset + 2u] != child >> 8)
+                return false;
+        }
+        if (opcode == 0x60u) {
+            const uint16_t target = site == 0x83aeecu ? 0xafdfu :
+                site == 0x83af53u ? 0xaee6u : site == 0x83afccu ? 0xaee9u : 0u;
+            const unsigned frame = site == 0x83aeecu ? 0u : 4u;
+            if (!target || cpu->S != stack - frame || interp_owner_crossed(cpu->S + 2u) ||
+                cpu->ram[cpu->S + 1u] != (uint8_t)target || cpu->ram[cpu->S + 2u] != target >> 8)
+                return false;
+        }
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+
+    return *pc == 0x83afe0u && cpu->S == stack + 2u &&
+        RunDirectFieldWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+}
+#endif
+
 static int RunDirectFieldFadeFrameCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x83aeb5u, false, true, true);
 }
@@ -15783,6 +15832,9 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
             ResumeDirectFieldFrameTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     }
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+    if (*pc == 0x83aeb5u &&
+        ResumeDirectFieldColourFade(cpu, pc, steps, interp_step_cap(), write_epoch, dynamic_epoch, result))
+        return true;
     if (*pc == 0x83affdu && IsDirectFieldFadeWaitCaller(cpu))
         return RunDirectFieldWait(cpu, pc, steps, interp_step_cap(), write_epoch, dynamic_epoch, result);
 #endif
@@ -15798,6 +15850,9 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         if (frame == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+        if (frame == DIRECT_FIELD_CALL_HANDOFF &&
+            ResumeDirectFieldColourFade(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
         if (frame == DIRECT_FIELD_CALL_NEXT &&
             (*pc == 0x83afe0u || (*pc == 0x83affdu &&
                 (cpu->S == 0x1ffbu || IsDirectFieldFadeWaitCaller(cpu)))))
