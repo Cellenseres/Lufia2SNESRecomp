@@ -280,7 +280,8 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
     if (!cpu->ram || cpu->S < 0x1f08u || cpu->S > 0x1ffcu)
         return DIRECT_FIELD_CALL_HANDOFF;
     const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u);
-    const bool idle_tick = *pc == 0x809c79u && caller == 0x8381a0u &&
+    const bool idle_tick = *pc == 0x809c79u &&
+        (caller == 0x838076u || caller == 0x8381a0u) &&
         cpu->PB == 0x80u && cpu->DB == 0x83u && cpu->m_flag && cpu->x_flag &&
         !cpu->D && !cpu->_flag_D && !(cpu->ram[0x099bu] & 0x8au);
     bool body_ready = true;
