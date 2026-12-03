@@ -5573,7 +5573,13 @@ static bool ResumeMapReloadDecompression(CpuState *cpu, uint32_t *pc, long *step
             return false;
         const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + epilogue_stack + 3u);
         const bool scene_palette = caller == 0x80f24eu && epilogue_stack == 0x1febu;
-        if (caller != 0x80f05bu && caller != 0x8195e9u && caller != 0x819627u && !scene_palette)
+        const uint32_t menu_caller = Lufia2DecompStackLongReturn(cpu->ram + 0x1ff6u);
+        const bool menu_palette = epilogue_stack == 0x1ff0u &&
+            ((caller == 0x868f2cu && menu_caller == 0x829a69u) ||
+             (caller == 0x868f56u && menu_caller == 0x829a6du)) &&
+            Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) == 0x8eb014u;
+        if (caller != 0x80f05bu && caller != 0x8195e9u && caller != 0x819627u &&
+            !scene_palette && !menu_palette)
             return false;
     }
 
