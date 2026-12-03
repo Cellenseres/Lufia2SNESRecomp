@@ -228,6 +228,8 @@ static bool MenuWindowNumberHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 bool Lufia2DecompTextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 #endif
 
+bool Lufia2DecompBattleMultiplyHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+
 static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
     bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
@@ -281,6 +283,8 @@ static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigne
     if (site == 0x008381dbu || site == 0x008381fau)
         owns_hook = Lufia2DecompFieldTriggerFrontHookOwned;
 #endif
+    if (site == 0x80834cu)
+        owns_hook = Lufia2DecompBattleMultiplyHookOwned;
     if (site == 0x848c91u)
         owns_hook = Lufia2DecompSwirlRimHookOwned;
     if (site == 0x848cddu || site == 0x848ce7u || site == 0x848cf3u)
@@ -5149,6 +5153,7 @@ typedef struct BattleMotionCommand {
 } BattleMotionCommand;
 
 static const BattleMotionCommand battle_motion_commands[] = {
+    {0x81a598u, 0x81a5aau, 0x81a5bcu},
     {0x81a69au, 0x81a6a9u, 0x81a6c5u},
     {0x81a6c6u, 0x81a6d5u, 0x81a6f1u},
     {0x81a6f2u, 0x81a701u, 0x81a71bu},
@@ -5225,10 +5230,9 @@ static bool RunDirectBattleActorMotion(CpuState *cpu, uint32_t *pc, long *steps,
     return ResumeDirectBattleDecelerationVector(cpu, pc, steps, write_epoch, dynamic_epoch, result);
 }
 
-static bool ResumeDirectBattleActorDelay(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+static bool ResumeDirectBattleActorLeaf(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result, uint32_t return_site) {
     const uint32_t entry = *pc;
-    const uint32_t return_site = entry + 9u;
     const uint16_t stack = cpu->S;
     if (stack < 0x1f03u || stack > 0x1ffbu || interp_owner_crossed(stack + 2u) ||
         cpu->ram[stack + 1u] != 0x17u || cpu->ram[stack + 2u] != 0x8bu ||
@@ -5330,18 +5334,44 @@ static bool ResumeDirectBattleActorCommands(CpuState *cpu, uint32_t *pc, long *s
             if (*pc == 0x818b18u)
                 continue;
         }
-        if (*pc >= 0x81a69au && *pc <= 0x81a770u) {
+        if (*pc == 0x81a598u || (*pc >= 0x81a69au && *pc <= 0x81a770u)) {
             if (RunDirectBattleActorMotion(cpu, pc, steps, write_epoch, dynamic_epoch, result))
                 return true;
             if (*pc == 0x818b18u)
                 continue;
         }
         if (*pc >= 0x81a605u && *pc <= 0x81a655u && (*pc - 0x81a605u) % 10u == 0u) {
-            if (ResumeDirectBattleActorDelay(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            if (ResumeDirectBattleActorLeaf(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, *pc + 9u))
                 return true;
             if (*pc == 0x818b18u)
                 continue;
         }
+        uint32_t leaf_return = 0u;
+        switch (*pc) {
+            case 0x8191adu: leaf_return = 0x8191b6u; break;
+            case 0x8194ebu: leaf_return = 0x8194ffu; break;
+            case 0x819500u: leaf_return = 0x819514u; break;
+            case 0x819515u: leaf_return = 0x819529u; break;
+            case 0x81952au: leaf_return = 0x81953eu; break;
+            case 0x81a3e9u: leaf_return = 0x81a40au; break;
+            case 0x81a40bu: leaf_return = 0x81a430u; break;
+            case 0x81a588u: leaf_return = 0x81a597u; break;
+        }
+        if (leaf_return) {
+            if (ResumeDirectBattleActorLeaf(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, leaf_return))
+                return true;
+            if (*pc == 0x818b18u)
+                continue;
+        }
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK) && \
+    defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
+        if (*pc == 0x81953fu || *pc == 0x819553u || *pc == 0x819567u || *pc == 0x81957bu) {
+            if (RunDirectBattleEffectCommandTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if (*pc == 0x818b18u)
+                continue;
+        }
+#endif
         if (*pc == 0x81917fu) {
             const uint16_t command_stack = cpu->S;
             if (command_stack < 0x1f01u || command_stack > 0x1ffdu ||
@@ -5438,6 +5468,38 @@ static int RunDirectBattleScriptPortraitCopy(Interp816 *registers, CpuState *cpu
     return cycles;
 }
 
+static int RunDirectBattleBrightnessSpan(Interp816 *registers, CpuState *cpu, uint32_t site,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
+    int (*run)(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);
+    unsigned required;
+    switch (site) {
+    case 0x819935u: run = Lufia2DecompRunBrightnessCommandRead; required = 10u; break;
+    case 0x819947u: run = Lufia2DecompRunBrightnessCommandClamp; required = 11u; break;
+    case 0x81995fu: run = Lufia2DecompRunBrightnessCommandApply; required = 3u; break;
+    case 0x81b396u: run = Lufia2DecompRunPaletteBrightnessFrame; required = 11u; break;
+    case 0x81b3f3u: run = Lufia2DecompRunPaletteBrightnessFrame; required = 2u; break;
+    case 0x81b3c9u: case 0x81b3d3u: case 0x81b3f1u:
+        run = Lufia2DecompRunPaletteBrightnessFrame; required = 1u; break;
+    case 0x81b3a7u: case 0x81b3abu: case 0x81b3cbu:
+        run = Lufia2DecompRunPaletteBrightnessLevel; required = 5u; break;
+    case 0x81b3b1u: case 0x81b3beu: case 0x81b3d5u: case 0x81b3e4u:
+    case 0x81b3f8u: case 0x81b414u: case 0x81b42du:
+        run = NULL; required = 0u; break;
+    case 0x819966u: case 0x819967u: case 0x81b3f7u:
+        run = Lufia2DecompRunBattleEffectDispatchReturn; required = 1u; break;
+    default: return 0;
+    }
+    if (budget < required)
+        return 0;
+    long tail_steps;
+    const int cycles = run ? run(registers, cpu, site, opcode, dynamic_epoch, write_epoch, &tail_steps)
+        : Lufia2DecompRunBattleColorScale(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, budget, &tail_steps);
+    if (cycles)
+        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+    return cycles;
+}
+
 static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = *pc;
@@ -5450,7 +5512,10 @@ static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *step
         return false;
     DirectAccountedSpan span = Lufia2DecompRunInventorySpriteSpan;
     uint32_t return_site;
-    if (entry == 0x819af7u)
+    if (entry == 0x819935u) {
+        return_site = 0x819967u;
+        span = RunDirectBattleBrightnessSpan;
+    } else if (entry == 0x819af7u)
         return_site = 0x819b55u;
     else if (entry == 0x819b56u)
         return_site = 0x819b7du;
@@ -5467,10 +5532,12 @@ static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *step
         return false;
 
     const bool portrait = entry == 0x819b56u || entry == 0x819cccu || entry == 0x819dc9u;
+    const bool brightness = entry == 0x819935u;
     for (;;) {
         const uint32_t site = *pc;
         const bool copy = portrait && site >= 0x81bb75u && site <= 0x81bbdfu;
-        if ((!copy && (site < entry || site > return_site)) || cpu->S > stack ||
+        const bool palette = brightness && site >= 0x81b396u && site <= 0x81b443u;
+        if ((!copy && !palette && (site < entry || site > return_site)) || cpu->S > stack ||
             (site == return_site && cpu->S != stack) ||
             !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
             return false;
@@ -5480,14 +5547,23 @@ static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *step
                 (caller != 0x9b75u && caller != 0x9d02u && caller != 0x9dedu))
                 return false;
         }
+        if (site == 0x81b396u && (cpu->S != stack - 4u ||
+            cpu->ram[cpu->S + 1u] != 0x65u || cpu->ram[cpu->S + 2u] != 0x99u))
+            return false;
+        if (site == 0x81b3f8u && (cpu->S != stack - 6u || cpu->ram[cpu->S + 2u] != 0xb3u ||
+            (cpu->ram[cpu->S + 1u] != 0xbdu && cpu->ram[cpu->S + 1u] != 0xe3u)))
+            return false;
         const bool portrait_call = portrait && (site == 0x819b73u ||
             site == 0x819d00u || site == 0x819debu);
         Interp816 registers = DirectFieldRegisters(cpu, site);
         registers.write_word = bridge_bus_write_word;
         uint8_t opcode;
         if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
-            (opcode == 0x20u && !portrait_call) || opcode == 0x22u || opcode == 0xfcu ||
-            (opcode == 0x60u && site != return_site && site != 0x81bbdfu) ||
+            (opcode == 0x20u && !portrait_call && !(brightness &&
+                (site == 0x819963u || site == 0x81b3bbu || site == 0x81b3e1u))) ||
+            opcode == 0x22u || opcode == 0xfcu ||
+            (opcode == 0x60u && site != return_site && site != 0x81bbdfu &&
+                site != 0x81b3f7u && site != 0x81b443u) ||
             opcode == 0x6bu || opcode == 0x40u)
             return false;
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
@@ -8358,9 +8434,24 @@ static bool ResumeDirectBattleDecelerationVector(CpuState *cpu, uint32_t *pc, lo
         return false;
     const long cap = interp_step_cap();
     while ((*pc >= 0x85dd63u && *pc <= 0x85de6bu) ||
-           (*pc >= return_site && *pc <= motion->return_site)) {
+           (*pc >= return_site && *pc <= motion->return_site) ||
+           (*pc >= 0x80834cu && *pc <= 0x808377u)) {
         const uint32_t site = *pc;
-        const uint16_t floor = site >> 16 == 0x85u ? parent : parent + 3u;
+        if (site == 0x80834cu || site == 0x808377u) {
+            if (cpu->S != parent - 6u)
+                return false;
+            const uint32_t multiplied = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u);
+            if (multiplied != 0x85ddceu && multiplied != 0x85de04u)
+                return false;
+            if (site == 0x80834cu &&
+                RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                    Lufia2DecompBattleMultiplyHookOwned)) {
+                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                    return true;
+                continue;
+            }
+        }
+        const uint16_t floor = site >> 16 == 0x81u ? parent + 3u : parent;
         if (cpu->S < parent - 10u || cpu->S > floor ||
             !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
             return false;

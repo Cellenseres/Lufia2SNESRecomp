@@ -22506,6 +22506,10 @@ RecompReturn Lufia2DecompBridge_81E7A6(CpuState *cpu) {
 #include "battle_window_clock.inc"
 #include "battle_digits_clock.inc"
 #include "battle_math_clock.inc"
+
+bool Lufia2DecompBattleMultiplyHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return BattleMultiplyHookOwned(pc, hook);
+}
 #include "battle_status_digits_clock.inc"
 #include "battle_gauge_clock.inc"
 #include "battle_status_detail_clock.inc"
