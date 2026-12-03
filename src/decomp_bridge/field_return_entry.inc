@@ -11776,6 +11776,79 @@ static int RunDirectPlayerFacingCellCall(Interp816 *registers, uint32_t site, ui
 }
 
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_SLOT_CONTINUATION)
+static bool ResumeDirectPlayerLeaderAction(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x83be9au || stack != 0x1ff6u || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+        !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        cpu->ram[stack + 1u] != 0x7au || cpu->ram[stack + 2u] != 0xbcu)
+        return false;
+
+    while (*pc >= 0x83be9au && *pc < 0x83bf13u) {
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x83be9au, 0x83bf13u))
+            return true;
+        const uint32_t site = *pc;
+        uint32_t target;
+        unsigned width = 2u;
+        switch (site) {
+        case 0x83be9au: target = 0x80e817u; width = 3u; break;
+        case 0x83bea0u: target = 0x83c32du; break;
+        case 0x83bea6u: target = 0x83d3a1u; width = 3u; break;
+        case 0x83beb0u: target = 0x8ec05fu; width = 3u; break;
+        case 0x83bebdu: target = 0x83ba06u; break;
+        case 0x83becbu: target = 0x83bb08u; break;
+        case 0x83bed3u: target = 0x83bf33u; break;
+        case 0x83bedcu: target = 0x83fb8bu; break;
+        case 0x83beeau: target = 0x83bfb4u; break;
+        case 0x83beffu: target = 0x83c40eu; break;
+        default: return false;
+        }
+        if (cpu->S != stack)
+            return false;
+        const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, width,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+        if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (child == DIRECT_FIELD_CALL_NEXT)
+            continue;
+        if (child != DIRECT_FIELD_CALL_HANDOFF || site != 0x83bed3u)
+            return false;
+
+        if (*pc == 0x83c0efu && cpu->S == stack - 4u)
+            Lufia2DecompResumeFieldPlayerProbe(cpu, pc, steps, write_epoch, dynamic_epoch);
+        if (*pc == 0x83c0f9u && cpu->S == stack - 4u &&
+            cpu->ram[stack - 3u] == 0x35u && cpu->ram[stack - 2u] == 0xbfu) {
+            static const MapTailStep probe_return = {0x83c0f9u, 0u, 0x60u, 1u, 6u};
+            if (interp_owner_crossed(stack - 2u))
+                return false;
+            if (RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, &probe_return, 1u))
+                return true;
+        }
+        if (*pc != 0x83bf36u || cpu->S != stack - 2u ||
+            cpu->ram[stack - 1u] != 0xd5u || cpu->ram[stack] != 0xbeu)
+            return false;
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x83bf36u, 0x83bf39u))
+            return true;
+        if (*pc != 0x83bf39u)
+            return false;
+        const DirectFieldCallFlow cell = RunDirectFieldCall(cpu, pc, 0x83fb12u, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, RunDirectPlayerFacingCellCall);
+        if (cell == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (cell != DIRECT_FIELD_CALL_NEXT || *pc != 0x83bf3du || cpu->S != stack - 2u ||
+            interp_owner_crossed(stack))
+            return false;
+        static const MapTailStep cell_return = {0x83bf3du, 0u, 0x60u, 1u, 6u};
+        if (RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, &cell_return, 1u))
+            return true;
+        if (*pc != 0x83bed6u)
+            return false;
+    }
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
 static bool ResumeDirectPlayerFacingCellReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t stack = cpu->S;
@@ -11819,6 +11892,9 @@ static bool ResumeDirectPlayerFacingCellReturn(CpuState *cpu, uint32_t *pc, long
             return false;
         if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
                 write_epoch, dynamic_epoch, result, 0x83be98u, 0x83be9au))
+            return true;
+        if (*pc == 0x83be9au &&
+            ResumeDirectPlayerLeaderAction(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
     }
 
