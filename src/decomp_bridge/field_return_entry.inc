@@ -2030,6 +2030,11 @@ static void RunDirectWaitRegisterRestore(CpuState *cpu, uint32_t *pc, long *step
     }
 }
 
+#if defined(LUFIA2_HAVE_DIRECT_CURSOR_SLIDE)
+static bool ResumeDirectHorizontalMenuSlide(CpuState *, uint32_t *, long *, long,
+    uint64_t *, uint64_t *, int *);
+#endif
+
 #if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN)
 static bool RunDirectSpriteWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
@@ -2060,6 +2065,10 @@ static bool RunDirectSpriteWaitReturn(CpuState *cpu, uint32_t *pc, long *steps,
     ++*steps;
     if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
         return true;
+#if defined(LUFIA2_HAVE_DIRECT_CURSOR_SLIDE)
+    if (*pc == 0x828b06u)
+        return ResumeDirectHorizontalMenuSlide(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+#endif
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
     return RunDirectMenuInputResume(cpu, pc, steps, step_cap,
         write_epoch, dynamic_epoch, result);
@@ -5022,6 +5031,62 @@ static void RunDirectAccountedSpan(CpuState *cpu, Interp816 *registers, uint32_t
     *pc = ((uint32_t)registers->k << 16) | registers->pc;
     ++*steps;
 }
+
+#if defined(LUFIA2_HAVE_DIRECT_CURSOR_SLIDE)
+static int RunDirectMenuCursorPixel(Interp816 *registers, CpuState *cpu, uint32_t site,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
+    (void)dynamic_epoch;
+    (void)write_epoch;
+    (void)budget;
+    (void)steps;
+    return Lufia2DecompRunCursorPixelSpan(registers, cpu, site, opcode, Lufia2SpanAccountInstruction);
+}
+
+static bool ResumeDirectHorizontalMenuSlide(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x828b06u || !cpu->ram || cpu->S != 0x1fedu ||
+        cpu->ram[0x1feeu] != 0xd5u || cpu->ram[0x1fefu] != 0x8au ||
+        cpu->PB != 0x82u || cpu->DB != 0x87u || !cpu->m_flag || cpu->x_flag ||
+        cpu->D || cpu->_flag_D || interp_owner_crossed(0x1fefu))
+        return false;
+
+    for (;;) {
+        const uint32_t site = *pc;
+        if (site == 0x828aafu || site == 0x828ad3u) {
+            const uint32_t target = site == 0x828aafu ? 0x828ae9u : 0x828afau;
+            const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+            if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+#if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+            if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x828ad3u && *pc == 0x868b48u &&
+                cpu->S == 0x1fe3u && cpu->ram[0x1fe4u] == 0x6eu && cpu->ram[0x1fe5u] == 0x8bu &&
+                Lufia2DecompStackLongReturn(cpu->ram + 0x1febu) == 0x828b05u)
+                return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+            if (child != DIRECT_FIELD_CALL_NEXT)
+                return false;
+            continue;
+        }
+        const bool returning = site == 0x828b06u && cpu->S == 0x1fedu;
+        const bool moving = site >= 0x828aa6u && site <= 0x828ad6u && cpu->S == 0x1fefu;
+        if ((!returning && !moving) || !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            (opcode == 0x60u && !returning) || opcode == 0x20u || opcode == 0x22u ||
+            opcode == 0xfcu || opcode == 0x6bu || opcode == 0x40u)
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, RunDirectMenuCursorPixel);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+}
+#endif
 
 #if defined(LUFIA2_BATTLE_EFFECT_SLOT_BEGIN_API)
 static bool RunDirectBattleMovingSlotStart(CpuState *cpu, uint32_t *pc, long *steps,

@@ -2236,6 +2236,11 @@ function(lufia2_add_nmi_continuations target core_root)
                         "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_wait_polls.inc\"\n")
                 endif()
                 if(_cursor_pixel_spans)
+                    if(_frame_register_boundaries AND _menu_input_boundaries AND
+                       "LUFIA2_HAVE_NATIVE_MENU_CURSOR_POLL=1" IN_LIST _definitions AND
+                       "LUFIA2_HAVE_NATIVE_FRAME_SAVE_STEPS=1" IN_LIST _definitions)
+                        string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_CURSOR_SLIDE 1\n")
+                    endif()
                     string(APPEND _native_opcode
                         "        if (!_cyc && (pc_before == 0x828a98u || pc_before == 0x828ad3u) &&\n"
                         "            auto_quiescent && !stop_on_rti && !n_stop && !trace && !dtrace &&\n"
