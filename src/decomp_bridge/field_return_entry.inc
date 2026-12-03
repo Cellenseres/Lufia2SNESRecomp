@@ -5959,9 +5959,9 @@ static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *step
         return_site = 0x819d0au;
     else if (entry == 0x819dc9u)
         return_site = 0x819df5u;
-    else if (entry >= 0x81a605u && entry <= 0x81a62du && (entry - 0x81a605u) % 10u == 0u) {
+    else if (entry >= 0x81a605u && entry <= 0x81a655u && (entry - 0x81a605u) % 10u == 0u) {
         return_site = entry + 9u;
-        span = RunDirectBattleScriptMode;
+        span = entry <= 0x81a62du ? RunDirectBattleScriptMode : NULL;
     } else
         return false;
 
