@@ -7857,9 +7857,12 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
                       cpu->ram[cpu->S + 3u] == 0xa8u && cpu->ram[cpu->S + 4u] == 0x8au) ||
                      (cpu->ram[cpu->S + 1u] == 0x17u && cpu->ram[cpu->S + 2u] == 0x8bu &&
                       cpu->ram[cpu->S + 3u] == 0x19u && cpu->ram[cpu->S + 4u] == 0x8bu)) &&
-                    !interp_owner_crossed(cpu->S + 4u) &&
-                    ResumeDirectBattleScriptYield(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-                    return true;
+                    !interp_owner_crossed(cpu->S + 4u)) {
+                    if (ResumeDirectBattleScriptYield(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                        return true;
+                    if (cpu->master_cycles != before && (*pc == 0x81915bu || *pc == 0x819169u))
+                        continue;
+                }
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
                 if (*pc == 0x818b08u && BattleSlotCommandCallerMatches(cpu, *pc) &&
                     ResumeDirectBattleActorCommands(cpu, pc, steps, write_epoch, dynamic_epoch, result))
