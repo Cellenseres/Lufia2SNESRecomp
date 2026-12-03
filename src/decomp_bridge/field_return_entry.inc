@@ -15196,6 +15196,77 @@ static bool ResumeDirectFieldColourFade(CpuState *cpu, uint32_t *pc, long *steps
 }
 #endif
 
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+static bool ResumeDirectFieldFadeEpilogue(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x83afe8u || !cpu->ram || cpu->PB != 0x83u ||
+        !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
+        interp_owner_crossed(0x1fffu))
+        return false;
+    const bool menu = stack == 0x1ff8u &&
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffau) == 0x8eb032u &&
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffdu) == 0x8380c9u;
+    if (!menu && (stack != 0x1ffbu ||
+            Lufia2DecompStackLongReturn(cpu->ram + 0x1ffdu) != 0x83b4ffu))
+        return false;
+
+    static const struct { uint32_t site; uint16_t stack; uint8_t opcode, length; } tail[] = {
+        {0x83afe8u, 0x1ffbu, 0x28u, 1u},
+        {0x83afe9u, 0x1ffcu, 0x6bu, 1u},
+        {0x83b500u, 0x1fffu, 0x4cu, 3u},
+        {0x838000u, 0x1fffu, 0xe2u, 2u},
+        {0x838002u, 0x1fffu, 0x4bu, 1u},
+        {0x838003u, 0x1ffeu, 0xabu, 1u},
+    };
+    const unsigned count = menu ? 2u : sizeof tail / sizeof tail[0];
+    for (unsigned index = 0u; index < count; ++index) {
+        const uint32_t site = tail[index].site;
+        const uint8_t opcode = tail[index].opcode;
+        const unsigned length = tail[index].length;
+        const uint16_t expected_stack = menu ? stack + index : tail[index].stack;
+        if (*pc != site || cpu->S != expected_stack || cpu->PB != 0x83u ||
+            !DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        unsigned offset;
+        if (BoundarySkipsInstruction(&registers) ||
+            !Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset))
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    if (menu) {
+        if (*pc != 0x8eb033u || cpu->S != 0x1ffcu)
+            return false;
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x8eb033u, 0x8eb04eu))
+            return true;
+        if (*pc != 0x8eb04eu || cpu->PB != 0x8eu || cpu->S != 0x1ffcu ||
+            !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, *pc);
+        unsigned offset;
+        if (BoundarySkipsInstruction(&registers) ||
+            !Lufia2DecompPlainRomOpcode(&registers, *pc, 0x6bu, 1u, &offset))
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, 0x6bu, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (*pc != 0x8380cau || cpu->S != 0x1fffu)
+            return false;
+        static const MapTailStep branch = {0x8380cau, 0xff37u, 0x82u, 3u, 4u};
+        if (RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, &branch, 1u))
+            return true;
+    }
+    return *pc == 0x838004u && cpu->S == 0x1fffu &&
+        RunDirectFieldWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+}
+#endif
+
 static int RunDirectFieldFadeFrameCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x83aeb5u, false, true, true);
 }
@@ -15835,6 +15906,9 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
     if (*pc == 0x83aeb5u &&
         ResumeDirectFieldColourFade(cpu, pc, steps, interp_step_cap(), write_epoch, dynamic_epoch, result))
         return true;
+    if (*pc == 0x83afe8u &&
+        ResumeDirectFieldFadeEpilogue(cpu, pc, steps, interp_step_cap(), write_epoch, dynamic_epoch, result))
+        return true;
     if (*pc == 0x83affdu && IsDirectFieldFadeWaitCaller(cpu))
         return RunDirectFieldWait(cpu, pc, steps, interp_step_cap(), write_epoch, dynamic_epoch, result);
 #endif
@@ -15842,6 +15916,11 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         const long cap = interp_step_cap();
         if (RunDirectFieldFadeDecision(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+        if (*pc == 0x83afe8u &&
+            ResumeDirectFieldFadeEpilogue(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+#endif
         if ((*pc != 0x83afddu && *pc != 0x83affau) || cpu->PB != 0x83u ||
             !cpu->m_flag || !cpu->x_flag || cpu->D)
             return false;
