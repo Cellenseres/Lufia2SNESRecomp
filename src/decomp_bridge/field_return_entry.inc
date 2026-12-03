@@ -15138,7 +15138,8 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
     if (*pc == 0x80b89du && ResumeDirectFieldTextCountdown(cpu, pc, steps,
             write_epoch, dynamic_epoch, result))
         return true;
-    if ((*pc == 0x809d00u || *pc == 0x80afe7u) && ResumeDirectFieldTextExpiry(cpu, pc, steps,
+    if ((*pc == 0x809d00u || *pc == 0x80afe7u || (*pc == 0x80a812u && cpu->_flag_N)) &&
+        ResumeDirectFieldTextExpiry(cpu, pc, steps,
             write_epoch, dynamic_epoch, result))
         return true;
 #endif

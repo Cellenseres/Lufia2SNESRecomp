@@ -14,6 +14,7 @@ static int RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opco
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c1fdu, false);
     case 0x809d22u: case 0x809d32u: case 0x809e2cu: case 0x80a06eu:
     case 0x809e45u: case 0x809e4eu: case 0x80b333u:
+    case 0x80a82bu: case 0x80a82eu: case 0x80b92cu:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c0b7u, false);
     case 0x80b084u: case 0x80b090u:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c0dau, false);
@@ -27,6 +28,8 @@ static int RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opco
     case 0x80b2fbu: case 0x80b326u:
     case 0x80a820u:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c0ecu, false);
+    case 0x80b934u:
+        return Lufia2DecompRunDirectCall(registers, site, opcode, 0x83f559u, true);
     case 0x80bcf2u:
         return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80c56eu, false);
     case 0x80bcffu:
@@ -99,7 +102,6 @@ static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
     if ((step->site == 0x809d3bu && ((cpu->X > 0xfeu && cpu->X != 0x112u) || (cpu->X & 1u))) ||
         (step->site == 0x809d4cu && !cpu->m_flag) ||
         (step->site == 0x80a812u && cpu->_flag_N) ||
-        (step->site == 0x80a81eu && cpu->_flag_Z) ||
         (step->site == 0x80c0edu && !cpu->_flag_N) ||
         !DirectFieldBoundaryReady(cpu, step->site, step->length, *steps, step_cap))
         return false;
@@ -124,7 +126,7 @@ static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
             return false;
     const unsigned cycles = step->cycles +
         ((step->site == 0x809c7eu || step->site == 0x809c83u ||
-          step->site == 0x809d4fu) && cpu->_flag_Z) +
+          step->site == 0x809d4fu || step->site == 0x80a81eu) && cpu->_flag_Z) +
         ((step->site == 0x80b2f0u || step->site == 0x80b311u ||
           step->site == 0x809e10u) && !cpu->_flag_Z) +
         ((step->site == 0x809e25u || step->site == 0x80b2f9u ||
@@ -296,7 +298,9 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
         {0x809e45u, 0x80c0b7u, 2u}, {0x809dcdu, 0x80c1dfu, 3u},
         {0x809e4eu, 0x80c0b7u, 2u}, {0x80b301u, 0x80c0b7u, 2u}, {0x80b333u, 0x80c0b7u, 2u},
         {0x80bcf2u, 0x80c56eu, 2u}, {0x80bcffu, 0x80c0b7u, 2u},
-        {0x80bd38u, 0x80c7c2u, 3u}, {0x80bd31u, 0x848766u, 3u}
+        {0x80bd38u, 0x80c7c2u, 3u}, {0x80bd31u, 0x848766u, 3u},
+        {0x80a82bu, 0x80c0b7u, 2u}, {0x80a82eu, 0x80c0b7u, 2u},
+        {0x80b92cu, 0x80c0b7u, 2u}, {0x80b934u, 0x83f559u, 3u}
     };
 
     if (!cpu->ram || cpu->S < 0x1f08u || cpu->S > 0x1ffcu)
@@ -312,6 +316,7 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
     const bool prompt_tick = !idle_tick && (cpu->ram[0x099bu] & 0x0au) != 0u;
     const uint16_t field_stack = cpu->S;
     bool page_advance = false;
+    bool actor_motion_complete = false;
 
     for (;;) {
         if (*pc == 0x80b301u && cpu->S == field_stack - 2u)
@@ -349,6 +354,9 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
             Lufia2DecompTextStepHookOwned))
             continue;
         const uint32_t previous_pc = *pc;
+        if (*pc == 0x80b938u && cpu->PB == 0x83u && cpu->DB == 0x87u &&
+            cpu->S == field_stack - 5u && cpu->ram[cpu->S + 3u] == 0x87u)
+            cpu->PB = 0x80u;
         if (RunDirectTextLoopPrefix(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
             return DIRECT_FIELD_CALL_FINISHED;
         if (*pc != previous_pc)
@@ -418,7 +426,8 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
                 continue;
         }
 
-        if ((prompt_tick || page_advance) && cpu->S == field_stack - 2u && cpu->PB == 0x80u &&
+        if ((prompt_tick || page_advance || actor_motion_complete) &&
+            cpu->S == field_stack - 2u && cpu->PB == 0x80u &&
             cpu->DB == 0x87u && cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D &&
             *pc >= 0x809d3eu && *pc <= 0x809d49u) {
             const uint32_t path = *pc;
@@ -437,7 +446,7 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
                 continue;
         }
 
-        if ((prompt_tick || page_advance) && cpu->S == field_stack - 2u &&
+        if ((prompt_tick || page_advance || actor_motion_complete) && cpu->S == field_stack - 2u &&
             cpu->PB == 0x80u && cpu->DB == 0x87u && cpu->m_flag && !cpu->x_flag &&
             !cpu->D && !cpu->_flag_D) {
             const uint32_t path = *pc;
@@ -516,6 +525,27 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
             }
         }
 
+        if (cpu->PB == 0x80u && cpu->DB == 0x87u && cpu->m_flag &&
+            !cpu->x_flag && !cpu->D && !cpu->_flag_D) {
+            uint32_t tail_end = 0u;
+            if (cpu->S == field_stack - 2u) {
+                switch (*pc) {
+                case 0x80a826u: case 0x80a828u: tail_end = 0x80a82bu; break;
+                case 0x80a831u: tail_end = 0x80a834u; break;
+                case 0x80b92fu: tail_end = 0x80b934u; break;
+                }
+            } else if (cpu->S == field_stack - 5u && *pc == 0x80b938u) {
+                tail_end = 0x80b93du;
+            }
+            if (tail_end) {
+                if (RunDirectMapGraphicsInstructions(cpu, pc, steps, step_cap,
+                        write_epoch, dynamic_epoch, result, previous_pc, tail_end))
+                    return DIRECT_FIELD_CALL_FINISHED;
+                if (*pc != previous_pc)
+                    continue;
+            }
+        }
+
         unsigned call = 0;
         for (; call < sizeof calls / sizeof calls[0] && calls[call].site != *pc; ++call) {}
         if (call < sizeof calls / sizeof calls[0]) {
@@ -558,6 +588,7 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
                 return DIRECT_FIELD_CALL_HANDOFF;
         }
         const bool dispatch_only = *pc == 0x809d3bu && cpu->X != 0x66u && cpu->X != 0x6eu;
+        const bool completes_motion_wait = *pc == 0x80a81eu && cpu->_flag_Z;
         if ((*pc == 0x809db0u && cpu->S != field_stack - 2u) ||
             (*pc == 0x809db1u && cpu->S != field_stack - 1u) ||
             (*pc == 0x809db2u && (cpu->S != field_stack ||
@@ -568,10 +599,11 @@ static DirectFieldCallFlow RunDirectFieldText(CpuState *cpu, uint32_t *pc,
               cpu->ram[cpu->S + 1u] != 0x07u || cpu->ram[cpu->S + 2u] != 0xbdu)) ||
             !RunDirectTextStep(cpu, &local[step], pc, steps, step_cap, write_epoch, dynamic_epoch))
             return DIRECT_FIELD_CALL_HANDOFF;
+        actor_motion_complete |= completes_motion_wait;
         if (dispatch_only && *pc != 0x809d4cu && *pc != 0x809db3u && *pc != 0x809dd5u &&
             *pc != 0x809e3cu && *pc != 0x809e45u &&
-            *pc != 0x809e4eu && *pc != 0x809dfau && *pc != 0x80b30cu &&
-            !((prompt_tick || page_advance) && (*pc == 0x80bc19u || *pc == 0x80a06eu)) &&
+            *pc != 0x809e4eu && *pc != 0x809dfau && *pc != 0x80b30cu && *pc != 0x80b92cu &&
+            !((prompt_tick || page_advance || actor_motion_complete) && (*pc == 0x80bc19u || *pc == 0x80a06eu)) &&
             !(page_advance && (*pc == 0x80b078u || *pc == 0x809ed6u))) {
             if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
                 return DIRECT_FIELD_CALL_FINISHED;
