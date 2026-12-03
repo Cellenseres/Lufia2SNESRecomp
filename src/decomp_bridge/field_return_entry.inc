@@ -5561,6 +5561,42 @@ static int RunDirectBattleBrightnessSpan(Interp816 *registers, CpuState *cpu, ui
     return cycles;
 }
 
+static bool ResumeDirectBattleActorSpawn(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x81929eu || !cpu->ram || cpu->PB != 0x81u || cpu->DB != 0x81u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        stack < 0x1f08u || stack > 0x1ffbu || interp_owner_crossed(stack + 2u) ||
+        cpu->ram[stack + 1u] != 0xa6u || cpu->ram[stack + 2u] != 0x8au ||
+        cpu->ram[stack + 3u] != 0xa8u || cpu->ram[stack + 4u] != 0x8au)
+        return false;
+
+    for (;;) {
+        const uint32_t site = *pc;
+        const bool arguments = site >= 0x81929eu && site <= 0x8192bbu;
+        const bool spawn = site >= 0x818fc5u && site <= 0x81905au;
+        const bool search = site >= 0x818f91u && site <= 0x818faau;
+        if ((!arguments && !spawn && !search) || cpu->S > stack ||
+            (search && (cpu->S != stack - 2u || cpu->DB != 0x7eu ||
+                cpu->ram[stack - 1u] != 0xcbu || cpu->ram[stack] != 0x8fu)) ||
+            ((site == 0x818fc9u || site == 0x81905au) && (cpu->S != stack || cpu->DB != 0x7eu)) ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            (opcode == 0x20u && site != 0x818fc9u) ||
+            (opcode == 0x60u && site != 0x818faau && site != 0x81905au) ||
+            opcode == 0x22u || opcode == 0xfcu || opcode == 0x6bu || opcode == 0x40u)
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+}
+
 static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = *pc;
@@ -5935,6 +5971,12 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
                 if (*pc == 0x819c76u &&
                     ResumeDirectScriptTargetStatus(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                     return true;
+                if (*pc == 0x81929eu) {
+                    if (ResumeDirectBattleActorSpawn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                        return true;
+                    if (*pc == 0x818aa7u)
+                        continue;
+                }
                 if (ResumeDirectBattleScriptLeaf(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                     return true;
 #endif
