@@ -6981,37 +6981,58 @@ static bool ResumeDirectBattleResultWindowUpload(CpuState *cpu, uint32_t *pc, lo
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 }
 
+static bool RunDirectBattleResultWindowLine(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t parent_stack = cpu->S;
+    const DirectFieldCallFlow drawn = RunDirectFieldCall(cpu, pc, 0x81dde7u, 2u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunAotCallSite);
+    if (drawn == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    return drawn == DIRECT_FIELD_CALL_HANDOFF &&
+        ResumeDirectBattleResultWindowUpload(cpu, pc, steps, cap, write_epoch,
+            dynamic_epoch, result, parent_stack);
+}
+
 static bool ResumeDirectBattleResultWindow(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t stack = cpu->S;
-    const uint16_t parent_stack = stack + 2u;
     const long cap = interp_step_cap();
-    if (!cpu->ram || stack != 0x1fd9u || cpu->PB != 0x81u || cpu->DB != 0x81u ||
+    if (!cpu->ram || (stack != 0x1fd7u && stack != 0x1fd9u) || cpu->PB != 0x81u || cpu->DB != 0x81u ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
-        cpu->ram[stack + 1u] != 0x96u || cpu->ram[stack + 2u] != 0xdau ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 3u) != 0x890681u)
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1fdcu) != 0x890681u)
+        return false;
+    const uint16_t caller = cpu->ram[stack + 1u] | (uint16_t)cpu->ram[stack + 2u] << 8;
+    if ((stack != 0x1fd9u || caller != 0xda96u) && (stack != 0x1fd7u || caller != 0xdbebu))
         return false;
     if (!RunDirectBattleResultWindowReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x60u))
         return false;
     if (FinishDirectWait(cpu, *pc, *steps, cap, result))
         return true;
-    if (*pc != 0x81da97u || cpu->S != parent_stack)
+    if (*pc != (0x810001u + caller) || cpu->S != stack + 2u)
         return false;
+    const bool two_lines = caller == 0xdbebu;
+    const uint32_t draw_site = two_lines ? 0x81dd57u : 0x81da9au;
+    const uint16_t parent_stack = 0x1fdbu;
     if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, result, 0x81da97u, 0x81da9au))
+            write_epoch, dynamic_epoch, result, two_lines ? 0x81dac6u : 0x81da97u, draw_site))
         return true;
-    if (*pc != 0x81da9au || cpu->S != parent_stack)
+    if (*pc != draw_site || cpu->S != parent_stack)
         return false;
-    const DirectFieldCallFlow drawn = RunDirectFieldCall(cpu, pc, 0x81dde7u, 2u,
-        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunAotCallSite);
-    if (drawn == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+    if (RunDirectBattleResultWindowLine(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
-    if (drawn == DIRECT_FIELD_CALL_HANDOFF &&
-        ResumeDirectBattleResultWindowUpload(cpu, pc, steps, cap, write_epoch,
-            dynamic_epoch, result, parent_stack))
-        return true;
-    if (*pc != 0x81da9du || cpu->S != parent_stack)
+    if (*pc != draw_site + 3u || cpu->S != parent_stack)
         return false;
+    if (two_lines) {
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x81dd5au, 0x81dd5du))
+            return true;
+        if (*pc != 0x81dd5du || cpu->S != parent_stack)
+            return false;
+        if (RunDirectBattleResultWindowLine(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc != 0x81dd60u || cpu->S != parent_stack)
+            return false;
+    }
     const DirectFieldCallFlow wait = RunDirectFieldCall(cpu, pc, 0x81de9eu, 2u,
         steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunAotCallSite);
     if (wait == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
