@@ -5109,7 +5109,7 @@ static bool ResumeMapReloadDecompression(CpuState *cpu, uint32_t *pc, long *step
         if (epilogue_stack > 0x1ffau)
             return false;
         const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + epilogue_stack + 3u);
-        if (caller != 0x80f05bu && caller != 0x8195e9u)
+        if (caller != 0x80f05bu && caller != 0x8195e9u && caller != 0x819627u)
             return false;
     }
 
@@ -6803,6 +6803,124 @@ static bool ResumeDirectBattleDisplayCleanup(CpuState *cpu, uint32_t *pc, long *
 #endif
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
+    defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && !defined(SNES_COSIM) && \
+    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK) && \
+    defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT) && defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && \
+    defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
+static bool RunDirectBattlePreparedCommandBoundary(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, uint8_t opcode, uint32_t target) {
+    const uint32_t site = *pc;
+    const unsigned length = opcode == 0x22u ? 4u : 1u;
+    if ((opcode == 0x6bu && interp_owner_crossed(cpu->S + 3u)) ||
+        !DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, site);
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
+    if (!cart || BoundarySkipsInstruction(&registers) ||
+        (opcode == 0x22u && Lufia2DecompStackLongReturn(cart->rom + offset + 1u) != target))
+        return false;
+    RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+        write_epoch, dynamic_epoch, NULL);
+    return true;
+}
+
+static bool ResumeDirectBattlePreparedCommand(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    const long cap = interp_step_cap();
+    if (!cpu->ram || stack != 0x1fc2u || cpu->PB != 0x81u || cpu->DB != 0x81u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        cpu->ram[stack + 3u] != 0xa6u || cpu->ram[stack + 4u] != 0x8au ||
+        cpu->ram[stack + 5u] != 0xa8u || cpu->ram[stack + 6u] != 0x8au)
+        return false;
+    const bool late = *pc == 0x819602u || *pc == 0x819628u;
+    const uint32_t prepare = late ? 0x819624u : 0x8195e6u;
+    const uint32_t upload = prepare + 6u;
+    const uint32_t target = late ? 0x859c4du : 0x859c1fu;
+    const uint32_t wait = upload + 6u;
+    if (*pc < prepare) {
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, *pc, prepare))
+            return true;
+        if (*pc != prepare || cpu->S != stack ||
+            !RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, 0x22u, 0x808e9du))
+            return false;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (*pc != 0x808e9du || cpu->S != stack - 3u)
+            return false;
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x808e9du, 0x808eefu))
+            return true;
+        if (*pc >= 0x808eefu && *pc <= 0x808f92u &&
+            ResumeMapReloadDecompression(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+    }
+    if (*pc != prepare + 4u || cpu->S != stack || cpu->DB != 0x81u)
+        return false;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result, prepare + 4u, upload))
+        return true;
+    if (*pc != upload || cpu->S != stack ||
+        !RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, 0x22u, target))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != target || cpu->S != stack - 3u ||
+        !RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, 0x22u, 0x85ecdbu))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != 0x85ecdbu || cpu->S != stack - 6u)
+        return false;
+    if (RunDirectBattleQueueRows(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc != 0x85ecefu || !RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, 0x6bu, 0u))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != target + 4u || cpu->S != stack - 3u)
+        return false;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result, target + 4u, target + 22u))
+        return true;
+    if (*pc != target + 22u || !RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, 0x6bu, 0u))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != upload + 4u || cpu->S != stack)
+        return false;
+    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result, upload + 4u, wait))
+        return true;
+    if (*pc != wait || !RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, 0x22u, 0x85ec81u))
+        return false;
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (ResumeDirectBattleFrameUpkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, stack - 3u, wait + 3u, 0x81u))
+        return true;
+    while (*pc == 0x85ec94u || *pc == 0x85ec96u || *pc == 0x85ec98u) {
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2NativeCounterWaitHookOwned))
+            break;
+    }
+    return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
+#endif
+#endif
+
 static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
@@ -6897,6 +7015,14 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
         return true;
     if (entry == 0x85ec9au && *pc == 0x818bd6u &&
         ResumeDirectBattleDisplayCleanup(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK) && \
+    defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT) && defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && \
+    defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
+    if (((entry == 0x85ec9au && (*pc == 0x8195c2u || *pc == 0x819602u)) ||
+         (entry >= 0x808eefu && entry <= 0x808f92u && (*pc == 0x8195eau || *pc == 0x819628u))) &&
+        ResumeDirectBattlePreparedCommand(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
 #endif
     if (entry == 0x848d53u && *pc == 0x848c95u)
