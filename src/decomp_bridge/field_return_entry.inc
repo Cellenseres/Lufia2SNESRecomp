@@ -1213,6 +1213,55 @@ static bool RunDirectFieldIdleBody(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 #endif
 
+static DirectFieldCallFlow RunDirectFieldContactTail(CpuState *cpu, uint32_t *pc, long *steps,
+    long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, uint16_t parent_stack,
+    uint16_t return_word, int *result) {
+    if (*pc == 0x8381f6u) {
+        const DirectFieldCallFlow contact = RunDirectFieldCall(cpu, pc, 0x83b8bfu, 2u,
+            steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectFieldContactBoundary);
+        if (contact != DIRECT_FIELD_CALL_NEXT)
+            return contact;
+        if (cpu->S != parent_stack - 2u || cpu->ram[cpu->S + 1u] != 0x83u ||
+            !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, step_cap))
+            return DIRECT_FIELD_CALL_HANDOFF;
+        Interp816 registers = DirectFieldRegisters(cpu, *pc);
+        unsigned rom_offset;
+        if (!Lufia2DecompPlainRomOpcode(&registers, *pc, 0xabu, 1u, &rom_offset))
+            return DIRECT_FIELD_CALL_HANDOFF;
+        RunDirectFieldBoundary(cpu, &registers, *pc, 0xabu, 4u,
+            steps, write_epoch, dynamic_epoch, RunDirectFieldContactBoundary);
+        *pc = (uint32_t)registers.k << 16 | registers.pc;
+        ++*steps;
+    }
+    if (*pc == 0x8381fau)
+        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            Lufia2DecompFieldTriggerFrontHookOwned);
+    if (*pc == 0x83822au) {
+        const DirectFieldCallFlow pending = RunDirectPendingFieldTrigger(
+            cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+        if (pending != DIRECT_FIELD_CALL_NEXT) {
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+            if (pending != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x80cbaeu || cpu->PB != 0x80u ||
+                cpu->S != parent_stack - 4u ||
+                Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x83823au)
+                return pending;
+            if (ResumeDirectFieldEventTimer(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+                return DIRECT_FIELD_CALL_FINISHED;
+            if (*pc != 0x83823bu || cpu->S != parent_stack - 1u)
+                return DIRECT_FIELD_CALL_HANDOFF;
+#else
+            return pending;
+#endif
+        }
+    }
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+    if (*pc == 0x83823bu)
+        return RunDirectFieldTriggerReturn(cpu, pc, steps, step_cap,
+            write_epoch, dynamic_epoch, parent_stack, return_word, result);
+#endif
+    return DIRECT_FIELD_CALL_HANDOFF;
+}
+
 static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *pc, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, uint16_t return_word, int *result) {
     const uint16_t parent_stack = cpu->S;
@@ -1263,38 +1312,8 @@ static DirectFieldCallFlow RunDirectFieldTriggerFront(CpuState *cpu, uint32_t *p
             return DIRECT_FIELD_CALL_HANDOFF;
         }
     }
-    if (*pc == 0x8381f6u) {
-        const DirectFieldCallFlow contact = RunDirectFieldCall(cpu, pc, 0x83b8bfu, 2u,
-            steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectFieldContactBoundary);
-        if (contact != DIRECT_FIELD_CALL_NEXT)
-            return contact;
-        if (cpu->S != parent_stack - 2u || cpu->ram[cpu->S + 1u] != 0x83u ||
-            !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, step_cap))
-            return DIRECT_FIELD_CALL_HANDOFF;
-        Interp816 registers = DirectFieldRegisters(cpu, *pc);
-        unsigned rom_offset;
-        if (!Lufia2DecompPlainRomOpcode(&registers, *pc, 0xabu, 1u, &rom_offset))
-            return DIRECT_FIELD_CALL_HANDOFF;
-        RunDirectFieldBoundary(cpu, &registers, *pc, 0xabu, 4u,
-            steps, write_epoch, dynamic_epoch, RunDirectFieldContactBoundary);
-        *pc = (uint32_t)registers.k << 16 | registers.pc;
-        ++*steps;
-    }
-    if (*pc == 0x8381fau)
-        RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-            Lufia2DecompFieldTriggerFrontHookOwned);
-    if (*pc == 0x83822au) {
-        const DirectFieldCallFlow pending = RunDirectPendingFieldTrigger(
-            cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
-        if (pending != DIRECT_FIELD_CALL_NEXT)
-            return pending;
-    }
-#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
-    if (*pc == 0x83823bu)
-        return RunDirectFieldTriggerReturn(cpu, pc, steps, step_cap,
-            write_epoch, dynamic_epoch, parent_stack, return_word, result);
-#endif
-    return DIRECT_FIELD_CALL_HANDOFF;
+    return RunDirectFieldContactTail(cpu, pc, steps, step_cap, write_epoch,
+        dynamic_epoch, parent_stack, return_word, result);
 }
 #endif
 
@@ -10692,6 +10711,25 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
         const long cap = interp_step_cap();
         if (*pc == 0x8380cdu && RunDirectFieldIdleBody(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT)
+        if (*pc == 0x8381f6u && cpu->ram && cpu->S == 0x1ffbu &&
+            cpu->PB == 0x83u && cpu->DB == 0x7eu && cpu->m_flag && !cpu->x_flag &&
+            !cpu->D && !cpu->_flag_D && cpu->ram[0x1ffcu] == 0x83u &&
+            cpu->ram[0x1ffeu] == 0x8eu && cpu->ram[0x1fffu] == 0x80u) {
+            const long cap = interp_step_cap();
+            const DirectFieldCallFlow contact = RunDirectFieldContactTail(cpu, pc, steps,
+                cap, write_epoch, dynamic_epoch, 0x1ffdu, 0x808eu, result);
+            if (contact == DIRECT_FIELD_CALL_FINISHED ||
+                FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+            if ((*pc == 0x838265u || *pc == 0x838268u || *pc == 0x83826bu ||
+                 *pc == 0x83827du || *pc == 0x83829eu) &&
+                ResumeDirectFieldRegionTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+#endif
+        }
+#endif
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
         if (*pc == 0x83823bu && ResumeDirectFieldRegionTrigger(cpu, pc, steps, cap,
                 write_epoch, dynamic_epoch, result))
