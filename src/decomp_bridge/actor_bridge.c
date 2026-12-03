@@ -4781,6 +4781,24 @@ bool Lufia2DecompBattleTilemapHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #endif
 }
 
+bool Lufia2DecompBattleTurnSupportHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_FILL_STEPS)
+    if (BattleFillCellsHookOwned(pc, hook))
+        return true;
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_GAUGE_STEPS)
+    if (GaugeStepHookOwned(pc, hook))
+        return true;
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_DIVIDE_BIT_SPANS)
+    if (DivideBitHookOwned(pc, hook))
+        return true;
+#endif
+    (void)pc;
+    (void)hook;
+    return false;
+}
+
 bool Lufia2DecompEffectBackgroundHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_BACKGROUND_STEPS)
     return EffectBackgroundHookOwned(pc, hook);
