@@ -11828,8 +11828,52 @@ static bool ResumeDirectRewardRecovery(CpuState *cpu, uint32_t *pc, long *steps,
 }
 #endif
 
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+static bool ResumeDirectFieldTextCountdown(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const long cap = interp_step_cap();
+    if (!cpu->ram || cpu->S != 0x1ffau || cpu->PB != 0x80u || cpu->DB != 0x87u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffdu) != 0x838076u)
+        return false;
+
+    for (;;) {
+        const uint32_t site = *pc;
+        const bool subroutine = site >= 0x80c0ecu && site <= 0x80c101u;
+        const bool restore = site >= 0x809db0u && site <= 0x809db2u;
+        if ((!subroutine && !restore && (site < 0x80b89du || site > 0x80b8aeu)) ||
+            (subroutine && (cpu->S != 0x1ff8u ||
+                cpu->ram[0x1ff9u] != 0xadu || cpu->ram[0x1ffau] != 0xb8u)) ||
+            (restore && cpu->S != 0x1ffau + (site - 0x809db0u)) ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            break;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            (opcode == 0x20u && site != 0x80b8abu) ||
+            (opcode == 0x60u && site != 0x80c101u) ||
+            (opcode == 0x6bu && site != 0x809db2u) ||
+            opcode == 0x22u || opcode == 0xfcu || opcode == 0x40u)
+            break;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+
+    return *pc == 0x838077u && cpu->S == 0x1fffu && cpu->PB == 0x83u && cpu->DB == 0x83u &&
+        Lufia2DecompRunDirectFieldServices(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+}
+#endif
+
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+#if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
+    if (*pc == 0x80b89du && ResumeDirectFieldTextCountdown(cpu, pc, steps,
+            write_epoch, dynamic_epoch, result))
+        return true;
+#endif
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_PREPARATION)
     if (*pc == 0x838007u && cpu->ram && cpu->S == 0x1fffu && cpu->PB == 0x83u &&
         cpu->DB == 0x83u && cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D) {
