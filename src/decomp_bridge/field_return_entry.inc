@@ -822,7 +822,8 @@ static void Lufia2DecompResumeFieldPlayerProbe(CpuState *cpu, uint32_t *pc, long
     const uint16_t stack = cpu->S;
     const uint32_t landing = 0x830000u |
         ((uint16_t)((cpu->ram[stack + 2u] << 8 | cpu->ram[stack + 1u]) + 1u));
-    if (landing != 0x83be04u && landing != 0x83bd2bu && landing != 0x83bc64u &&
+    if (landing != 0x83822du &&
+        landing != 0x83be04u && landing != 0x83bd2bu && landing != 0x83bc64u &&
         landing != 0x83c252u &&
         landing != 0x83bf36u && landing != 0x83bda2u &&
         landing != 0x83bf41u && landing != 0x83bcf2u && landing != 0x838526u &&
@@ -1191,6 +1192,15 @@ static DirectFieldCallFlow RunDirectPendingFieldTrigger(CpuState *cpu, uint32_t 
         return DIRECT_FIELD_CALL_HANDOFF;
     DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, 0x83c0efu, 2u,
         steps, step_cap, write_epoch, dynamic_epoch, result, RunDirectFieldContactBoundary);
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
+    if (flow == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x83c0efu && cpu->ram &&
+        cpu->S == 0x1ffau && cpu->ram[0x1ffbu] == 0x2cu && cpu->ram[0x1ffcu] == 0x82u &&
+        cpu->ram[0x1ffeu] == 0x8eu && cpu->ram[0x1fffu] == 0x80u) {
+        Lufia2DecompResumeFieldPlayerProbe(cpu, pc, steps, write_epoch, dynamic_epoch);
+        if (*pc == 0x83822du && cpu->S == 0x1ffcu)
+            flow = DIRECT_FIELD_CALL_NEXT;
+    }
+#endif
     if (flow != DIRECT_FIELD_CALL_NEXT)
         return flow == DIRECT_FIELD_CALL_DECLINED ? DIRECT_FIELD_CALL_HANDOFF : flow;
 
@@ -11557,7 +11567,7 @@ static bool ResumeDirectFieldRegionTail(CpuState *cpu, uint32_t *pc, long *steps
     if (!cpu->ram || cpu->PB != 0x83u || !cpu->m_flag || cpu->x_flag ||
         cpu->D || cpu->_flag_D || cpu->ram[0x1ffeu] != 0x8eu || cpu->ram[0x1fffu] != 0x80u)
         return false;
-    if (*pc == 0x83829eu) {
+    if (*pc == 0x838285u || *pc == 0x83829eu) {
         if (cpu->S != 0x1ffcu || cpu->DB != 0x83u)
             return false;
     } else if (!Lufia2DecompFieldRegionEntry(*pc) || *pc > 0x83827du ||
@@ -12038,7 +12048,7 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
-    if (*pc == 0x83827du || *pc == 0x83829eu)
+    if (*pc == 0x83827du || *pc == 0x838285u || *pc == 0x83829eu)
         return ResumeDirectFieldRegionTail(cpu, pc, steps, interp_step_cap(),
             write_epoch, dynamic_epoch, result);
 #endif
@@ -12083,7 +12093,7 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
                 return true;
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
             if ((*pc == 0x838265u || *pc == 0x838268u || *pc == 0x83826bu ||
-                 *pc == 0x83827du || *pc == 0x83829eu) &&
+                 *pc == 0x83827du || *pc == 0x838285u || *pc == 0x83829eu) &&
                 ResumeDirectFieldRegionTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;
 #endif
