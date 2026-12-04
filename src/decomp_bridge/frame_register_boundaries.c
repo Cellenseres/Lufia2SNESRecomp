@@ -1,3 +1,6 @@
+#include "frame_register_boundaries.h"
+
+#include "buffer_span_bus.h"
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_NAME_SETUP)
 #include "lufia2/battle_target_name_setup.h"
 #endif
@@ -27,13 +30,21 @@
 #include "lufia2/frame_exit_steps.h"
 #endif
 
+#include "lufia2/system.h"
+
+
 extern uint32_t g_interp816_cur_pc;
 
-static int Lufia2DecompRunFrameRegisterBoundary(
+static bool FrameBoundaryReady(const Interp816 *registers, uint32_t pc) {
+    return !registers->e && registers->k == pc >> 16 &&
+        registers->pc == (uint16_t)pc && !registers->waiting &&
+        !registers->stopped && !registers->nmiWanted && !registers->irqWanted;
+}
+
+#if defined(LUFIA2_FRAME_REGISTER_BOUNDARIES)
+int Lufia2DecompRunFrameRegisterBoundary(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
-    if (registers->e || registers->k != pc >> 16 ||
-        registers->pc != (uint16_t)pc || registers->waiting ||
-        registers->stopped || registers->nmiWanted || registers->irqWanted)
+    if (!FrameBoundaryReady(registers, pc))
         return 0;
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_CONTROL_STEPS) || defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS) || defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_NAME_SETUP) || defined(LUFIA2_HAVE_NATIVE_NMI_UPLOAD_CONTROL_STEPS) || defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS) || defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS) || defined(LUFIA2_HAVE_NATIVE_NMI_CONTROL_STEPS)
     switch (opcode) {
@@ -62,48 +73,31 @@ static int Lufia2DecompRunFrameRegisterBoundary(
     bool nmi_control = false;
 #endif
     uint8_t expected_opcode;
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_NAME_SETUP)
-    bool name_setup = false;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_UPLOAD_CONTROL_STEPS)
-    bool upload_control = false;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
-    bool region_control = false;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
-    bool target_control = false;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS)
-    bool battle_control = false;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_CONTROL_STEPS)
-    bool field_control = false;
-#endif
+    Lufia2ExecutionResult (*execute)(const Lufia2Memory *, Lufia2CpuState *, uint32_t) = NULL;
     switch (pc) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_NAME_SETUP)
     case 0x81d589u: case 0x81d7c1u: case 0x81d8c8u:
-        name_setup = true;
+        execute = Lufia2BattleTargetNameSetupStep;
         expected_opcode = 0xa0u;
         break;
     case 0x81d58cu: case 0x81d7c4u: case 0x81d8cbu:
-        name_setup = true;
+        execute = Lufia2BattleTargetNameSetupStep;
         expected_opcode = 0x7bu;
         break;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_NMI_UPLOAD_CONTROL_STEPS)
     case 0x808731u: case 0x808760u:
-        upload_control = true;
+        execute = Lufia2NmiUploadControlStep;
         expected_opcode = 0xa9u;
         break;
     case 0x808733u: case 0x808762u:
-        upload_control = true;
+        execute = Lufia2NmiUploadControlStep;
         expected_opcode = 0x8du;
         break;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
     case 0x83827du:
-        region_control = true;
+        execute = Lufia2FieldRegionControlStep;
         expected_opcode = 0xabu;
         break;
     case 0x838265u:
@@ -113,11 +107,11 @@ static int Lufia2DecompRunFrameRegisterBoundary(
     case 0x838289u:
     case 0x838292u:
     case 0x83829bu:
-        region_control = true;
+        execute = Lufia2FieldRegionControlStep;
         expected_opcode = 0x20u;
         break;
     case 0x838281u:
-        region_control = true;
+        execute = Lufia2FieldRegionControlStep;
         expected_opcode = 0x22u;
         break;
 #endif
@@ -129,7 +123,7 @@ static int Lufia2DecompRunFrameRegisterBoundary(
     case 0x81d5b4u:
     case 0x81d618u:
     case 0x81d635u:
-        target_control = true;
+        execute = Lufia2BattleTargetControlStep;
         expected_opcode = 0x20u;
         break;
     case 0x81ccdbu:
@@ -139,61 +133,61 @@ static int Lufia2DecompRunFrameRegisterBoundary(
     case 0x81d640u:
     case 0x81d644u:
     case 0x81d64au:
-        target_control = true;
+        execute = Lufia2BattleTargetControlStep;
         expected_opcode = 0x22u;
         break;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_NMI_CONTROL_STEPS)
     case 0x808703u:
-        nmi_control = true;
+        execute = Lufia2NmiControlStep;
         expected_opcode = 0x08u;
         break;
     case 0x808704u: case 0x80876bu:
-        nmi_control = true;
+        execute = Lufia2NmiControlStep;
         expected_opcode = 0xc2u;
         break;
     case 0x80876du:
-        nmi_control = true;
+        execute = Lufia2NmiControlStep;
         expected_opcode = 0xa2u;
         break;
     case 0x8087a5u:
-        nmi_control = true;
+        execute = Lufia2NmiControlStep;
         expected_opcode = 0x28u;
         break;
     case 0x8087a6u:
-        nmi_control = true;
+        execute = Lufia2NmiControlStep;
         expected_opcode = 0x60u;
         break;
     case 0x808826u:
-        nmi_control = true;
+        execute = Lufia2NmiControlStep;
         expected_opcode = 0x20u;
         break;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS)
     case 0x81de9eu:
-        battle_control = true;
+        execute = Lufia2BattleControlStep;
         expected_opcode = 0x22u;
         break;
     case 0x858e97u: case 0x859c7au: case 0x859cd6u:
-        battle_control = true;
+        execute = Lufia2BattleControlStep;
         expected_opcode = 0x6bu;
         break;
     case 0x858f49u: case 0x85aa7eu:
-        battle_control = true;
+        execute = Lufia2BattleControlStep;
         expected_opcode = 0x60u;
         break;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_CONTROL_STEPS)
     case 0x8381cbu: case 0x83c1feu: case 0x83c20fu: case 0x83c213u:
-        field_control = true;
+        execute = Lufia2FieldControlStep;
         expected_opcode = 0x22u;
         break;
     case 0x83c0f9u: case 0x83bc27u: case 0x83c245u:
-        field_control = true;
+        execute = Lufia2FieldControlStep;
         expected_opcode = 0x60u;
         break;
     case 0x83bc25u:
-        field_control = true;
+        execute = Lufia2FieldControlStep;
         expected_opcode = 0xe2u;
         break;
 #endif
@@ -236,25 +230,10 @@ static int Lufia2DecompRunFrameRegisterBoundary(
     if (opcode != expected_opcode)
         return 0;
 #if defined(LUFIA2_HAVE_NATIVE_NMI_UPLOAD_CONTROL_STEPS)
-    if (upload_control && !registers->mf)
+    if (execute == Lufia2NmiUploadControlStep && !registers->mf)
         return 0;
 #endif
-    Lufia2CpuState state = {0};
-    state.accumulator = registers->a;
-    state.x = registers->x;
-    state.y = registers->y;
-    state.stack = registers->sp;
-    state.direct_page = registers->dp;
-    state.data_bank = registers->db;
-    state.program_bank = registers->k;
-    state.accumulator_is_8_bit = registers->mf;
-    state.index_is_8_bit = registers->xf;
-    state.carry = registers->c;
-    state.zero = registers->z;
-    state.negative = registers->n;
-    state.overflow = registers->v;
-    state.decimal = registers->d;
-    state.irq_disable = registers->i;
+    Lufia2CpuState state = BufferSpanLoadState(registers);
     const Lufia2Memory memory = {
         registers->read, registers->write, registers->mem, NULL, NULL};
     (void)registers->read(registers->mem, pc);
@@ -333,46 +312,20 @@ static int Lufia2DecompRunFrameRegisterBoundary(
     case 0x6bu: cycles = 6u; break;
     default: cycles = 3u; break;
     }
-    const Lufia2ExecutionResult result =
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_NAME_SETUP)
-        name_setup
-        ? Lufia2BattleTargetNameSetupStep(&memory, &state, pc) :
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_UPLOAD_CONTROL_STEPS)
-        upload_control
-        ? Lufia2NmiUploadControlStep(&memory, &state, pc) :
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
-        region_control
-        ? Lufia2FieldRegionControlStep(&memory, &state, pc) :
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
-        target_control
-        ? Lufia2BattleTargetControlStep(&memory, &state, pc) :
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_CONTROL_STEPS)
-        nmi_control
-        ? Lufia2NmiControlStep(&memory, &state, pc) :
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS)
-        battle_control
-        ? Lufia2BattleControlStep(&memory, &state, pc) :
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_CONTROL_STEPS)
-        field_control
-        ? Lufia2FieldControlStep(&memory, &state, pc) :
-#endif
+    if (!execute) {
 #if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_CONTROL_STEPS)
-        pc == 0x869282u || pc == 0x86929cu || pc == 0x86929fu
-        ? Lufia2WorldFrameControlStep(&memory, &state, pc) :
+        if (pc == 0x869282u || pc == 0x86929cu || pc == 0x86929fu)
+            execute = Lufia2WorldFrameControlStep;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS)
-        pc == 0x83829eu || pc == 0x85ecdau || pc == 0x85ecefu
-        ? Lufia2FrameExitStep(&memory, &state, pc) :
+        if (pc == 0x83829eu || pc == 0x85ecdau || pc == 0x85ecefu)
+            execute = Lufia2FrameExitStep;
 #endif
-        pc >= 0x868b55u && pc <= 0x868b72u
-        ? Lufia2SpriteFrameRegisterStep(&memory, &state, pc)
-        : Lufia2FrameWaitRegisterStep(&memory, &state, pc);
+        if (!execute)
+            execute = pc >= 0x868b55u && pc <= 0x868b72u
+                ? Lufia2SpriteFrameRegisterStep : Lufia2FrameWaitRegisterStep;
+    }
+    const Lufia2ExecutionResult result = execute(&memory, &state, pc);
     registers->a = state.accumulator;
     registers->x = state.x;
     registers->y = state.y;
@@ -394,3 +347,141 @@ static int Lufia2DecompRunFrameRegisterBoundary(
     registers->cyclesUsed = (uint8_t)cycles;
     return (int)cycles;
 }
+#endif
+
+#if defined(LUFIA2_FRAME_WAIT_BOUNDARIES)
+typedef struct FrameWaitBoundaryBus {
+    Interp816 *registers;
+    uint32_t word_low;
+    uint32_t word_high;
+    uint8_t high_byte;
+    bool high_pending;
+} FrameWaitBoundaryBus;
+
+static uint8_t FrameWaitBoundaryRead(void *context, uint32_t address) {
+    FrameWaitBoundaryBus *bus = context;
+    Interp816 *registers = bus->registers;
+    if (bus->high_pending && address == bus->word_high) {
+        bus->high_pending = false;
+        return bus->high_byte;
+    }
+    if (address == bus->word_low && registers->read_word) {
+        uint16_t value;
+        if (registers->read_word(registers->mem, address, bus->word_high, &value)) {
+            bus->high_byte = (uint8_t)(value >> 8);
+            bus->high_pending = true;
+            return (uint8_t)value;
+        }
+    }
+    return registers->read(registers->mem, address);
+}
+
+static bool FrameWaitBoundarySite(uint32_t pc, uint8_t opcode) {
+    switch (opcode) {
+    case 0xa5u:
+        break;
+    case 0xc5u:
+        pc -= 2u;
+        break;
+    case 0xf0u:
+        pc -= 4u;
+        break;
+    case 0x60u:
+        switch (pc) {
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS)
+        case 0x83829fu:
+#endif
+        case 0x809382u:
+        case 0x80bf11u:
+        case 0x8293ceu:
+        case 0x839012u:
+        case 0x848369u:
+        case 0x848d53u:
+        case 0x84a5b4u:
+        case 0x858522u:
+        case 0x868b54u:
+        case 0x869757u:
+        case 0x8eb28eu:
+        case 0x8eb556u:
+            return true;
+        default:
+            return false;
+        }
+    default:
+        return false;
+    }
+
+    switch (pc) {
+    case 0x80937bu:
+    case 0x80bf0bu:
+    case 0x8293c6u:
+    case 0x83900cu:
+    case 0x848363u:
+    case 0x848d4du:
+    case 0x84a5acu:
+    case 0x85851cu:
+    case 0x85ec94u:
+    case 0x85ecb7u:
+    case 0x868b4cu:
+    case 0x869750u:
+    case 0x8eb288u:
+    case 0x8eb550u:
+    case 0x8ec2c4u:
+        return true;
+    default:
+        return false;
+    }
+}
+
+int Lufia2DecompRunFrameWaitBoundary(
+    Interp816 *registers, uint32_t pc, uint8_t opcode) {
+    if (!FrameWaitBoundarySite(pc, opcode) || !FrameBoundaryReady(registers, pc))
+        return 0;
+
+    const bool returning = opcode == 0x60u;
+    Lufia2CpuState state = {0};
+    state.accumulator = registers->a;
+    state.stack = registers->sp;
+    state.direct_page = registers->dp;
+    state.program_bank = registers->k;
+    state.accumulator_is_8_bit = registers->mf;
+    state.index_is_8_bit = registers->xf;
+    state.carry = registers->c;
+    state.zero = registers->z;
+    state.negative = registers->n;
+    FrameWaitBoundaryBus bus = {registers, UINT32_MAX, UINT32_MAX, 0u, false};
+    if (!returning && opcode != 0xf0u && !registers->mf) {
+        bus.word_low = (uint16_t)(registers->dp + 0x40u);
+        bus.word_high = (uint16_t)(bus.word_low + 1u);
+    }
+    const Lufia2Memory memory = {FrameWaitBoundaryRead, NULL, &bus, NULL, NULL};
+    (void)registers->read(registers->mem, pc);
+    g_interp816_cur_pc = pc;
+    if (!returning)
+        (void)registers->read(registers->mem, pc + 1u);
+    unsigned cycles;
+    Lufia2ExecutionResult result;
+    if (returning) {
+        cycles = 6u;
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS)
+        result = pc == 0x83829fu ? Lufia2FrameExitStep(&memory, &state, pc)
+            : Lufia2FrameWaitReturnStep(&memory, &state, pc);
+#else
+        result = Lufia2FrameWaitReturnStep(&memory, &state, pc);
+#endif
+    } else {
+        cycles = opcode == 0xf0u ? 2u + registers->z
+            : 3u + !registers->mf + ((registers->dp & 0xffu) != 0u);
+        result = Lufia2FrameWaitAdditionalStep(&memory, &state, pc);
+    }
+    registers->a = state.accumulator;
+    registers->sp = state.stack;
+    registers->k = state.program_bank;
+    registers->pc = (uint16_t)result.pc;
+    registers->c = state.carry;
+    registers->z = state.zero;
+    registers->n = state.negative;
+    registers->cyclesUsed = (uint8_t)cycles;
+    return (int)cycles;
+}
+#endif

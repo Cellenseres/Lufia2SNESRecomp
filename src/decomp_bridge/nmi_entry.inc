@@ -1,4 +1,7 @@
 #include "decomp_bridge/nmi_owner.h"
+#if defined(LUFIA2_HAVE_DIRECT_NMI_CALLBACKS)
+#include "decomp_bridge/direct_nmi_runtime.h"
+#endif
 
 static InterpPreOpcodeHook NativeNmiEntryHook(uint32_t pc, bool allow_timed) {
     const uint32_t key = pc & 0x7fffffu;
@@ -94,6 +97,27 @@ static void FinishDirectNmiOpcode(CpuState *cpu, Interp816 *registers, unsigned 
     Lufia2DecompNmiAccountCycles(cpu, cycles, s_interp_bus_master + (uint64_t)internal * 6u);
     sync_interp_to_cpu(registers, cpu);
 }
+
+#if defined(LUFIA2_HAVE_DIRECT_NMI_CALLBACKS) && \
+    (defined(LUFIA2_HAVE_NATIVE_NMI_CONTROL_STEPS) || defined(LUFIA2_HAVE_NATIVE_NMI_CHILD_BOUNDARIES))
+static Interp816 MakeDirectNmiRegisters(CpuState *cpu, uint32_t site, bool writes) {
+    Interp816 registers = {0};
+    sync_cpu_to_interp(cpu, &registers);
+    registers.pc = (uint16_t)site;
+    registers.mem = cpu;
+    registers.read = bridge_bus_read;
+    if (writes)
+        registers.write = bridge_bus_write;
+    return registers;
+}
+
+const DirectNmiRuntime lufia2_direct_nmi_runtime = {
+    .make_registers = MakeDirectNmiRegisters,
+    .step_cap = interp_step_cap,
+    .begin_opcode = BeginDirectNmiOpcode,
+    .finish_opcode = FinishDirectNmiOpcode,
+};
+#endif
 
 static void RunDirectNmiStackOpcode(CpuState *cpu, Interp816 *registers, uint32_t site) {
     const uint8_t opcode = BeginDirectNmiOpcode(cpu, site);
@@ -270,11 +294,6 @@ static bool Lufia2DecompDirectNmiContinuationAvailable(void) {
      defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS) || \
      defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
-static bool DirectNmiStackReady(const CpuState *cpu) {
-    return g_snes && g_snes->inNmi && !g_snes->inIrq &&
-        cpu->ram && cpu->ram == g_snes->ram && !cpu->emulation;
-}
-
 #if defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
 static bool RunDirectNmiBattleMessage(CpuState *cpu, uint32_t *pc, long *steps) {
     const uint32_t site = *pc;
@@ -406,101 +425,7 @@ static bool RunDirectNmiCallbackReturn(CpuState *cpu, uint32_t *pc, long *steps,
 #endif
 #endif
 
-#if defined(LUFIA2_HAVE_NATIVE_NMI_CONTROL_STEPS) && !defined(SNES_COSIM) && \
-    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
-static bool RunDirectNmiUploadRegister(CpuState *cpu, uint32_t *pc, long *steps) {
-    static const struct {
-        uint16_t site;
-        uint8_t opcode;
-        uint8_t length;
-        uint8_t cycles;
-        uint16_t operand;
-    } controls[] = {
-        {0x8703u, 0x08u, 1u, 3u, 0u},
-        {0x8704u, 0xc2u, 2u, 3u, 0x10u},
-#if defined(LUFIA2_HAVE_NATIVE_NMI_UPLOAD_CONTROL_STEPS)
-        {0x8731u, 0xa9u, 2u, 2u, 0x40u},
-        {0x8733u, 0x8du, 3u, 4u, 0x420bu},
-        {0x8760u, 0xa9u, 2u, 2u, 0x40u},
-        {0x8762u, 0x8du, 3u, 4u, 0x420bu},
-#endif
-        {0x876bu, 0xc2u, 2u, 3u, 0x20u},
-        {0x876du, 0xa2u, 3u, 3u, 0x0002u},
-        {0x87a5u, 0x28u, 1u, 4u, 0u},
-        {0x87a6u, 0x60u, 1u, 6u, 0u},
-    };
-    const uint32_t site = *pc;
-    unsigned index = 0u;
-    while (index < sizeof controls / sizeof controls[0] &&
-           site != (0x800000u | controls[index].site))
-        ++index;
-    if (index == sizeof controls / sizeof controls[0] ||
-        !DirectNmiStackReady(cpu) || cpu->PB != 0x80u ||
-        cpu->S < 0x1f02u || cpu->S >= 0x1ffcu || *steps >= interp_step_cap())
-        return false;
 
-    const uint8_t opcode = controls[index].opcode;
-    const unsigned length = controls[index].length;
-    if (((opcode == 0xa9u || opcode == 0x8du) && cpu->m_flag != 1u) ||
-        (opcode == 0xa2u && cpu->x_flag) ||
-        !Lufia2DecompFrameRangeQuiet(site, site + length))
-        return false;
-    if (site == 0x8087a6u &&
-        (cpu->ram[cpu->S + 1u] != 0x4bu || cpu->ram[cpu->S + 2u] != 0x86u))
-        return false;
-
-    Interp816 registers = {0};
-    sync_cpu_to_interp(cpu, &registers);
-    registers.pc = (uint16_t)site;
-    registers.mem = cpu;
-    registers.read = bridge_bus_read;
-    registers.write = bridge_bus_write;
-    unsigned rom_offset;
-    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &rom_offset);
-    if (!cart)
-        return false;
-    for (unsigned byte = 1u; byte < length; ++byte)
-        if (cart->rom[rom_offset + byte] != (uint8_t)(controls[index].operand >> (8u * (byte - 1u))))
-            return false;
-
-    const uint8_t fetched_opcode = BeginDirectNmiOpcode(cpu, site);
-    const unsigned cycles = Lufia2DecompRunFrameRegisterBoundary(&registers, site, fetched_opcode);
-    assert(cycles == controls[index].cycles);
-    FinishDirectNmiOpcode(cpu, &registers, cycles);
-    *pc = (uint32_t)registers.k << 16 | registers.pc;
-    ++*steps;
-    return true;
-}
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_NMI_CHILD_BOUNDARIES) && !defined(SNES_COSIM) && \
-    !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
-static bool RunDirectNmiTilemapReadback(CpuState *cpu, uint32_t *pc, long *steps) {
-    const uint32_t site = *pc;
-    if (!DirectNmiStackReady(cpu) || cpu->PB != 0x80u || cpu->m_flag != 1u ||
-        cpu->x_flag || cpu->D || cpu->S < 0x1f02u || cpu->S > 0x1ffcu ||
-        *steps >= interp_step_cap() || !Lufia2DecompFrameRangeQuiet(site, site + 2u))
-        return false;
-
-    Interp816 registers = {0};
-    sync_cpu_to_interp(cpu, &registers);
-    registers.pc = (uint16_t)site;
-    registers.mem = cpu;
-    registers.read = bridge_bus_read;
-    unsigned rom_offset;
-    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0xa5u, 2u, &rom_offset);
-    if (!cart || cart->rom[rom_offset + 1u] != 0x74u)
-        return false;
-
-    const uint8_t opcode = BeginDirectNmiOpcode(cpu, site);
-    const unsigned cycles = Lufia2DecompRunNmiTilemapReadback(&registers, site, opcode);
-    assert(cycles == 3u);
-    FinishDirectNmiOpcode(cpu, &registers, cycles);
-    *pc = 0x800000u | registers.pc;
-    ++*steps;
-    return true;
-}
-#endif
 
 static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *steps) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
@@ -607,7 +532,7 @@ static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *
                 continue;
             return 0;
         case 0x80880bu: case 0x80881au:
-            if (RunDirectNmiTilemapReadback(cpu, pc, steps))
+            if (Lufia2RunDirectNmiTilemapReadback(cpu, pc, steps))
                 continue;
             return 0;
         case 0x8087ccu: case 0x8087d7u: case 0x8087e2u: case 0x8087edu:
@@ -624,7 +549,7 @@ static int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *
         case 0x808661u: target = 0x8086c1u; break;
         default:
 #if defined(LUFIA2_HAVE_NATIVE_NMI_CONTROL_STEPS)
-            if (RunDirectNmiUploadRegister(cpu, pc, steps))
+            if (Lufia2RunDirectNmiUploadRegister(cpu, pc, steps))
                 continue;
 #endif
             return 0;

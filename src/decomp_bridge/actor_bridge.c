@@ -2893,6 +2893,7 @@ static bool ActorBridgeTimedStepSupported(const CpuState *cpu, uint32_t entry,
     return ActorBridgeTimedStepSupportedWindow(cpu, entry, stack_limit,
                                                wide_accumulator, 800u, 256u);
 }
+#include "decompress_timing.h"
 #include "fixed_span_clock.h"
 #include "native_opcode_window.inc"
 #if defined(LUFIA2_HAVE_NATIVE_SCENE_SLOT_RESET_STEPS) || defined(LUFIA2_HAVE_NATIVE_BATTLE_RESULT_STEPS) || \
@@ -2942,7 +2943,8 @@ bool Lufia2BridgeOpcodeWindowTimingSupported(const CpuState *cpu, uint32_t entry
     defined(LUFIA2_HAVE_NATIVE_BATTLE_ROW_WINDOWS) || \
     defined(LUFIA2_HAVE_NATIVE_DECIMAL_DIGITS_STEPS) || \
     defined(LUFIA2_HAVE_NATIVE_DIVIDE_BIT_SPANS) || \
-    defined(LUFIA2_HAVE_NATIVE_BATTLE_GAUGE_STEPS) || defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
+    defined(LUFIA2_HAVE_NATIVE_BATTLE_GAUGE_STEPS) || defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS) || \
+    defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_STEPS) || defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_REFERENCE_STEPS)
 bool Lufia2BridgeOpcodeWindowSupported(const CpuState *cpu, uint32_t entry, unsigned budget,
     unsigned stack_limit, bool wide_accumulator, bool defer_hdma_init) {
     return NativeOpcodeWindowWithDeferredHdmaSupported(cpu, entry, budget, stack_limit,
@@ -3085,16 +3087,6 @@ bool Lufia2DecompSwirlRimHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return false;
 #endif
 }
-
-#if defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_STEPS) || defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_REFERENCE_STEPS)
-#include "decompress_window_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_STEPS)
-#include "decompress_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_REFERENCE_STEPS)
-#include "decompress_reference_clock.inc"
-#endif
 
 bool Lufia2DecompBackgroundWordHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_BACKGROUND_STEPS)
@@ -3256,6 +3248,14 @@ static void ActorBridgeInstallSoundSourceHooks(void) {
      defined(LUFIA2_HAVE_NATIVE_SOUND_HANDSHAKE_STEPS) || defined(LUFIA2_HAVE_NATIVE_SOUND_TRANSFER_OPCODES))
 static void ActorBridgeInstallSoundHook(uint32_t pc, InterpPreOpcodeHook hook) {
     if (Lufia2DecompFrameRangeAllows(pc, pc + 1u, Lufia2SoundTimingHookOwned))
+        interp_bridge_set_pre_opcode_hook(pc, hook);
+}
+#endif
+
+#if defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_STEPS) || defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_REFERENCE_STEPS)
+static void InstallDecompressHook(uint32_t pc, InterpPreOpcodeHook hook,
+    bool (*owned)(uint32_t, InterpPreOpcodeHook)) {
+    if (Lufia2DecompFrameRangeAllows(pc, pc + 1u, owned))
         interp_bridge_set_pre_opcode_hook(pc, hook);
 }
 #endif
@@ -3808,17 +3808,17 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
 #endif
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_STEPS)
-    InstallDecompressHook(0x808eefu, ActorBridgeDecompressClock, DecompressHookOwned);
-    InstallDecompressHook(0x808f93u, ActorBridgeDecompressClock, DecompressHookOwned);
-    InstallDecompressHook(0x808efau, ActorBridgeDecompressClock, DecompressHookOwned);
-    InstallDecompressHook(0x808f9eu, ActorBridgeDecompressClock, DecompressHookOwned);
-    InstallDecompressHook(0x808f66u, ActorBridgeDecompressClock, DecompressHookOwned);
-    InstallDecompressHook(0x80900au, ActorBridgeDecompressClock, DecompressHookOwned);
+    InstallDecompressHook(0x808eefu, Lufia2DecompressStepHook, Lufia2DecompressStepHookOwned);
+    InstallDecompressHook(0x808f93u, Lufia2DecompressStepHook, Lufia2DecompressStepHookOwned);
+    InstallDecompressHook(0x808efau, Lufia2DecompressStepHook, Lufia2DecompressStepHookOwned);
+    InstallDecompressHook(0x808f9eu, Lufia2DecompressStepHook, Lufia2DecompressStepHookOwned);
+    InstallDecompressHook(0x808f66u, Lufia2DecompressStepHook, Lufia2DecompressStepHookOwned);
+    InstallDecompressHook(0x80900au, Lufia2DecompressStepHook, Lufia2DecompressStepHookOwned);
 #if defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_FLAG_STEPS)
-    InstallDecompressHook(0x808f40u, ActorBridgeDecompressClock, DecompressHookOwned);
-    InstallDecompressHook(0x808fe4u, ActorBridgeDecompressClock, DecompressHookOwned);
-    InstallDecompressHook(0x808f14u, ActorBridgeDecompressClock, DecompressHookOwned);
-    InstallDecompressHook(0x808fb8u, ActorBridgeDecompressClock, DecompressHookOwned);
+    InstallDecompressHook(0x808f40u, Lufia2DecompressStepHook, Lufia2DecompressStepHookOwned);
+    InstallDecompressHook(0x808fe4u, Lufia2DecompressStepHook, Lufia2DecompressStepHookOwned);
+    InstallDecompressHook(0x808f14u, Lufia2DecompressStepHook, Lufia2DecompressStepHookOwned);
+    InstallDecompressHook(0x808fb8u, Lufia2DecompressStepHook, Lufia2DecompressStepHookOwned);
 #endif
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_RIPPLE_STEPS)
@@ -3857,12 +3857,12 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
         interp_bridge_set_pre_opcode_hook(0x85ecbdu, Lufia2BattleInputClockHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_REFERENCE_STEPS)
-    InstallDecompressHook(0x808f44u, ActorBridgeDecompressReferenceClock, ReferenceHookOwned);
-    InstallDecompressHook(0x808fe8u, ActorBridgeDecompressReferenceClock, ReferenceHookOwned);
-    InstallDecompressHook(0x808f6fu, ActorBridgeDecompressReferenceClock, ReferenceHookOwned);
-    InstallDecompressHook(0x809013u, ActorBridgeDecompressReferenceClock, ReferenceHookOwned);
-    InstallDecompressHook(0x808f5cu, ActorBridgeDecompressReferenceClock, ReferenceHookOwned);
-    InstallDecompressHook(0x809000u, ActorBridgeDecompressReferenceClock, ReferenceHookOwned);
+    InstallDecompressHook(0x808f44u, Lufia2DecompressReferenceHook, Lufia2DecompressReferenceHookOwned);
+    InstallDecompressHook(0x808fe8u, Lufia2DecompressReferenceHook, Lufia2DecompressReferenceHookOwned);
+    InstallDecompressHook(0x808f6fu, Lufia2DecompressReferenceHook, Lufia2DecompressReferenceHookOwned);
+    InstallDecompressHook(0x809013u, Lufia2DecompressReferenceHook, Lufia2DecompressReferenceHookOwned);
+    InstallDecompressHook(0x808f5cu, Lufia2DecompressReferenceHook, Lufia2DecompressReferenceHookOwned);
+    InstallDecompressHook(0x809000u, Lufia2DecompressReferenceHook, Lufia2DecompressReferenceHookOwned);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_BACKGROUND_STEPS)
     interp_bridge_set_pre_opcode_hook(0x81ba59u, Lufia2BackgroundDecodeWordHook);
@@ -20883,11 +20883,11 @@ bool Lufia2DecompActorSceneValueHookOwned(uint32_t pc, InterpPreOpcodeHook hook)
 
 bool Lufia2DecompDecompressHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_STEPS)
-    if (DecompressHookOwned(pc, hook))
+    if (Lufia2DecompressStepHookOwned(pc, hook))
         return true;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_REFERENCE_STEPS)
-    return ReferenceHookOwned(pc, hook);
+    return Lufia2DecompressReferenceHookOwned(pc, hook);
 #else
     (void)pc;
     (void)hook;
