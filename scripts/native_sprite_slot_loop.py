@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emit the sprite-slot continuation from the ROM and its reviewed native spans."""
+"""Emit sprite-slot continuations from the ROM and reviewed native spans."""
 
 import argparse
 from pathlib import Path
@@ -7,7 +7,7 @@ from pathlib import Path
 from native_continuations import Code, Emitter, LoRom
 
 # Each span uses an existing timed implementation and starts in native M1/X0.
-SPANS = (
+RECORD_SPANS = (
     (0x858B67, 0x858B6C, "RunBattlePartyTilemapSlot"),
     (0x858B6C, 0x858B8D, "RunBattleTilemapLayout"),
     (0x858B8D, 0x858BA4, "RunBattleTilemapLayoutStyle"),
@@ -18,16 +18,23 @@ SPANS = (
 )
 
 
-def generate(rom):
-    code = Code(rom, {"nodes": {}}, ())
-    branches = {0x858B67: (0x10, 0x858BB0), 0x858BB0: (0xD0, 0x858B67)}
-    first, last_span = SPANS[0][0], SPANS[-1][0]
-    labels = {last_span} | {target for _, target in branches.values()}
-    lines = ["static bool RunGeneratedSpriteSlotLoop(CpuState *cpu, uint32_t *pc, long *steps,",
-             "    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {",
-             f"    if (*pc != 0x{first:06x}u)",
-             f"        goto span_{last_span:06x};"]
-    for start, end, runner in SPANS:
+ROSTER_SPANS = (
+    (0x858C3B, 0x858C40, "RunBattlePartyTilemapSlot"),
+    (0x858C82, 0x858C90, "RunBattlePartyTilemapSlot"),
+    (0x858C90, 0x858C98, "RunBattleTilemapReturn"),
+)
+
+def emit_loop(code, function_name, spans, branches, *, allow_return_entry=False, max_slots=None):
+    first, last_span = spans[0][0], spans[-1][0]
+    labels = {target for _, target in branches.values()}
+    lines = [f"static bool {function_name}(CpuState *cpu, uint32_t *pc, long *steps,",
+             "    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {"]
+    if allow_return_entry:
+        labels.add(last_span)
+        lines += [f"    if (*pc != 0x{first:06x}u)", f"        goto span_{last_span:06x};"]
+    if max_slots is not None:
+        lines.append(f"    unsigned remaining = {max_slots}u;")
+    for index, (start, end, runner) in enumerate(spans):
         pc, m, x, count = start, 1, 0, 0
         while pc < end:
             last = pc
@@ -70,14 +77,28 @@ def generate(rom):
                 # Preserve the reviewed budget at the outer return.
                 count = 4
             lines += [
-                f"    if (!RunDirectSpriteSlotSpan(cpu, pc, 0x{rom.byte(start):02x}u, {end-start}u, {count}u,",
+                f"    if (!RunDirectSpriteSlotSpan(cpu, pc, 0x{code.rom.byte(start):02x}u, {end-start}u, {count}u,",
                 f"            steps, cap, write_epoch, dynamic_epoch, {runner}))",
                 "        return false;",
             ]
         if target is not None:
-            lines += [f"    if (*pc == 0x{target:06x}u)", f"        goto span_{target:06x};"]
+            budget = " && --remaining" if max_slots is not None and target < start else ""
+            lines += [f"    if (*pc == 0x{target:06x}u{budget})", f"        goto span_{target:06x};"]
+            if end != spans[index + 1][0]:
+                # An occupied roster slot continues through the regular boundary.
+                lines.append("    return FinishDirectWait(cpu, *pc, *steps, cap, result);")
     lines += ["    return FinishDirectWait(cpu, *pc, *steps, cap, result);", "}", ""]
     return "\n".join(lines)
+
+
+def generate(rom):
+    code = Code(rom, {"nodes": {}}, ())
+    records = emit_loop(code, "RunGeneratedSpriteSlotLoop", RECORD_SPANS,
+                        {0x858B67: (0x10, 0x858BB0), 0x858BB0: (0xD0, 0x858B67)},
+                        allow_return_entry=True)
+    roster = emit_loop(code, "RunGeneratedSpriteRosterLoop", ROSTER_SPANS,
+                       {0x858C3B: (0x10, 0x858C82), 0x858C82: (0xD0, 0x858C3B)}, max_slots=5)
+    return records + "\n" + roster
 
 
 def main():

@@ -3885,35 +3885,7 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
         !RunDirectSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch,
             RunBattleTilemapSetup))
         return false;
-    for (unsigned slot = 0u; slot < 5u; ++slot) {
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-        const uint32_t check_slot = 0x00858c3bu;
-        if (*pc != check_slot || cpu->PB != 0x85u || cpu->DB ||
-            cap - *steps < 2 || !DirectFieldBoundaryReady(cpu, check_slot, 5u, *steps, cap) ||
-            !RunDirectSpan(cpu, pc, 0xb9u, steps, write_epoch, dynamic_epoch,
-                RunBattlePartyTilemapSlot))
-            return false;
-        const uint32_t advance_slot = 0x00858c82u;
-        if (*pc != advance_slot)
-            break;
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-        if (cap - *steps < 8 || !DirectFieldBoundaryReady(cpu, advance_slot, 14u, *steps, cap) ||
-            !RunDirectSpan(cpu, pc, 0xc2u, steps, write_epoch, dynamic_epoch,
-                RunBattlePartyTilemapSlot))
-            return false;
-    }
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t roster_return = 0x00858c90u;
-    if (*pc != roster_return || cpu->PB != 0x85u || cpu->DB ||
-        cap - *steps < 4 || interp_owner_crossed(cpu->S + 4u) ||
-        !DirectFieldBoundaryReady(cpu, roster_return, 8u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch,
-            RunBattleTilemapReturn))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+    if (RunGeneratedSpriteRosterLoop(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
     const uint32_t frame_select = 0x00858a78u;
     if (*pc != frame_select || cpu->PB != 0x85u || cpu->DB != 0x81u ||
