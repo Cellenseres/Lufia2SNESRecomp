@@ -10398,7 +10398,7 @@ static bool ResumeDirectNameCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
         return false;
 
     const uint32_t loop = secondary ? 0x82eb08u : 0x82ecc9u;
-    const uint32_t end = secondary ? 0x82eb9au : 0x82ece2u;
+    const uint32_t end = secondary ? 0x82eb9au : 0x82ecf3u;
     while (cpu->S == stack) {
         if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
                 write_epoch, dynamic_epoch, result, loop, end))
@@ -10406,8 +10406,30 @@ static bool ResumeDirectNameCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
         const uint32_t site = *pc;
         uint32_t target;
         unsigned frame_size = 2u;
+        if (!secondary && site == 0x82ece9u) {
+            if (interp_owner_crossed(stack + 2u) ||
+                !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+                return false;
+            Interp816 registers = DirectFieldRegisters(cpu, site);
+            unsigned offset;
+            if (!Lufia2DecompPlainRomOpcode(&registers, site, 0x60u, 1u, &offset))
+                return false;
+            RunDirectFieldBoundary(cpu, &registers, site, 0x60u, 6u,
+                steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
+            *pc = ((uint32_t)registers.k << 16) | registers.pc;
+            ++*steps;
+            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (*pc != 0x82e96bu || cpu->S != stack + 2u)
+                return false;
+            goto resume_alternate_menu;
+        }
         switch (site) {
         case 0x82ecc9u: case 0x82eb08u: target = 0x828b08u; break;
+        case 0x82eb2au: target = 0x82895bu; break;
+        case 0x82eb2du: target = 0x868b55u; frame_size = 3u; break;
+        case 0x82eb87u: case 0x82eceau: target = 0x868b32u; frame_size = 3u; break;
+        case 0x82eb8du: case 0x82eceeu: target = 0x82838fu; break;
         case 0x82eb91u: target = 0x82f3ddu; break;
         case 0x82eb94u: target = 0x82f3fcu; break;
         case 0x82ecdeu: target = 0x80953bu; frame_size = 3u; break;
@@ -10419,10 +10441,34 @@ static bool ResumeDirectNameCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
             cpu->PB = 0x82u;
         if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
-        if (child == DIRECT_FIELD_CALL_HANDOFF && target == 0x828b08u && *pc == 0x868b48u)
+        if (child == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x868b48u &&
+            (target == 0x828b08u || target == 0x868b32u || target == 0x868b55u))
             return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
         if (child != DIRECT_FIELD_CALL_NEXT)
             return false;
+    }
+
+    return false;
+
+resume_alternate_menu:
+    while (cpu->S == stack + 2u) {
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x82e96bu, 0x82e988u))
+            return true;
+        const uint32_t site = *pc;
+        if (site != 0x82e981u && site != 0x82e984u)
+            return false;
+        const bool update_frame = site == 0x82e984u;
+        const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc,
+            update_frame ? 0x868b55u : 0x82895bu, update_frame ? 3u : 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+        if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (child == DIRECT_FIELD_CALL_HANDOFF && update_frame && *pc == 0x868b48u)
+            return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+        if (child != DIRECT_FIELD_CALL_NEXT)
+            return false;
+        cpu->PB = 0x82u;
     }
     return false;
 }
