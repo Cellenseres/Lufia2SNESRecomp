@@ -1,12 +1,6 @@
-typedef struct PokerStakePhase {
-    uint16_t pc;
-    uint16_t branch;
-    uint16_t return_pc;
-    uint8_t byte_mode;
-    unsigned count;
-    const FixedSpanOpcode *opcodes;
-} PokerStakePhase;
+#include "poker_timing.h"
 
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_POKER_STAKE)
 static const FixedSpanOpcode poker_stake_bc78[] = {
     {0xbc78u, 2u, 4u, 2u},
     {0xbc7au, 1u, 2u, 0u},
@@ -451,7 +445,7 @@ static const FixedSpanOpcode poker_stake_bee0[] = {
     {0xbee0u, 3u, 6u, 2u},
 };
 
-static const PokerStakePhase poker_stake_phases[] = {
+static const MinigameTimingPhase poker_stake_phases[] = {
     {0xbc78u, 0xbc80u, 0x0000u, 0u, sizeof poker_stake_bc78 / sizeof poker_stake_bc78[0], poker_stake_bc78},
     {0xbc82u, 0x0000u, 0x0000u, 0u, sizeof poker_stake_bc82 / sizeof poker_stake_bc82[0], poker_stake_bc82},
     {0xbc85u, 0x0000u, 0x0000u, 0u, sizeof poker_stake_bc85 / sizeof poker_stake_bc85[0], poker_stake_bc85},
@@ -520,201 +514,8 @@ static const PokerStakePhase poker_stake_phases[] = {
     {0xc025u, 0x0000u, 0xc027u, 1u, sizeof poker_stake_c025 / sizeof poker_stake_c025[0], poker_stake_c025},
 };
 
-typedef struct PokerStakeProjection {
-    uint16_t seat;
-    uint16_t rank_index;
-    uint16_t budget;
-} PokerStakeProjection;
-
-static const PokerStakePhase *FindPokerStakePhase(uint16_t pc) {
-    unsigned first = 0u;
-    unsigned end = sizeof poker_stake_phases / sizeof poker_stake_phases[0];
-    while (first < end) {
-        const unsigned middle = first + (end - first) / 2u;
-        const PokerStakePhase *phase = poker_stake_phases + middle;
-        if (phase->pc == pc)
-            return phase;
-        if (phase->pc < pc)
-            first = middle + 1u;
-        else
-            end = middle;
-    }
-    return NULL;
+const MinigameTimingPhase *Lufia2FindPokerStakePhase(uint16_t pc) {
+    return Lufia2FindMinigamePhase(poker_stake_phases,
+        sizeof poker_stake_phases / sizeof *poker_stake_phases, pc);
 }
-
-static uint16_t PokerStakeWord(const CpuState *cpu, unsigned address) {
-    return cpu->ram[address] | (uint16_t)cpu->ram[address + 1u] << 8;
-}
-
-static bool AppendPokerStakePhase(CardScoreClock *clock, uint16_t pc,
-                                    PokerStakeProjection projection) {
-    const PokerStakePhase *phase = FindPokerStakePhase(pc);
-    const CpuState *cpu = clock->call.cpu;
-    if (!phase)
-        return false;
-    if (pc == 0xbf0bu)
-        projection.seat = 1u;
-    if (pc == 0xbf55u) {
-        if (projection.seat >= 4u)
-            return false;
-        ++projection.seat;
-    }
-    if (pc == 0xbf6au)
-        projection.rank_index = 0u;
-    if (pc == 0xbf74u)
-        projection.rank_index += 2u;
-    if (pc == 0xbfafu)
-        projection.budget = (uint16_t)(cpu->A + PokerStakeWord(cpu, 0u));
-    if (pc == 0xbfb9u)
-        projection.budget = (uint16_t)(projection.budget + PokerStakeWord(cpu, 0x711fu));
-    for (unsigned i = 0u; i < phase->count; ++i) {
-        const FixedSpanOpcode *op = phase->opcodes + i;
-        unsigned cycles = op->cycles;
-        unsigned base = 0u, index = 0u;
-        switch (op->pc) {
-        case 0xbc7du:
-        case 0xbf20u: base = 0x7107u; index = (uint16_t)(projection.seat * 2u); break;
-        case 0xbf25u: base = 0x7127u; index = (uint16_t)(projection.seat * 2u); break;
-        case 0xbcb5u:
-        case 0xbf2du: base = 0x711fu; index = (uint16_t)(projection.seat * 2u); break;
-        case 0xbcafu:
-        case 0xbf33u: base = 0x7117u; index = (uint16_t)(projection.seat * 2u); break;
-        case 0xbf6du: base = 0x7141u; index = projection.rank_index; break;
-        case 0xbf80u:
-        case 0xbfb4u: base = 0x70e7u; index = projection.rank_index; break;
-        default: break;
-        }
-        if (base && (base >> 8) != ((base + index) >> 8))
-            ++cycles;
-        CardScoreOpcode(clock, op->pc, op->fetched, cycles, op->data_bytes);
-    }
-    if (phase->return_pc) {
-        clock->returning = true;
-        clock->next = 0x840000u | phase->return_pc;
-    }
-    if (!phase->branch)
-        return true;
-    const unsigned seat_index = (uint16_t)(projection.seat * 2u);
-    bool taken;
-    uint16_t target;
-    switch (phase->branch) {
-    case 0xbc80u:
-        taken = PokerStakeWord(cpu, 0x7107u + seat_index) != 0u;
-        target = taken ? 0xbc85u : 0xbc82u;
-        break;
-    case 0xbcc0u:
-        taken = !PokerStakeWord(cpu, 4u);
-        target = taken ? 0xbd39u : 0xbcc2u;
-        break;
-    case 0xbcc8u:
-        taken = PokerStakeWord(cpu, 4u) == 1u;
-        target = taken ? 0xbd34u : 0xbccau;
-        break;
-    case 0xbd0cu:
-        taken = (uint16_t)(PokerStakeWord(cpu, 0x22u) - 1u) != 0u;
-        target = taken ? 0xbcdcu : 0xbd0eu;
-        break;
-    case 0xbf23u:
-        taken = !PokerStakeWord(cpu, 0x7107u + seat_index);
-        target = taken ? 0xbf55u : 0xbf25u;
-        break;
-    case 0xbf2bu:
-        taken = PokerStakeWord(cpu, 0x7127u + seat_index) == PokerStakeWord(cpu, 0x7127u);
-        target = taken ? 0xbf55u : 0xbf2du;
-        break;
-    case 0xbf5cu:
-        taken = projection.seat != 4u;
-        target = taken ? 0xbf1bu : 0xbf5eu;
-        break;
-    case 0xbf72u:
-        taken = PokerStakeWord(cpu, 0x7141u + projection.rank_index) == projection.seat;
-        target = taken ? 0xbf7bu : 0xbf74u;
-        break;
-    case 0xbf79u:
-        taken = projection.rank_index != 8u;
-        target = taken ? 0xbf6du : 0xbf7bu;
-        break;
-    case 0xbf7eu:
-        taken = !projection.rank_index;
-        target = taken ? 0xbfc8u : 0xbf80u;
-        break;
-    case 0xbf83u:
-        taken = PokerStakeWord(cpu, 0x70e7u + projection.rank_index) != 0u;
-        target = taken ? 0xbf91u : 0xbf85u;
-        break;
-    case 0xbf8fu:
-        taken = ((uint16_t)(cpu->A - PokerStakeWord(cpu, 0x711fu)) & 0x8000u) != 0u;
-        target = taken ? 0xbfc8u : 0xbf91u;
-        break;
-    case 0xbfb7u:
-        taken = !PokerStakeWord(cpu, 0x70e7u + projection.rank_index);
-        target = taken ? 0xbfc1u : 0xbfb9u;
-        break;
-    case 0xbfc6u:
-        taken = ((uint16_t)(projection.budget - PokerStakeWord(cpu, 0x7127u)) & 0x8000u) != 0u;
-        target = taken ? 0xbfddu : 0xbfc8u;
-        break;
-    default:
-        return false;
-    }
-    CardScoreOpcode(clock, phase->branch, 2u, taken ? 3u : 2u, 0u);
-    return AppendPokerStakePhase(clock, target, projection);
-}
-
-static bool PreparePokerStake(CardScoreClock *clock, uint32_t pc) {
-    const CpuState *cpu = clock->call.cpu;
-    clock->span = (FixedSpanClock){0};
-    clock->span.cpu = clock->call.cpu;
-    clock->span.bank = 0x840000u;
-    clock->span.timing = clock->timing;
-    clock->returning = false;
-    clock->next = pc;
-    if (!g_snes || !g_snes->cart || !g_snes->cart->rom ||
-        g_snes->cart->type != CART_LOROM || g_snes->cart->romSize < 0x140000u ||
-        (pc >> 16) != 0x84u || !CardScoreRegistersSupported(cpu))
-        return false;
-    const PokerStakePhase *phase = FindPokerStakePhase((uint16_t)pc);
-    if (!phase || cpu->m_flag != phase->byte_mode)
-        return false;
-    const PokerStakeProjection projection = {
-        PokerStakeWord(cpu, 0x11u), cpu->X, PokerStakeWord(cpu, 0u)};
-    return AppendPokerStakePhase(clock, (uint16_t)pc, projection) &&
-        CardScoreWindowSupported(clock);
-}
-
-static uint8_t PokerStakeChild(void *context, Lufia2CpuState *state,
-    uint32_t target, uint32_t site, uint8_t frame_size) {
-    CardScoreClock *clock = context;
-    assert(clock->span.index == clock->span.count && !clock->span.remaining);
-    if (!ActorBridgePushedChild(&clock->call, state, target, site, frame_size))
-        return 0u;
-    const uint32_t landing = ActorBridgePushedReturnPc(site, frame_size);
-    if (PreparePokerStake(clock, landing))
-        return 1u;
-    clock->call.unwound = (RecompReturn)((int)interp_tier_dispatch_tail(
-        clock->call.cpu, landing, landing, clock->call.frame.entry_s,
-        clock->call.frame.hrv) + 1);
-    return 0u;
-}
-
-static RecompReturn ActorBridgePokerStake(CpuState *cpu, uint32_t entry,
-                                         ActorSceneOwnersFunction run) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    CardScoreClock clock = {0};
-    clock.call = (ActorPushedCall){cpu, frame, RECOMP_RETURN_NORMAL};
-    if (cpu->host_return_valid != 2u || !PreparePokerStake(&clock, entry))
-        return ActorBridgeFallback(cpu, &frame, entry);
-    const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
-    Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
-    const Lufia2ExecutionResult result = run(&memory, &state, PokerStakeChild, &clock);
-    if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
-        return (RecompReturn)((int)clock.call.unwound - 1);
-    ActorBridgeStore(cpu, &state);
-    if (result.flow != LUFIA2_EXECUTION_RETURNED)
-        return interp_tier_dispatch_tail(cpu, result.pc, result.pc, frame.entry_s, frame.hrv);
-    BeginFixedSpanOpcode(&clock.span);
-    assert(clock.returning && clock.next == result.pc &&
-        clock.span.index == clock.span.count && !clock.span.remaining);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
-}
+#endif
