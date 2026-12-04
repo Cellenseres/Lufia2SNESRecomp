@@ -1,11 +1,7 @@
-typedef struct CardTablePhase {
-    uint16_t pc;
-    uint16_t branch;
-    uint16_t return_pc;
-    uint8_t byte_mode;
-    unsigned count;
-    const FixedSpanOpcode *opcodes;
-} CardTablePhase;
+#include "card_table_session_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CARD_TABLE)
+#include <stddef.h>
 
 static const FixedSpanOpcode card_table_da9b[] = {
     {0xda9bu, 1u, 3u, 1u},
@@ -557,7 +553,7 @@ static const FixedSpanOpcode card_table_f4b3[] = {
     {0xf4c4u, 1u, 4u, 1u},
 };
 
-static const CardTablePhase card_table_phases[] = {
+static const MinigameTimingPhase card_table_phases[] = {
     {0xda9bu, 0x0000u, 0x0000u, 1u, sizeof card_table_da9b / sizeof card_table_da9b[0], card_table_da9b},
     {0xdad4u, 0x0000u, 0x0000u, 1u, sizeof card_table_dad4 / sizeof card_table_dad4[0], card_table_dad4},
     {0xdae8u, 0x0000u, 0x0000u, 0u, sizeof card_table_dae8 / sizeof card_table_dae8[0], card_table_dae8},
@@ -643,189 +639,8 @@ static const CardTablePhase card_table_phases[] = {
     {0xf4b3u, 0x0000u, 0xf4c5u, 1u, sizeof card_table_f4b3 / sizeof card_table_f4b3[0], card_table_f4b3},
 };
 
-enum { CARD_TABLE_CLOCK_CAPACITY = 768u };
-
-typedef struct CardTableClock {
-    FixedSpanClock span;
-    FixedSpanOpcode timing[CARD_TABLE_CLOCK_CAPACITY];
-    ActorPushedCall call;
-    uint32_t next;
-    bool returning;
-} CardTableClock;
-
-typedef struct CardTableProjection {
-    uint16_t x;
-    uint16_t y;
-    uint16_t stake;
-} CardTableProjection;
-
-static uint16_t CardTableWord(const CpuState *cpu, unsigned address) {
-    return cpu->ram[address] | (uint16_t)cpu->ram[address + 1u] << 8;
+const MinigameTimingPhase *Lufia2FindCardTableSessionPhase(uint16_t pc) {
+    return Lufia2FindMinigamePhase(card_table_phases,
+        sizeof card_table_phases / sizeof card_table_phases[0], pc);
 }
-
-static const CardTablePhase *FindCardTablePhase(uint16_t pc) {
-    for (unsigned i = 0u; i < sizeof card_table_phases / sizeof card_table_phases[0]; ++i)
-        if (card_table_phases[i].pc == pc) return card_table_phases + i;
-    return NULL;
-}
-
-static bool AppendCardTablePhase(CardTableClock *clock, uint16_t pc,
-                                 CardTableProjection projection) {
-    const CardTablePhase *phase = FindCardTablePhase(pc);
-    const CpuState *cpu = clock->call.cpu;
-    if (!phase) return false;
-    for (unsigned i = 0u; i < phase->count; ++i) {
-        const FixedSpanOpcode op = phase->opcodes[i];
-        const unsigned copies = op.pc == 0xdabbu || op.pc == 0xdac7u ||
-            op.pc == 0xf3aau || op.pc == 0xf3b6u ? 256u : 1u;
-        if (clock->span.count + copies >= CARD_TABLE_CLOCK_CAPACITY) return false;
-        for (unsigned copy = 0u; copy < copies; ++copy)
-            clock->timing[clock->span.count++] = op;
-        switch (op.pc) {
-        case 0xdbb0u: projection.x = 0u; break;
-        case 0xdbb3u: projection.y = 3u; break;
-        case 0xdbbcu:
-        case 0xdbbdu: ++projection.x; break;
-        case 0xdbbeu:
-        case 0xf494u: --projection.y; break;
-        case 0xf45au: projection.stake = cpu->ram[0x30u]; break;
-        case 0xf490u: projection.y = (uint16_t)(cpu->A + 10u); break;
-        default: break;
-        }
-    }
-    if (phase->return_pc) {
-        clock->returning = true;
-        clock->next = 0x840000u | phase->return_pc;
-    }
-    if (!phase->branch) return true;
-    bool taken;
-    uint16_t target;
-    switch (phase->branch) {
-    case 0xdb6cu: taken = CardTableWord(cpu, 0x71aeu) != 0u; target = 0xdb7fu; break;
-    case 0xdb71u: taken = CardTableWord(cpu, 0xb57u) != 0u; target = 0xdb7fu; break;
-    case 0xdb7au: taken = CardTableWord(cpu, 0xb55u) >= 10u; target = 0xdb7fu; break;
-    case 0xdb8bu: taken = CardTableWord(cpu, 0x7184u) != 0u; target = 0xdb90u; break;
-    case 0xdb9fu: taken = !(CardTableWord(cpu, 0x7170u) & 6u); target = 0xdbaau; break;
-    case 0xdba5u: taken = (uint16_t)(cpu->A - 1u) != 0u; target = 0xdbaau; break;
-    case 0xdbbfu: taken = projection.y != 0u; target = 0xdbb6u; break;
-    case 0xdbcdu: taken = !CardTableWord(cpu, 0x71aeu); target = 0xdc26u; break;
-    case 0xdc24u:
-        taken = !((uint16_t)(CardTableWord(cpu, 0x71aeu) - 1u) & 0x8000u);
-        target = 0xdbd8u; break;
-    case 0xdc2cu: taken = !(CardTableWord(cpu, 0x7170u) & 6u); target = 0xdc34u; break;
-    case 0xf463u: taken = CardTableWord(cpu, 0xb57u) != 0u; target = 0xf471u; break;
-    case 0xf46cu:
-        taken = CardTableWord(cpu, 0xb55u) >= projection.stake;
-        target = 0xf471u; break;
-    case 0xf47du: taken = CardTableWord(cpu, 0x7184u) != 0u; target = 0xf482u; break;
-    case 0xf495u: taken = projection.y != 0u; target = 0xf491u; break;
-    default: return false;
-    }
-    if (clock->span.count == CARD_TABLE_CLOCK_CAPACITY) return false;
-    clock->timing[clock->span.count++] = (FixedSpanOpcode){phase->branch, 2u,
-        (uint8_t)(taken ? 3u : 2u), 0u};
-    return AppendCardTablePhase(clock, taken ? target : (uint16_t)(phase->branch + 2u), projection);
-}
-
-static bool CardTableWindowSupported(const CardTableClock *clock) {
-    CpuState *cpu = clock->call.cpu;
-    unsigned budget = 64u;
-    for (unsigned i = 0u; i < clock->span.count; ++i) {
-        const FixedSpanOpcode *op = clock->timing + i;
-        budget += op->fetched * cpu_region_speed(clock->span.bank | op->pc) +
-            op->data_bytes * 12u + (op->cycles - op->fetched - op->data_bytes) * 6u;
-    }
-    budget += 40u * (budget / 1324u + 1u);
-    if (cpu->coprocessor_master_cycles != cpu->master_cycles ||
-        cpu->master_cycles > UINT64_MAX - budget ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, 0x84da9bu, 0x1ffcu, true, 1363u, budget) ||
-        !g_snes->hdmaBeamOff || g_snes->vPos >= 262u) return false;
-    const unsigned lines = (g_snes->vPos < 225u ? 225u : 262u) - g_snes->vPos;
-    if (lines * 1364u - g_snes->hPos <= budget) return false;
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    return phase < 1364u && (!current || current == cpu->master_cycles);
-}
-
-static bool PrepareCardTableClock(CardTableClock *clock, uint32_t pc) {
-    const CpuState *cpu = clock->call.cpu;
-    clock->span = (FixedSpanClock){0};
-    clock->span.cpu = clock->call.cpu;
-    clock->span.bank = 0x840000u;
-    clock->span.timing = clock->timing;
-    clock->next = pc;
-    clock->returning = false;
-    if (!cpu->ram || !g_snes || !g_snes->cart || !g_snes->cart->rom ||
-        g_snes->cart->type != CART_LOROM || g_snes->cart->romSize < 0x140000u ||
-        pc >> 16 != 0x84u || cpu->PB != 0x84u || cpu->emulation ||
-        cpu->m_flag > 1u || cpu->x_flag > 1u || cpu->host_return_valid < 2u ||
-        cpu->host_return_valid > 3u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu ||
-        cpu->D || cpu->_flag_D) return false;
-    const CardTablePhase *phase = FindCardTablePhase((uint16_t)pc);
-    if (!phase) return false;
-    const bool entry = pc == 0x84da9bu || pc == 0x84f38au;
-    if (!entry) {
-        if (cpu->x_flag) return false;
-        const bool normalizes = pc == 0x84dad4u || pc == 0x84f3c3u ||
-            pc == 0x84dafau || pc == 0x84f3e9u || pc == 0x84db5cu ||
-            pc == 0x84f44eu || pc == 0x84dbffu || pc == 0x84dc16u ||
-            pc == 0x84dc1fu || pc == 0x84dc34u;
-        if (!normalizes && cpu->m_flag != phase->byte_mode) return false;
-    }
-    const bool gameplay = (pc >= 0x84db25u && pc < 0x84dc55u) ||
-        (pc >= 0x84f414u && pc < 0x84f4c6u);
-    if (gameplay ? cpu->DB != 0x7eu :
-        (cpu->DB != 0u && cpu->DB != 0x80u && cpu->DB != 0x7eu && cpu->DB != 0x7fu))
-        return false;
-    const CardTableProjection projection = {cpu->X, cpu->Y, CardTableWord(cpu, 0x71b6u)};
-    return AppendCardTablePhase(clock, (uint16_t)pc, projection) && CardTableWindowSupported(clock);
-}
-
-static uint8_t CardTableChild(void *context, Lufia2CpuState *state,
-    uint32_t target, uint32_t site, uint8_t frame_size) {
-    CardTableClock *clock = context;
-    assert(clock->span.index == clock->span.count && !clock->span.remaining);
-    if (!ActorBridgePushedChild(&clock->call, state, target, site, frame_size)) return 0u;
-    const uint32_t landing = ActorBridgePushedReturnPc(site, frame_size);
-    if (PrepareCardTableClock(clock, landing)) return 1u;
-    clock->call.unwound = (RecompReturn)((int)interp_tier_dispatch_tail(
-        clock->call.cpu, landing, landing, clock->call.frame.entry_s,
-        clock->call.frame.hrv) + 1);
-    return 0u;
-}
-
-static void FinishCardTableBoundary(CardTableClock *clock, uint32_t pc) {
-    unsigned end = clock->span.index;
-    while (end < clock->span.count && (clock->span.bank | clock->timing[end].pc) != pc) {
-        assert(!clock->timing[end].data_bytes);
-        ++end;
-    }
-    assert(end < clock->span.count && !clock->span.remaining);
-    clock->span.count = end;
-    BeginFixedSpanOpcode(&clock->span);
-    assert(clock->span.index == end && !clock->span.remaining);
-}
-
-static RecompReturn ActorBridgeCardTable(CpuState *cpu, uint32_t entry,
-                                         ActorSceneOwnersFunction run) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    CardTableClock clock = {0};
-    clock.call = (ActorPushedCall){cpu, frame, RECOMP_RETURN_NORMAL};
-    if (cpu->host_return_valid != 2u || !PrepareCardTableClock(&clock, entry))
-        return ActorBridgeFallback(cpu, &frame, entry);
-    const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
-    Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
-    const Lufia2ExecutionResult result = run(&memory, &state, CardTableChild, &clock);
-    if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
-        return (RecompReturn)((int)clock.call.unwound - 1);
-    ActorBridgeStore(cpu, &state);
-    if (result.flow != LUFIA2_EXECUTION_RETURNED) {
-        FinishCardTableBoundary(&clock, result.pc);
-        return interp_tier_dispatch_tail(cpu, result.pc, result.pc, frame.entry_s, frame.hrv);
-    }
-    BeginFixedSpanOpcode(&clock.span);
-    assert(clock.returning && clock.next == result.pc &&
-        clock.span.index == clock.span.count && !clock.span.remaining);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
-}
+#endif

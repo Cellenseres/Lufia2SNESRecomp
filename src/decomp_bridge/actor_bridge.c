@@ -18999,12 +18999,12 @@ RecompReturn Lufia2DecompBridge_84CB64(CpuState *cpu) {
 
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MINIGAME_RESULTS)
-#include "game_result_clock.inc"
+#include "game_result.h"
 #endif
 
 RecompReturn Lufia2DecompBridge_84BA53(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MINIGAME_RESULTS)
-    return ActorBridgeGameResult(cpu, 0x84ba53u, Lufia2PokerResolveShowdown);
+    return Lufia2TimedGameResult(cpu, 0x84ba53u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84ba53u);
@@ -19013,7 +19013,7 @@ RecompReturn Lufia2DecompBridge_84BA53(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84D456(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MINIGAME_RESULTS)
-    return ActorBridgeGameResult(cpu, 0x84d456u, Lufia2BoardGamePayCompletedLines);
+    return Lufia2TimedGameResult(cpu, 0x84d456u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84d456u);
@@ -19278,12 +19278,12 @@ RecompReturn Lufia2DecompBridge_84A607(CpuState *cpu) {
 }
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CARD_TABLE)
-#include "card_table_clock.inc"
+#include "card_table_session.h"
 #endif
 
 RecompReturn Lufia2DecompBridge_84DA9B(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CARD_TABLE)
-    return ActorBridgeCardTable(cpu, 0x84da9bu, Lufia2CardTableRunSession);
+    return Lufia2TimedCardTableSession(cpu, 0x84da9bu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84da9bu);
@@ -19292,7 +19292,7 @@ RecompReturn Lufia2DecompBridge_84DA9B(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84F38A(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CARD_TABLE)
-    return ActorBridgeCardTable(cpu, 0x84f38au, Lufia2CardTableRunAlternateSession);
+    return Lufia2TimedCardTableSession(cpu, 0x84f38au);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84f38au);
