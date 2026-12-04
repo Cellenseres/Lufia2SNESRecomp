@@ -1,3 +1,7 @@
+#include "item_record_span.h"
+
+#include "native_span_support.h"
+
 static int RunItemRecordSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                               uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
     const bool initial = pc == 0x81f1c5u;
@@ -10,7 +14,7 @@ static int RunItemRecordSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, 
         (!initial && (!registers->mf || registers->xf)) ||
         registers->sp < 0x1f03u || registers->sp > (record_call ? 0x1ffeu : 0x1fffu) ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < cycles)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < cycles)
         return 0;
 
     unsigned offset;
@@ -26,14 +30,14 @@ static int RunItemRecordSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, 
         Lufia2SpanFetch(registers, pc, 1u, false);
         registers->write(registers->mem, registers->sp--, interp816_getFlags(registers));
         Lufia2SpanAccountInstruction(cpu, 3u);
-        long progress = dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch
+        long progress = Lufia2SpanProgressChanged(dynamic_epoch, write_epoch)
             ? 1 : 0;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
         Lufia2SpanFetch(registers, pc + 1u, 1u, true);
         registers->write(registers->mem, registers->sp--, registers->db);
         Lufia2SpanAccountInstruction(cpu, 3u);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+        if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
             progress = 2;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -63,7 +67,7 @@ static int RunItemRecordSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, 
         const uint16_t value = Lufia2DecompReadData(registers, address, address + 1u, true);
         Lufia2DecompApplyOperand(registers, 0xa0u, value, false);
         Lufia2SpanAccountInstruction(cpu, 5u);
-        const bool read_progress = dynamic_epoch != s_interp_dynamic_progress_epoch;
+        const bool read_progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
         Lufia2SpanFetch(registers, pc + 3u, 3u, true);
@@ -84,7 +88,7 @@ static int RunItemRecordSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, 
         Lufia2SpanFetch(registers, pc + 2u, 1u, true);
         registers->write(registers->mem, registers->sp--, 0x96u);
         Lufia2SpanAccountInstruction(cpu, 3u);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+        if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
             progress = 2;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -93,7 +97,7 @@ static int RunItemRecordSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, 
         registers->n = (registers->db & 0x80u) != 0u;
         registers->z = registers->db == 0u;
         Lufia2SpanAccountInstruction(cpu, 4u);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+        if (Lufia2SpanReadProgressChanged(dynamic_epoch))
             progress = 3;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     }
@@ -107,7 +111,7 @@ static int RunItemRecordSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, 
     registers->pc = record_call ? 0xf291u : 0xf2a9u;
     registers->cyclesUsed = 8u;
     Lufia2SpanAccountInstruction(cpu, 8u);
-    if (!record_call || dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+    if (!record_call || Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
         *tail_steps = 0;
     else
         *tail_steps = progress ? 4 - progress : -3;
@@ -129,7 +133,7 @@ static int RunItemRecordHeaderCopy(Interp816 *registers, CpuState *cpu, uint32_t
         "\x00\x00\x9d\x84\x0b\xc8\xe8\xe0\x09\x00\xd0\xf3", 12u))
         return 0;
 
-    const uint64_t budget = BufferSpanCycleBudget(cpu, s_lle_master_deadline) / 21u;
+    const uint64_t budget = BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) / 21u;
     unsigned count = 9u - registers->x;
     if (count > room / 6)
         count = (unsigned)(room / 6);
@@ -149,14 +153,14 @@ static int RunItemRecordHeaderCopy(Interp816 *registers, CpuState *cpu, uint32_t
         Lufia2DecompApplyOperand(registers, 0xa9u, value, true);
         const unsigned read_cycles = registers->y >= 0x0100u ? 5u : 4u;
         Lufia2SpanAccountInstruction(cpu, read_cycles);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+        if (Lufia2SpanReadProgressChanged(dynamic_epoch))
             progress = executed + 1;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
         Lufia2SpanFetch(registers, pc + 3u, 3u, true);
         registers->write(registers->mem, bank | (0x0b84u + registers->x), value);
         Lufia2SpanAccountInstruction(cpu, 6u);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+        if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
             progress = executed + 2;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -190,7 +194,7 @@ static int RunItemRecordMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, 
     if (pc != 0x81f1f6u || opcode != 0xb9u || registers->e || !registers->mf || registers->xf ||
         registers->y > 0xfffcu || !Lufia2DecompIsWramByte(bank | 0x09ffu) ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 44u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 44u)
         return 0;
 
     unsigned offset;
@@ -214,14 +218,14 @@ static int RunItemRecordMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, 
         Lufia2DecompApplyOperand(registers, 0xa9u, mask, true);
         const unsigned read_cycles = registers->y + byte >= 0x0100u ? 5u : 4u;
         Lufia2SpanAccountInstruction(cpu, read_cycles);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+        if (Lufia2SpanReadProgressChanged(dynamic_epoch))
             progress = 1 + byte * 2u;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
         Lufia2SpanFetch(registers, pc + byte * 6u + 3u, 3u, true);
         registers->write(registers->mem, bank | (0x09fcu + byte), mask);
         Lufia2SpanAccountInstruction(cpu, 4u);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+        if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
             progress = 2 + byte * 2u;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
         cycles += read_cycles + 4u;
@@ -247,7 +251,7 @@ static int RunItemRecordPayload(Interp816 *registers, CpuState *cpu, uint32_t pc
         !Lufia2DecompIsWramByte(bank | 0x0a00u) || registers->x > 0x147au || registers->y >= 0xffffu ||
         !Lufia2DecompIsWramByte(bank | (0x0b85u + registers->x)) ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 47u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 47u)
         return 0;
 
     unsigned offset;
@@ -267,8 +271,7 @@ static int RunItemRecordPayload(Interp816 *registers, CpuState *cpu, uint32_t pc
     const uint32_t mask = bank | (0x0900u + mask_byte);
     Lufia2DecompModifyWram(registers, 0x4eu, mask, mask + 1u, false);
     Lufia2SpanAccountInstruction(cpu, 6u);
-    long progress = (dynamic_epoch != s_interp_dynamic_progress_epoch ||
-        write_epoch != g_interp_bridge_write_epoch) ? 1 : 0;
+    long progress = (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch)) ? 1 : 0;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 3u, 2u, true);
@@ -283,7 +286,7 @@ static int RunItemRecordPayload(Interp816 *registers, CpuState *cpu, uint32_t pc
             Lufia2DecompApplyOperand(registers, 0xa9u, value, true);
             const unsigned read_cycles = registers->y >= 0x100u ? 5u : 4u;
             Lufia2SpanAccountInstruction(cpu, read_cycles);
-            if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+            if (Lufia2SpanReadProgressChanged(dynamic_epoch))
                 progress = 3 + byte * 3u;
             Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -294,7 +297,7 @@ static int RunItemRecordPayload(Interp816 *registers, CpuState *cpu, uint32_t pc
             Lufia2SpanFetch(registers, instruction + 4u, 3u, true);
             registers->write(registers->mem, bank | (0x0b84u + registers->x + byte), value);
             Lufia2SpanAccountInstruction(cpu, 6u);
-            if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+            if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
                 progress = 5 + byte * 3u;
             Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
             cycles += read_cycles + 8u;
@@ -313,7 +316,7 @@ static int RunItemRecordPayload(Interp816 *registers, CpuState *cpu, uint32_t pc
     Lufia2DecompModifyWram(registers, 0xceu, remaining, remaining + 1u, false);
     Lufia2SpanAccountInstruction(cpu, 6u);
     const long executed = copy ? 12 : 6;
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+    if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
         progress = executed - 1;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -332,7 +335,7 @@ static int RunItemRecordCounter(Interp816 *registers, CpuState *cpu, uint32_t pc
         opcode != 0xa9u || registers->e || !registers->mf ||
         !Lufia2DecompIsWramByte(count_address) ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 6u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 6u)
         return 0;
 
     unsigned offset;
@@ -349,7 +352,7 @@ static int RunItemRecordCounter(Interp816 *registers, CpuState *cpu, uint32_t pc
     registers->pc = (uint16_t)(pc + 5u);
     registers->cyclesUsed = 4u;
     Lufia2SpanAccountInstruction(cpu, 4u);
-    *tail_steps = dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch
+    *tail_steps = Lufia2SpanProgressChanged(dynamic_epoch, write_epoch)
         ? 0 : -1;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     return 6;
@@ -360,7 +363,7 @@ static int RunItemRecordReturn(Interp816 *registers, CpuState *cpu, uint32_t pc,
     if (pc != 0x81f28eu || opcode != 0xabu || registers->e ||
         registers->sp < 0x1f00u || registers->sp > 0x1ffau ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 14u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 14u)
         return 0;
 
     unsigned offset;
@@ -373,13 +376,13 @@ static int RunItemRecordReturn(Interp816 *registers, CpuState *cpu, uint32_t pc,
     registers->n = (registers->db & 0x80u) != 0u;
     registers->z = registers->db == 0u;
     Lufia2SpanAccountInstruction(cpu, 4u);
-    long progress = dynamic_epoch != s_interp_dynamic_progress_epoch ? 1 : 0;
+    long progress = Lufia2SpanReadProgressChanged(dynamic_epoch) ? 1 : 0;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 1u, 1u, true);
     interp816_setFlags(registers, registers->read(registers->mem, ++registers->sp));
     Lufia2SpanAccountInstruction(cpu, 4u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 2;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -390,7 +393,7 @@ static int RunItemRecordReturn(Interp816 *registers, CpuState *cpu, uint32_t pc,
     registers->pc = (uint16_t)(target + 1u);
     registers->cyclesUsed = 6u;
     Lufia2SpanAccountInstruction(cpu, 6u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 3;
     *tail_steps = progress ? 3 - progress : -2;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
@@ -402,7 +405,7 @@ static int RunItemNameBank(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
     if (pc != 0x81f2a9u || opcode != 0x8bu || registers->e || !registers->mf || registers->xf ||
         registers->sp < 0x1f02u || registers->sp > 0x1fffu ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 15u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 15u)
         return 0;
 
     unsigned offset;
@@ -413,7 +416,7 @@ static int RunItemNameBank(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
     Lufia2SpanFetch(registers, pc, 1u, false);
     registers->write(registers->mem, registers->sp--, registers->db);
     Lufia2SpanAccountInstruction(cpu, 3u);
-    long progress = dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch
+    long progress = Lufia2SpanProgressChanged(dynamic_epoch, write_epoch)
         ? 1 : 0;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -424,7 +427,7 @@ static int RunItemNameBank(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
     Lufia2SpanFetch(registers, pc + 3u, 1u, true);
     registers->write(registers->mem, registers->sp--, (uint8_t)registers->a);
     Lufia2SpanAccountInstruction(cpu, 3u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+    if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
         progress = 3;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -433,7 +436,7 @@ static int RunItemNameBank(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
     registers->n = (registers->db & 0x80u) != 0u;
     registers->z = registers->db == 0u;
     Lufia2SpanAccountInstruction(cpu, 4u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 4;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -453,7 +456,7 @@ static int RunItemNameIndex(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
         registers->d || registers->sp < 0x1f02u || registers->sp > 0x1fffu ||
         !Lufia2DecompIsWramByte(bank | 0x0a07u) ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 35u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 35u)
         return 0;
 
     unsigned offset;
@@ -466,7 +469,7 @@ static int RunItemNameIndex(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
     const uint16_t item = Lufia2DecompReadData(registers, bank | 0x0a06u, bank | 0x0a07u, true);
     Lufia2DecompApplyOperand(registers, 0xa9u, item, false);
     Lufia2SpanAccountInstruction(cpu, 5u);
-    long progress = dynamic_epoch != s_interp_dynamic_progress_epoch ? 1 : 0;
+    long progress = Lufia2SpanReadProgressChanged(dynamic_epoch) ? 1 : 0;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 3u, 3u, true);
@@ -484,7 +487,7 @@ static int RunItemNameIndex(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
     registers->write(registers->mem, registers->sp--, (uint8_t)(registers->a >> 8));
     registers->write(registers->mem, registers->sp--, (uint8_t)registers->a);
     Lufia2SpanAccountInstruction(cpu, 4u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+    if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
         progress = 5;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -502,7 +505,7 @@ static int RunItemNameIndex(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
         registers->sp + 1u, registers->sp + 2u, true);
     Lufia2DecompApplyOperand(registers, 0x69u, partial_index, false);
     Lufia2SpanAccountInstruction(cpu, 5u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 8;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -511,7 +514,7 @@ static int RunItemNameIndex(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
     saved |= (uint16_t)registers->read(registers->mem, ++registers->sp) << 8;
     Lufia2DecompApplyOperand(registers, 0xa0u, saved, false);
     Lufia2SpanAccountInstruction(cpu, 5u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 9;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -544,7 +547,7 @@ static int RunItemNameCopy(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
         return 0;
 
     unsigned words = (12u - registers->x) / 2u;
-    const uint64_t budget = BufferSpanCycleBudget(cpu, s_lle_master_deadline) / 27u;
+    const uint64_t budget = BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) / 27u;
     if (words > room / 8)
         words = (unsigned)(room / 8);
     if (words > budget)
@@ -565,7 +568,7 @@ static int RunItemNameCopy(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
         Lufia2DecompApplyOperand(registers, 0xa9u, value, false);
         const unsigned read_cycles = 5u + (registers->y >= 0x18u);
         Lufia2SpanAccountInstruction(cpu, read_cycles);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+        if (Lufia2SpanReadProgressChanged(dynamic_epoch))
             progress = executed + 1;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -573,7 +576,7 @@ static int RunItemNameCopy(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
         const uint32_t destination = bank | (0x0b77u + registers->x);
         Lufia2DecompWriteData(registers, destination, destination + 1u, value, true);
         Lufia2SpanAccountInstruction(cpu, 7u);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+        if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
             progress = executed + 2;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -609,7 +612,7 @@ static int RunItemRecordAddress(Interp816 *registers, CpuState *cpu, uint32_t pc
         registers->sp < 0x1f01u || registers->sp > 0x1ffcu ||
         !Lufia2DecompIsWramByte(bank | 0x0a0au) ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 44u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 44u)
         return 0;
 
     unsigned offset;
@@ -623,7 +626,7 @@ static int RunItemRecordAddress(Interp816 *registers, CpuState *cpu, uint32_t pc
     Lufia2SpanFetch(registers, pc, 1u, false);
     registers->write(registers->mem, registers->sp--, interp816_getFlags(registers));
     Lufia2SpanAccountInstruction(cpu, 3u);
-    long progress = dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch
+    long progress = Lufia2SpanProgressChanged(dynamic_epoch, write_epoch)
         ? 1 : 0;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -635,7 +638,7 @@ static int RunItemRecordAddress(Interp816 *registers, CpuState *cpu, uint32_t pc
     const uint16_t item = Lufia2DecompReadData(registers, bank | 0x0a06u, bank | 0x0a07u, true);
     Lufia2DecompApplyOperand(registers, 0xa9u, item, false);
     Lufia2SpanAccountInstruction(cpu, 5u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 3;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -657,7 +660,7 @@ static int RunItemRecordAddress(Interp816 *registers, CpuState *cpu, uint32_t pc
     const uint16_t displacement = Lufia2DecompReadData(registers, address, address + 1u, true);
     Lufia2DecompApplyOperand(registers, 0xa9u, displacement, false);
     Lufia2SpanAccountInstruction(cpu, 6u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 7;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -672,14 +675,14 @@ static int RunItemRecordAddress(Interp816 *registers, CpuState *cpu, uint32_t pc
     Lufia2SpanFetch(registers, pc + 19u, 3u, true);
     Lufia2DecompWriteData(registers, bank | 0x0a09u, bank | 0x0a0au, registers->a, true);
     Lufia2SpanAccountInstruction(cpu, 5u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+    if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
         progress = 10;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 22u, 1u, true);
     interp816_setFlags(registers, registers->read(registers->mem, ++registers->sp));
     Lufia2SpanAccountInstruction(cpu, 4u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 11;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -690,7 +693,7 @@ static int RunItemRecordAddress(Interp816 *registers, CpuState *cpu, uint32_t pc
     registers->pc = (uint16_t)(target + 1u);
     registers->cyclesUsed = 6u;
     Lufia2SpanAccountInstruction(cpu, 6u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 12;
     *tail_steps = progress ? 12 - progress : -11;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
@@ -703,7 +706,7 @@ static int RunItemNameTerminate(Interp816 *registers, CpuState *cpu, uint32_t pc
     if (pc != 0x81f2d1u || opcode != 0xe2u || registers->e || registers->xf ||
         registers->x > 12u || !Lufia2DecompIsWramByte(destination) ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 9u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 9u)
         return 0;
 
     unsigned offset;
@@ -720,7 +723,7 @@ static int RunItemNameTerminate(Interp816 *registers, CpuState *cpu, uint32_t pc
     registers->pc = 0xf2d6u;
     registers->cyclesUsed = 6u;
     Lufia2SpanAccountInstruction(cpu, 6u);
-    *tail_steps = dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch
+    *tail_steps = Lufia2SpanProgressChanged(dynamic_epoch, write_epoch)
         ? 0 : -1;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     return 9;
@@ -740,7 +743,7 @@ static int RunItemNameTrim(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
         "\x77\x0b\xf0\x07\xc9\x20\xd0\x06\x9e\x77\x0b\xca\x10\xf1", 14u))
         return 0;
 
-    const uint64_t budget = BufferSpanCycleBudget(cpu, s_lle_master_deadline) / 21u;
+    const uint64_t budget = BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) / 21u;
     unsigned count = registers->x + 1u;
     if (count > room / 7)
         count = (unsigned)(room / 7);
@@ -757,7 +760,7 @@ static int RunItemNameTrim(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
         Lufia2DecompApplyOperand(registers, 0xa9u, character, true);
         Lufia2SpanAccountInstruction(cpu, 4u);
         ++executed;
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+        if (Lufia2SpanReadProgressChanged(dynamic_epoch))
             progress = executed;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -784,7 +787,7 @@ static int RunItemNameTrim(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
             registers->write(registers->mem, address, 0);
             Lufia2SpanAccountInstruction(cpu, 6u);
             ++executed;
-            if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+            if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
                 progress = executed;
             Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
             cycles += 6u;
@@ -811,7 +814,7 @@ static int RunItemNameReturn(Interp816 *registers, CpuState *cpu, uint32_t pc, u
     if (pc != 0x81f2e5u || opcode != 0xabu || registers->e ||
         registers->sp < 0x1f00u || registers->sp > 0x1ffbu ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 10u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 10u)
         return 0;
 
     unsigned offset;
@@ -824,7 +827,7 @@ static int RunItemNameReturn(Interp816 *registers, CpuState *cpu, uint32_t pc, u
     registers->n = (registers->db & 0x80u) != 0u;
     registers->z = registers->db == 0u;
     Lufia2SpanAccountInstruction(cpu, 4u);
-    const bool bank_progress = dynamic_epoch != s_interp_dynamic_progress_epoch;
+    const bool bank_progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 1u, 1u, true);
@@ -834,7 +837,7 @@ static int RunItemNameReturn(Interp816 *registers, CpuState *cpu, uint32_t pc, u
     registers->pc = (uint16_t)(target + 1u);
     registers->cyclesUsed = 6u;
     Lufia2SpanAccountInstruction(cpu, 6u);
-    *tail_steps = dynamic_epoch != s_interp_dynamic_progress_epoch ? 0 : bank_progress ? 1 : -1;
+    *tail_steps = Lufia2SpanReadProgressChanged(dynamic_epoch) ? 0 : bank_progress ? 1 : -1;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     return 10;
 }
@@ -850,7 +853,7 @@ static int RunItemNameFinish(Interp816 *registers, CpuState *cpu, uint32_t pc, u
     return RunItemNameReturn(registers, cpu, pc, opcode, dynamic_epoch, write_epoch, tail_steps);
 }
 
-static int Lufia2DecompRunItemRecord(Interp816 *registers, CpuState *cpu,
+int Lufia2DecompRunItemRecord(Interp816 *registers, CpuState *cpu,
                                     uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch,
                                     uint64_t write_epoch, long room, long *tail_steps) {
     if (pc == 0x81f291u) {
