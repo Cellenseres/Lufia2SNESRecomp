@@ -27,4 +27,25 @@ void NativeSpanStep(NativeSpanState *span, Interp816 *registers,
 void NativeSpanSyncProgress(NativeSpanState *span, CpuState *cpu,
     uint64_t *dynamic_epoch, uint64_t *write_epoch);
 
+typedef struct NativeSpanTiming {
+    const uint64_t *deadline;
+    const uint64_t *read_epoch;
+    const uint64_t *write_epoch;
+} NativeSpanTiming;
+
+extern const NativeSpanTiming lufia2_native_span_timing;
+
+static inline bool Lufia2SpanReadProgressChanged(uint64_t read_epoch) {
+    return read_epoch != *lufia2_native_span_timing.read_epoch;
+}
+
+static inline bool Lufia2SpanProgressChanged(uint64_t read_epoch, uint64_t write_epoch) {
+    return Lufia2SpanReadProgressChanged(read_epoch) ||
+        write_epoch != *lufia2_native_span_timing.write_epoch;
+}
+
+void Lufia2SpanAccountInstruction(CpuState *cpu, unsigned cycles);
+void Lufia2SpanSyncProgress(CpuState *cpu, uint64_t *dynamic_epoch, uint64_t *write_epoch);
+void Lufia2SpanNearReturn(Interp816 *registers, CpuState *cpu, uint32_t pc);
+
 #endif

@@ -1,4 +1,12 @@
-static void Lufia2SpanAccountInstruction(CpuState *cpu, unsigned cycles) {
+#include "native_span_clock.h"
+
+const NativeSpanTiming lufia2_native_span_timing = {
+    .deadline = &s_lle_master_deadline,
+    .read_epoch = &s_interp_dynamic_progress_epoch,
+    .write_epoch = &g_interp_bridge_write_epoch,
+};
+
+void Lufia2SpanAccountInstruction(CpuState *cpu, unsigned cycles) {
     s_interp_bus_timing_active = 0;
     const unsigned internal = cycles > s_interp_bus_cycles
         ? cycles - s_interp_bus_cycles : 0u;
@@ -26,7 +34,7 @@ void Lufia2SpanFetch(Interp816 *registers, uint32_t pc, unsigned length, bool pr
         (void)registers->read(registers->mem, pc + i);
 }
 
-static void Lufia2SpanSyncProgress(CpuState *cpu, uint64_t *dynamic_epoch,
+void Lufia2SpanSyncProgress(CpuState *cpu, uint64_t *dynamic_epoch,
                                    uint64_t *write_epoch) {
     if (*dynamic_epoch != s_interp_dynamic_progress_epoch ||
         *write_epoch != g_interp_bridge_write_epoch) {
@@ -36,7 +44,7 @@ static void Lufia2SpanSyncProgress(CpuState *cpu, uint64_t *dynamic_epoch,
     }
 }
 
-static void Lufia2SpanNearReturn(Interp816 *registers, CpuState *cpu, uint32_t pc) {
+void Lufia2SpanNearReturn(Interp816 *registers, CpuState *cpu, uint32_t pc) {
     Lufia2SpanFetch(registers, pc, 1u, true);
     uint16_t target = registers->read(registers->mem, ++registers->sp);
     target |= (uint16_t)registers->read(registers->mem, ++registers->sp) << 8;
