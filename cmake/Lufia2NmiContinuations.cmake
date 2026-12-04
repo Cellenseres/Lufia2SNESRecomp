@@ -5736,7 +5736,8 @@ function(lufia2_add_nmi_continuations target core_root)
                             if(_text_print_steps)
                                 string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_FIELD_TEXT 1\n")
                                 list(APPEND _result
-                                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_text_continuation.c")
+                                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_text_continuation.c"
+                                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_command_continuation.c")
                             endif()
                             if(_field_trigger_fronts AND _frame_register_boundaries AND _field_control_steps)
                                 string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT 1\n")

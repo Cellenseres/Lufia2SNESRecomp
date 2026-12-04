@@ -1,6 +1,7 @@
 #include "decomp_bridge/host_events.h"
 #include "lufia2_map_load.h"
 
+#include "battle_command_continuation.h"
 #include "field_text_continuation.h"
 
 static bool Lufia2DecompRunDirectFieldReturn(CpuState *cpu, uint32_t *pc, long *steps, int *result) {
@@ -8461,7 +8462,7 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
 
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
-const FieldTextRuntime lufia2_field_text_runtime = {
+const DirectContinuationRuntime lufia2_direct_continuation_runtime = {
     .boundary_ready = DirectFieldBoundaryReady,
     .make_registers = DirectFieldRegisters,
     .run_boundary = RunDirectFieldBoundary,
@@ -11312,295 +11313,24 @@ static bool ResumeDirectBattlePresentationReturn(CpuState *cpu, uint32_t *pc, lo
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 }
 
-bool Lufia2DecompBattleActionCopyHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
-bool Lufia2DecompBattleActionParameterHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
-
-static bool ResumeDirectBattleCommandPhase(CpuState *cpu, uint32_t *pc, long *steps,
-    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const long cap = interp_step_cap();
-    if (*pc == 0x81b0c1u &&
-        ResumeDirectBattlePresentationReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-        return true;
-    const bool target_selected = *pc == 0x81cd3bu;
-    const bool execute_turn = *pc == 0x818918u || *pc == 0x81892eu;
-    switch (*pc) {
-    case 0x81c760u: case 0x81c776u: case 0x81c7b3u: case 0x81cb48u: case 0x81cb57u:
-    case 0x81c7bfu: case 0x81c7d8u: case 0x81cd3bu:
-    case 0x81cb76u: case 0x818918u: case 0x81892eu:
-        break;
-    default:
-        return false;
-    }
-    const uint16_t stack = cpu->S;
-    const uint16_t command_stack = stack + (target_selected ? 4u : 0u);
-    const uint16_t caller = target_selected ? 0xcabfu : execute_turn ? 0x88c3u : 0x88a0u;
-    if (!cpu->ram || (command_stack != 0x1fdcu && command_stack != 0x1fdfu && command_stack != 0x1fe0u) ||
-        cpu->PB != 0x81u || cpu->DB != 0x97u ||
-        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
-        (cpu->ram[stack + 1u] | (uint16_t)cpu->ram[stack + 2u] << 8) != caller)
-        return false;
-
-    while (!FinishDirectWait(cpu, *pc, *steps, cap, result)) {
-        const uint32_t site = *pc;
-        const bool action_clear = execute_turn && site >= 0x85ccceu && site <= 0x85cce2u;
-        const bool resolve_action = execute_turn && site >= 0x85d22au && site <= 0x85d710u;
-        const bool place_targets = execute_turn && site >= 0x85cf0eu && site <= 0x85cf67u;
-        const bool alternate_action_tail = execute_turn && site >= 0x85ce43u && site <= 0x85ce6eu;
-        const bool action_prepare = execute_turn && site >= 0x81a79au && site <= 0x81a863u;
-        const bool action_dispatch = execute_turn && (site == 0x81a864u ||
-            (site >= 0x81a8a8u && site <= 0x81a967u) ||
-            (site >= 0x81aa1bu && site <= 0x81aa72u) ||
-            (site >= 0x81b079u && site <= 0x81b089u));
-        const bool action_record = execute_turn && site >= 0x85cdaau && site <= 0x85ce20u;
-        const bool action_work = execute_turn && site >= 0x85cd8cu && site < 0x85cdaau;
-        bool (*action_hook)(uint32_t, InterpPreOpcodeHook) = action_record || action_work
-            ? Lufia2DecompBattleActionCopyHookOwned : NULL;
-        if (resolve_action)
-            action_hook = Lufia2DecompBattleActionParameterHookOwned;
+static const BattleCommandContinuation battle_command_runtime = {
+    .resume_presentation = ResumeDirectBattlePresentationReturn,
+    .resume_upkeep = ResumeDirectBattleFrameUpkeep,
+    .run_queue_rows = RunDirectBattleQueueRows,
+    .run_tile_block = RunDirectBattleTimedTileBlock,
+    .resume_command_draw = ResumeDirectBattleCommandDraw,
+    .boundary_ready = DirectFieldBoundaryReadyWithHook,
+    .owns_multiply = Lufia2DecompBattleMultiplyHookOwned,
 #if defined(LUFIA2_ACTION_CLEAR_CLOCK_H)
-        if (action_clear)
-            action_hook = Lufia2DecompActionClearStepHookOwned;
+    .owns_action_clear = Lufia2DecompActionClearStepHookOwned,
 #endif
-        if (action_hook && RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, action_hook))
-            continue;
-        if (site == 0x85ec81u) {
-            uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u);
-            unsigned frame_depth = caller == 0x81cbf0u ? 5u : 3u;
-            if (target_selected) {
-                if (caller == 0x81d4e4u)
-                    frame_depth = 8u;
-                else if (caller == 0x81d19du)
-                    frame_depth = 7u;
-                else
-                    frame_depth = 5u;
-            }
-            const bool action_frame = execute_turn &&
-                ((caller == 0x818a5bu && cpu->S == stack - 22u && cpu->DB == 0x7eu) ||
-                 (caller == 0x859664u && cpu->S == stack - 23u && cpu->DB == 0x85u));
-            if (!action_frame && (cpu->S != stack - frame_depth || cpu->DB != 0x97u))
-                return false;
-            if (ResumeDirectBattleFrameUpkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                    result, cpu->S, caller, cpu->DB))
-                return true;
-            if (*pc == site)
-                return false;
-            continue;
-        }
-        if (site == 0x85ec94u || site == 0x85ec96u || site == 0x85ec98u) {
-            if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                    Lufia2NativeCounterWaitHookOwned))
-                return false;
-            continue;
-        }
-        if (site >= 0x85ecdbu && site < 0x85ecefu) {
-            if (RunDirectBattleQueueRows(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-                return true;
-            if (*pc == site)
-                return false;
-            continue;
-        }
-        if (site == 0x81be58u && cpu->DB == 0x97u &&
-            (cpu->S == 0x1fd6u || cpu->S == 0x1fd8u)) {
-            const uint16_t return_slot = cpu->S + 1u;
-            const uint16_t saved_return = cpu->ram[return_slot] | (uint16_t)cpu->ram[return_slot + 1u] << 8;
-            if (saved_return != 0xcbb1u && saved_return != 0xcbdfu)
-                return false;
-            if (RunDirectBattleTimedTileBlock(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                    result, 0x97u, saved_return))
-                return true;
-            if (*pc != (0x810000u | ((uint32_t)saved_return + 1u)))
-                return false;
-            continue;
-        }
-        if (site == 0x81cb99u) {
-            if (ResumeDirectBattleCommandDraw(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-                return true;
-            if (*pc != site)
-                continue;
-        }
-        if ((site == 0x81cb99u || site == 0x81cbb8u) &&
-            RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompCommandTileHookOwned))
-            continue;
-        if (site == 0x81cbb2u && RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompBattleCommandLoopHookOwned))
-            continue;
 #if defined(LUFIA2_HAVE_NATIVE_TURN_DISPLAY_STEPS)
-        if ((site == 0x859ddau || site == 0x859df0u) &&
-            RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompTurnDisplayRegionHookOwned))
-            continue;
+    .owns_turn_display = Lufia2DecompTurnDisplayRegionHookOwned,
 #endif
-        if (site == 0x80834cu && RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompBattleMultiplyHookOwned))
-            continue;
-        uint32_t target = 0u;
-        uint8_t frame_size = 3u;
-        switch (site) {
-        case 0x81c768u: case 0x81c7c4u: target = 0x859b67u; break;
-        case 0x81c7bfu: target = 0x81dea9u; frame_size = 2u; break;
-        case 0x81c7c8u: target = 0x859c08u; break;
-        case 0x81c7e6u: target = 0x808e9du; break;
-        case 0x81c7ecu: target = 0x859c92u; break;
-        case 0x81c7f4u: target = 0x859326u; break;
-        case 0x81c7f8u: target = 0x81cb77u; frame_size = 2u; break;
-        case 0x81cb83u: target = 0x81b974u; frame_size = 2u; break;
-        case 0x81cb86u: target = 0x81b9afu; break;
-        case 0x81cbafu: case 0x81cbddu: target = 0x81be58u; frame_size = 2u; break;
-        case 0x81cbe0u: target = 0x859dd4u; break;
-        case 0x81cbe4u: target = 0x81d9d0u; frame_size = 2u; break;
-        case 0x81cd3bu: target = 0x80953bu; break;
-        case 0x81cd5eu: target = 0x81f291u; break;
-        case 0x81cd90u: target = 0x81d4e0u; frame_size = 2u; break;
-        case 0x81cef3u: target = 0x81d12fu; frame_size = 2u; break;
-        case 0x81e1f8u: case 0x81e2dcu: target = 0x81e808u; frame_size = 2u; break;
-        case 0x81e235u: case 0x81e25bu: target = 0x81e2c8u; frame_size = 2u; break;
-        case 0x81e238u: case 0x81e25eu: case 0x81e2a9u:
-            target = 0x81e308u; frame_size = 2u; break;
-        case 0x81e318u: target = 0x80834cu; break;
-        case 0x81e32au: target = 0x808378u; break;
-        case 0x81dec6u: target = 0x81e3ecu; frame_size = 2u; break;
-        case 0x81dedcu: case 0x81df8fu: target = 0x81e4d1u; frame_size = 2u; break;
-        case 0x81e524u: case 0x81e53bu: target = 0x81e542u; frame_size = 2u; break;
-        case 0x81e532u: target = 0x81e570u; frame_size = 2u; break;
-        case 0x859decu: target = 0x85ecdbu; break;
-        case 0x818877u: target = 0x85ecf0u; break;
-        case 0x818894u: target = 0x859236u; break;
-        case 0x81889au: target = 0x8596a2u; break;
-        case 0x81889eu: target = 0x81c739u; frame_size = 2u; break;
-        case 0x8188d0u: target = 0x81c240u; frame_size = 2u; break;
-        case 0x8188a1u: target = 0x8596b0u; break;
-        case 0x8188a5u: target = 0x859275u; break;
-        case 0x8188a9u: target = 0x81c294u; frame_size = 2u; break;
-        case 0x8188b3u: target = 0x81c254u; frame_size = 2u; break;
-        case 0x8188b9u: target = 0x85ab78u; break;
-        case 0x8188bdu: target = 0x8589e5u; break;
-        case 0x8188c1u: target = 0x81890au; frame_size = 2u; break;
-        case 0x81890au: target = 0x81c2e3u; frame_size = 2u; break;
-        case 0x81890du: case 0x81894bu: target = 0x81dee9u; frame_size = 2u; break;
-        case 0x818910u: case 0x818959u: target = 0x859dd4u; break;
-        case 0x81e674u: target = 0x81e7d2u; frame_size = 2u; break;
-        case 0x81e6eeu: case 0x81e711u: case 0x81e735u:
-            target = 0x81e2afu; frame_size = 2u; break;
-        case 0x818914u: target = 0x85ec81u; break;
-        case 0x818925u: target = 0x85cdaau; break;
-        case 0x85cdb5u: case 0x85cddfu: target = 0x85cdfau; frame_size = 2u; break;
-        case 0x81892bu: target = 0x81a79au; frame_size = 2u; break;
-        case 0x81a79au: case 0x85cdd0u: target = 0x85ccceu; break;
-        case 0x81a7c1u: target = 0x81b2b5u; break;
-        case 0x81a7f9u: case 0x81a800u: case 0x81a815u: target = 0x85cdd0u; break;
-        case 0x81a80eu: target = 0x81b1a3u; break;
-        case 0x81a823u: target = 0x81b1c9u; break;
-        case 0x81a82cu: target = 0x81a832u; break;
-        case 0x81a832u: target = 0x85cd8cu; break;
-        case 0x81a841u: target = 0x81b228u; frame_size = 2u; break;
-        case 0x81a850u: case 0x81a936u: target = 0x81b2b5u; break;
-        case 0x81a8b3u: case 0x81a949u: case 0x81aa24u: case 0x81aa39u: target = 0x81f1c5u; break;
-        case 0x81a928u: case 0x81a95du: case 0x81aa6au: target = 0x81fac9u; break;
-        case 0x81aa2au: target = 0x859510u; break;
-        case 0x81aa53u: target = 0x81f15bu; break;
-        case 0x81a963u: case 0x81aa6eu: target = 0x81b057u; break;
-        case 0x81b079u: target = 0x85ce21u; break;
-        case 0x81b07du: target = 0x85cd9bu; break;
-        case 0x81b081u: target = 0x8595feu; break;
-        case 0x81b085u: target = 0x81b08au; break;
-        case 0x85d250u: case 0x85d275u: case 0x85d28eu: case 0x85d2b8u:
-        case 0x85d2e2u: case 0x85d30eu:
-            target = 0x80834cu; break;
-        case 0x85d324u: case 0x85d409u: case 0x85d43bu: target = 0x808299u; break;
-        case 0x85d361u: case 0x85d3b2u: target = 0x80834cu; break;
-        case 0x85d374u: case 0x85d3c5u: target = 0x85dc6fu; break;
-        case 0x85d538u: target = 0x85db6du; break;
-        case 0x85d546u: case 0x85d5aeu: target = 0x80834cu; break;
-        case 0x85d554u: target = 0x85de1eu; break;
-        case 0x85d569u: target = 0x85da5fu; break;
-        case 0x85d68au: target = 0x81f4d5u; break;
-        case 0x85d6acu: target = 0x85d9f0u; break;
-        case 0x85d6c3u: target = 0x81fbdbu; break;
-        case 0x85d6eeu: target = 0x81fb1au; break;
-        case 0x85cf2eu: target = 0x85d025u; frame_size = 2u; break;
-        case 0x85cf37u: case 0x85cf50u: target = 0x85d0cdu; frame_size = 2u; break;
-        case 0x85cf3cu: case 0x85cf56u: target = 0x85d94fu; frame_size = 2u; break;
-        case 0x85ce56u: target = 0x85cf68u; frame_size = 2u; break;
-        case 0x85ce59u: target = 0x85d025u; frame_size = 2u; break;
-        case 0x85ce61u: target = 0x85d0cdu; frame_size = 2u; break;
-        case 0x85ce64u: target = 0x85d94fu; frame_size = 2u; break;
-        case 0x81892eu: target = 0x8593b7u; break;
-        case 0x818940u: target = 0x81c600u; frame_size = 2u; break;
-        case 0x818943u: target = 0x859099u; break;
-        case 0x818947u: target = 0x858f67u; break;
-        case 0x81c76cu: target = 0x859c7bu; break;
-        case 0x81c784u: target = 0x81b974u; frame_size = 2u; break;
-        case 0x81c787u: target = 0x81b9afu; break;
-        case 0x81c7a0u: target = 0x85a804u; break;
-        case 0x81c7a4u: target = 0x81e872u; frame_size = 2u; break;
-        case 0x81c7a9u: case 0x81cb4du: target = 0x859b0bu; break;
-        case 0x81c7b3u: target = 0x81eb93u; break;
-        case 0x81c7b7u: case 0x81cb5bu: target = 0x858a2fu; break;
-        case 0x81cb48u: target = 0x81e877u; frame_size = 2u; break;
-        case 0x81cb57u: target = 0x81ebf4u; break;
-        case 0x81cb64u: target = 0x858a39u; break;
-        case 0x81cb68u: target = 0x8589e5u; break;
-        case 0x81c772u: case 0x81c7afu: case 0x81c7bbu: case 0x81c7d4u:
-        case 0x81cb53u: case 0x81cb72u: case 0x81cbedu:
-            target = 0x85ec81u;
-            break;
-        default: break;
-        }
-        if (target) {
-            const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, frame_size,
-                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
-            if (child == DIRECT_FIELD_CALL_NEXT)
-                cpu->PB = (uint8_t)(site >> 16);
-            if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
-                return true;
-            if (child != DIRECT_FIELD_CALL_NEXT && child != DIRECT_FIELD_CALL_HANDOFF)
-                return false;
-            continue;
-        }
-        const bool command = (site >= 0x81c760u && site < 0x81c7fbu) ||
-            (site >= 0x81cb48u && site <= 0x81cbf0u) ||
-            (site >= 0x81cd3bu && site <= 0x81cef6u) ||
-            site == 0x81cb76u || (site >= 0x818877u && site <= 0x8188d3u) ||
-            (site >= 0x81890au && site <= 0x81895du);
-        const bool upload = (site >= 0x859b0bu && site <= 0x859b21u) ||
-            (site >= 0x859b67u && site <= 0x859b7du) ||
-            (site >= 0x859c08u && site <= 0x859c1eu) ||
-            (site >= 0x859c7bu && site <= 0x859ca8u) ||
-            (site >= 0x859dd4u && site <= 0x859e04u) || site == 0x85ecefu;
-        const bool render = (site >= 0x81dea9u && site <= 0x81dfa1u) ||
-            (site >= 0x81e1b5u && site <= 0x81e38eu) ||
-            (site >= 0x81e503u && site <= 0x81e592u) ||
-            (site >= 0x81e808u && site <= 0x81e834u);
-        const bool arithmetic = site >= 0x80834cu && site <= 0x80844fu;
-        bool refresh = false;
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN) && defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
-        refresh = DirectBattleRefreshTurnSite(site);
+    .is_turn_refresh_site = DirectBattleRefreshTurnSite,
 #endif
-        if (!command && !upload && !render && !arithmetic && !refresh && !action_record && !action_work && !action_clear && !action_prepare && !action_dispatch && !resolve_action && !place_targets && !alternate_action_tail)
-            return false;
-        if (render && RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompCommandRenderingHookOwned))
-            continue;
-        if ((render || arithmetic || refresh) && RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompBattleTurnSupportHookOwned))
-            continue;
-        if (!DirectFieldBoundaryReadyWithHook(cpu, site, 1u, *steps, cap,
-                action_hook ? action_hook : render ? Lufia2DecompCommandRenderingHookOwned : NULL))
-            return false;
-        Interp816 registers = DirectFieldRegisters(cpu, site);
-        registers.write_word = bridge_bus_write_word;
-        uint8_t opcode;
-        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
-            opcode == 0xfcu || opcode == 0x40u ||
-            (opcode == 0x60u && (cpu->S > 0x1ffdu || interp_owner_crossed(cpu->S + 2u))) ||
-            (opcode == 0x6bu && (cpu->S > 0x1ffcu || interp_owner_crossed(cpu->S + 3u))))
-            return false;
-        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap, write_epoch,
-            dynamic_epoch, NULL);
-    }
-    return true;
-}
+};
 #endif
 
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
@@ -11814,7 +11544,7 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
 
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS) && \
     defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT) && defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
-    if (entry == 0x85ec9au && ResumeDirectBattleCommandPhase(cpu, pc, steps,
+    if (entry == 0x85ec9au && Lufia2ResumeBattleCommandPhase(&battle_command_runtime, cpu, pc, steps,
             write_epoch, dynamic_epoch, result))
         return true;
 #endif
@@ -12064,10 +11794,10 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     if (entry == 0x85ec9au && *pc == 0x81b0bbu) {
         if (ResumeDirectBattleRoundOutcome(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
-        if (*pc == 0x81b0c1u && ResumeDirectBattleCommandPhase(cpu, pc, steps,
+        if (*pc == 0x81b0c1u && Lufia2ResumeBattleCommandPhase(&battle_command_runtime, cpu, pc, steps,
                 write_epoch, dynamic_epoch, result))
             return true;
-        if (*pc == 0x81892eu && ResumeDirectBattleCommandPhase(cpu, pc, steps,
+        if (*pc == 0x81892eu && Lufia2ResumeBattleCommandPhase(&battle_command_runtime, cpu, pc, steps,
                 write_epoch, dynamic_epoch, result))
             return true;
     }
