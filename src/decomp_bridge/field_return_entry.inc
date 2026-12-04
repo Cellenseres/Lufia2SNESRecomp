@@ -5906,6 +5906,29 @@ static bool ResumeDirectPalettePanel(CpuState *cpu, uint32_t *pc, long *steps,
 }
 #endif
 
+static bool SaveSelectionUploadCaller(const CpuState *cpu, uint16_t stack) {
+    if (!cpu->ram || !((stack == 0x1ff4u && cpu->DB == 0x83u) ||
+                       (stack == 0x1fedu && cpu->DB == 0x87u)))
+        return false;
+    const uint8_t *saved = cpu->ram + stack + 1u;
+    const uint32_t upload_return = Lufia2DecompStackLongReturn(saved);
+    const uint32_t menu_return = Lufia2DecompStackLongReturn(saved + 3u);
+    const uint16_t title_return = saved[6] | (uint16_t)saved[7] << 8;
+    return title_return == (stack == 0x1ff4u ? 0xe75fu : 0xe78fu) &&
+        (((upload_return == 0x868ec6u || upload_return == 0x868eefu) &&
+          menu_return == 0x82e8f1u) ||
+         (upload_return == 0x868f43u && menu_return == 0x82e8f5u) ||
+         (upload_return == 0x868f6du && menu_return == 0x82e8f9u));
+}
+
+static bool SaveSelectionGridCaller(const CpuState *cpu, uint16_t stack) {
+    if (!cpu->ram || !((stack == 0x1ffau && cpu->DB == 0x83u) ||
+                       (stack == 0x1ff3u && cpu->DB == 0x87u)))
+        return false;
+    const uint16_t caller = cpu->ram[stack + 1u] | (uint16_t)cpu->ram[stack + 2u] << 8;
+    return caller == (stack == 0x1ffau ? 0xe76cu : 0xe798u);
+}
+
 static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
@@ -5929,7 +5952,8 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
         return ResumeDirectNameEntryFieldReturn(cpu, pc, steps, cap,
             write_epoch, dynamic_epoch, result);
 #endif
-    if (!cpu->ram || cpu->DB != 0x87u || !cpu->m_flag || cpu->x_flag ||
+    const bool save_selection = *pc == 0x828068u && SaveSelectionUploadCaller(cpu, cpu->S);
+    if (!cpu->ram || (cpu->DB != 0x87u && !save_selection) || !cpu->m_flag || cpu->x_flag ||
         cpu->D || cpu->_flag_D)
         return false;
     const bool nested_menu = *pc == 0x828068u && cpu->S == 0x1fedu &&
@@ -5943,7 +5967,7 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
         const uint32_t saved_return = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u);
         select_graphics = saved_return == 0x868103u || saved_return == 0x86812cu || saved_return == 0x868155u;
     }
-    if (!nested_menu && !erase_fade && !select_graphics &&
+    if (!nested_menu && !erase_fade && !select_graphics && !save_selection &&
         ((*pc != 0x828068u && *pc != 0x8280a4u) || cpu->S != 0x1ff1u))
         return false;
     for (;;) {
@@ -5978,6 +6002,16 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
             if (erase_fade) { target = 0x82838fu; call_frame = 2u; }
             break;
         case 0x868eecu: target = 0x828044u; break;
+        case 0x82e8f2u: if (save_selection) target = 0x868f1bu; break;
+        case 0x82e8f6u: if (save_selection) target = 0x868f45u; break;
+        case 0x82e8fau: if (save_selection) target = 0x8690c0u; break;
+        case 0x82e8feu: if (save_selection) target = 0x8690e6u; break;
+        case 0x82e902u: if (save_selection) target = 0x8690f9u; break;
+        case 0x82e90au: if (save_selection) { target = 0x8289a4u; call_frame = 2u; } break;
+        case 0x82e90du: if (save_selection) target = 0x868e79u; break;
+        case 0x82e760u: if (save_selection) target = 0x8ee6eau; break;
+        case 0x82e76au: if (save_selection) { target = 0x828069u; call_frame = 2u; } break;
+        case 0x82e796u: if (save_selection) { target = 0x828069u; call_frame = 2u; } break;
         case 0x82d6c2u: target = 0x868f1bu; break;
         case 0x82d6c6u: target = 0x868f45u; break;
         case 0x82d6cau: target = 0x868f6fu; break;
@@ -6030,6 +6064,7 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
             continue;
         }
         const bool short_return = site == 0x8280a4u ||
+            (site == 0x82e916u && save_selection) ||
             (site == 0x868156u && select_graphics && cpu->S == 0x1fecu &&
              cpu->ram[0x1fedu] == 0x24u && cpu->ram[0x1feeu] == 0x80u) ||
             (site == 0x868032u && select_graphics && cpu->S == 0x1feeu) ||
@@ -6044,10 +6079,13 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
              (site >= 0x868116u && site < 0x868129u) ||
              (site >= 0x86812du && site < 0x86813bu) ||
              (site >= 0x86813fu && site < 0x868152u)));
+        const bool selection_setup = save_selection &&
+            ((site >= 0x82e906u && site < 0x82e90au) || (site >= 0x82e911u && site < 0x82e916u) ||
+             (site >= 0x82e764u && site < 0x82e76au) || (site >= 0x82e790u && site < 0x82e796u));
         const unsigned pulls = long_return ? 3u : short_return ? 2u : 0u;
         const uint8_t fade_opcode = !erase_fade ? 0u :
             site == 0x82f00cu ? 0xadu : site == 0x82f00fu ? 0xd0u : 0u;
-        if ((!pulls && !setup && !fade_opcode) || (pulls && (cpu->S > 0x1fffu - pulls ||
+        if ((!pulls && !setup && !selection_setup && !fade_opcode) || (pulls && (cpu->S > 0x1fffu - pulls ||
              interp_owner_crossed(cpu->S + pulls))) ||
             !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
             return false;
@@ -6058,7 +6096,8 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
             (pulls && opcode != (long_return ? 0x6bu : 0x60u)) ||
             (fade_opcode && opcode != fade_opcode) ||
             (!pulls && !fade_opcode && opcode != 0xa9u && opcode != 0x85u &&
-                opcode != 0xa2u && opcode != 0x86u))
+                opcode != 0xa2u && opcode != 0x86u &&
+             !(selection_setup && (opcode == 0x8du || opcode == 0x8eu))))
             return false;
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
             write_epoch, dynamic_epoch, NULL);
@@ -8001,6 +8040,9 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
             write_epoch, dynamic_epoch, result);
     uint32_t poll;
     bool (*owns)(uint32_t, InterpPreOpcodeHook) = MenuWorldWaitHookOwned;
+    const bool save_upload_wait = (*pc == 0x8293c8u || *pc == 0x8293cau) &&
+        SaveSelectionUploadCaller(cpu, cpu->S + 4u) && cpu->m_flag &&
+        (cpu->ram[cpu->S + 1u] & 0x20u) && !interp_owner_crossed(cpu->S + 4u);
     const bool select_graphics_wait = (*pc == 0x8293c8u || *pc == 0x8293cau) &&
         cpu->ram && cpu->S == 0x1fe5u && cpu->DB == 0x87u && cpu->m_flag &&
         (cpu->ram[0x1fe6u] & 0x20u) && cpu->ram[0x1fe8u] == 0x67u &&
@@ -8026,7 +8068,7 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     case 0x8293c8u: case 0x8293cau: case 0x8293ccu: case 0x8293cdu: case 0x8293ceu:
         if (!cpu->ram || cpu->D || cpu->x_flag)
             return false;
-        if (!nested_menu_counter && !select_graphics_wait && !(cpu->DB == 0x87u && cpu->S >= 0x1fedu && cpu->S <= 0x1fefu &&
+        if (!nested_menu_counter && !select_graphics_wait && !save_upload_wait && !(cpu->DB == 0x87u && cpu->S >= 0x1fedu && cpu->S <= 0x1fefu &&
               (cpu->ram[0x1ff0u] == 0x67u || cpu->ram[0x1ff0u] == 0xa3u) &&
               cpu->ram[0x1ff1u] == 0x80u) &&
             !(cpu->DB == 0x83u && cpu->S == 0x1feeu && cpu->ram[0x1ff1u] == 0x67u &&
@@ -8076,8 +8118,11 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
             if (RunDirectFrameWaitReturn(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
                 return true;
             if (poll != 0x8293c8u || (*pc != poll && *pc != poll + 2u) ||
-                cpu->S != (nested_menu_counter ? 0x1fe9u : select_graphics_wait ? 0x1fe5u : 0x1fedu) ||
-                cpu->PB != 0x82u || cpu->DB != 0x87u || !cpu->m_flag ||
+                ((cpu->S != (nested_menu_counter ? 0x1fe9u : select_graphics_wait ? 0x1fe5u : 0x1fedu) || cpu->DB != 0x87u) &&
+                 !(save_upload_wait &&
+                   (SaveSelectionUploadCaller(cpu, cpu->S + 4u) ||
+                    SaveSelectionGridCaller(cpu, cpu->S + 4u)))) ||
+                cpu->PB != 0x82u || !cpu->m_flag ||
                 cpu->x_flag || cpu->D || g_snes->inNmi || g_snes->inIrq ||
                 g_snes->hIrqEnabled || g_snes->vIrqEnabled)
                 return false;
