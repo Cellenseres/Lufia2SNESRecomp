@@ -4,6 +4,8 @@
 #include "snes/cart.h"
 #include "snes/interp816.h"
 
+struct CpuState;
+
 void Lufia2DecompApplyOperand(Interp816 *registers, uint8_t opcode,
     uint16_t value, bool byte_operand);
 uint16_t Lufia2DecompReadData(Interp816 *registers, uint32_t low, uint32_t high, bool wide);
@@ -24,6 +26,8 @@ int Lufia2DecompRunReturn(
 void Lufia2SpanFetch(Interp816 *registers, uint32_t pc, unsigned length, bool probe);
 void Lufia2SpanProbeOpcode(Interp816 *registers, uint32_t pc);
 void Lufia2SpanEnableWordWrites(Interp816 *registers);
+bool Lufia2SpanUsesBridgeBus(const Interp816 *registers);
+void Lufia2SpanFetchDirect(struct CpuState *cpu, uint32_t pc, unsigned length, unsigned speed, bool probe);
 
 static inline void Lufia2SpanExchangeAccumulatorBytes(Interp816 *registers) {
     registers->a = (uint16_t)((registers->a >> 8) | (registers->a << 8));

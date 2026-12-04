@@ -11,6 +11,23 @@ void Lufia2SpanEnableWordWrites(Interp816 *registers) {
     registers->write_word = bridge_bus_write_word;
 }
 
+bool Lufia2SpanUsesBridgeBus(const Interp816 *registers) {
+    return registers->read == bridge_bus_read && registers->write == bridge_bus_write;
+}
+
+void Lufia2SpanFetchDirect(CpuState *cpu, uint32_t pc, unsigned length, unsigned speed, bool probe) {
+    const uint8_t bank = (uint8_t)(pc >> 16);
+    const uint16_t address = (uint16_t)pc;
+    if (probe)
+        (void)cpu_read8(cpu, bank, address);
+    (void)cpu_read8(cpu, bank, address);
+    g_interp816_cur_pc = pc;
+    for (unsigned byte = 1u; byte < length; ++byte)
+        (void)cpu_read8(cpu, bank, (uint16_t)(address + byte));
+    s_interp_bus_cycles += length;
+    s_interp_bus_master += length * speed;
+}
+
 void Lufia2SpanAccountInstruction(CpuState *cpu, unsigned cycles) {
     s_interp_bus_timing_active = 0;
     const unsigned internal = cycles > s_interp_bus_cycles

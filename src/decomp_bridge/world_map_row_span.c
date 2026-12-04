@@ -1,3 +1,7 @@
+#include "field_memory_spans.h"
+
+#include "native_span_support.h"
+
 enum {
     WORLD_ROW_CELL_INSTRUCTIONS = 49u,
     WORLD_ROW_CELL_CYCLES = 185u,
@@ -17,15 +21,8 @@ typedef struct WorldMapRow {
 
 /* The cell never writes MEMSEL, so one region speed covers every fetch. */
 static void WorldRowFetch(WorldMapRow *row, unsigned length) {
-    const uint16_t address = row->registers->pc;
-    if (row->span.instructions)
-        (void)cpu_read8(row->cpu, 0x86u, address);
-    (void)cpu_read8(row->cpu, 0x86u, address);
-    g_interp816_cur_pc = 0x860000u | address;
-    for (unsigned byte = 1u; byte < length; ++byte)
-        (void)cpu_read8(row->cpu, 0x86u, (uint16_t)(address + byte));
-    s_interp_bus_cycles += length;
-    s_interp_bus_master += length * row->fetch_speed;
+    Lufia2SpanFetchDirect(row->cpu, 0x860000u | row->registers->pc,
+        length, row->fetch_speed, row->span.instructions != 0u);
 }
 
 static void WorldRowFinish(WorldMapRow *row, int length, unsigned cycles) {
@@ -76,8 +73,8 @@ static void WorldRowLoad(WorldMapRow *row, uint8_t operation, uint8_t address) {
 
 static void WorldRowStore(WorldMapRow *row, uint8_t address) {
     WorldRowFetch(row, 2u);
-    bridge_bus_write(row->cpu, address, (uint8_t)row->registers->a);
-    bridge_bus_write(row->cpu, address + 1u, (uint8_t)(row->registers->a >> 8));
+    row->registers->write(row->cpu, address, (uint8_t)row->registers->a);
+    row->registers->write(row->cpu, address + 1u, (uint8_t)(row->registers->a >> 8));
     WorldRowFinishAccess(row, 2u, 4u);
 }
 
@@ -100,7 +97,7 @@ static bool WorldRowLoadTable(WorldMapRow *row, uint8_t pointer) {
 
     WorldRowFetch(row, 2u);
     uint32_t source = Lufia2DecompReadData(registers, pointer, pointer + 1u, true);
-    source |= (uint32_t)bridge_bus_read(row->cpu, pointer + 2u) << 16;
+    source |= (uint32_t)row->registers->read(row->cpu, pointer + 2u) << 16;
     source = (source + registers->y) & 0xffffffu;
     const uint16_t value = Lufia2DecompReadData(registers, source, (source + 1u) & 0xffffffu, wide);
     Lufia2DecompApplyOperand(registers, 0xa9u, value, !wide);
@@ -110,7 +107,7 @@ static bool WorldRowLoadTable(WorldMapRow *row, uint8_t pointer) {
 
 static void WorldRowStoreTile(WorldMapRow *row, unsigned offset) {
     WorldRowFetch(row, 3u);
-    bridge_bus_write(row->cpu, 0x7f0000u + row->registers->x + offset, (uint8_t)row->registers->a);
+    row->registers->write(row->cpu, 0x7f0000u + row->registers->x + offset, (uint8_t)row->registers->a);
     WorldRowFinishAccess(row, 3u, 6u);
 }
 
@@ -151,7 +148,7 @@ static bool WorldRowSelectMetatile(WorldMapRow *row) {
 
 static void WorldRowExchangeBytes(WorldMapRow *row) {
     WorldRowFetch(row, 1u);
-    MenuGlyphExchangeBytes(row->registers);
+    Lufia2SpanExchangeAccumulatorBytes(row->registers);
     WorldRowFinish(row, 1, 3u);
 }
 
@@ -207,7 +204,7 @@ static bool WorldRowAdvanceBlock(WorldMapRow *row) {
     return true;
 }
 
-static int Lufia2DecompRunWorldMapRowSpan(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+int Lufia2DecompRunWorldMapRowSpan(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                           uint64_t dynamic_epoch, uint64_t write_epoch, unsigned step_budget,
                                           long *step_count) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) ||                                             \
@@ -215,7 +212,7 @@ static int Lufia2DecompRunWorldMapRowSpan(Interp816 *registers, CpuState *cpu, u
     return 0;
 #endif
     if (pc != 0x86ac93u || opcode != 0xa5u || !cpu || !cpu->ram || !g_snes || cpu->ram != g_snes->ram ||
-        registers->read != bridge_bus_read || registers->write != bridge_bus_write || registers->e ||
+        !Lufia2SpanUsesBridgeBus(registers) || registers->e ||
         registers->mf || registers->xf || registers->d || registers->dp || registers->db != 0x7fu ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
         !Lufia2DecompFrameRangeQuiet(pc + 1u, pc + 0x64u))
@@ -235,12 +232,12 @@ static int Lufia2DecompRunWorldMapRowSpan(Interp816 *registers, CpuState *cpu, u
         return 0;
 
     const bool repeats = Lufia2DecompFrameRangeQuiet(pc, pc + 1u);
-    WorldMapRow row = {{BufferSpanCycleBudget(cpu, s_lle_master_deadline), step_budget, 0u, 0u, 0u, 0u},
-                       registers, cpu, cart, dynamic_epoch, write_epoch, bridge_region_speed(pc)};
+    WorldMapRow row = {{BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline), step_budget, 0u, 0u, 0u, 0u},
+                       registers, cpu, cart, dynamic_epoch, write_epoch, cpu_region_speed(pc)};
     do {
         if (row.span.instructions + WORLD_ROW_CELL_INSTRUCTIONS > row.span.steps ||
             row.span.cycles + WORLD_ROW_CELL_CYCLES > row.span.budget ||
-            (s_lle_master_deadline && cpu->master_cycles >= s_lle_master_deadline) ||
+            (*lufia2_native_span_timing.deadline && cpu->master_cycles >= *lufia2_native_span_timing.deadline) ||
             !WorldRowSelectMetatile(&row) || !WorldRowWriteTiles(&row))
             break;
         WorldRowAdvanceCell(&row);
@@ -250,9 +247,5 @@ static int Lufia2DecompRunWorldMapRowSpan(Interp816 *registers, CpuState *cpu, u
             break;
     } while (repeats);
 
-    if (!row.span.instructions)
-        return 0;
-    *step_count = row.span.progress ? row.span.instructions - row.span.progress
-                                    : *step_count + row.span.instructions - 1;
-    return (int)row.span.cycles;
+    return CompleteNativeSpan(&row.span, step_count);
 }
