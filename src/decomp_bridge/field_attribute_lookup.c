@@ -1,9 +1,13 @@
+#include "field_attribute_spans.h"
+
+#include "native_span_support.h"
+
 static int FieldAttributeLookup(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                    uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
     if (pc != 0x80edeau || opcode != 0x5au || registers->e || !registers->mf || registers->xf ||
         registers->dp || registers->x == 0xffffu || registers->sp < 0x1f02u || registers->sp > 0x1fffu ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        !cpu->ram || BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 35u ||
+        !cpu->ram || BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 35u ||
         !Lufia2DecompFrameRangeQuiet(pc + 1u, 0x80edffu))
         return 0;
 
@@ -38,7 +42,7 @@ static int FieldAttributeLookup(Interp816 *registers, CpuState *cpu, uint32_t pc
     Lufia2SpanAccountInstruction(cpu, 2u);
 
     Lufia2SpanFetch(registers, pc + 7u, 1u, true);
-    MenuGlyphExchangeBytes(registers);
+    Lufia2SpanExchangeAccumulatorBytes(registers);
     Lufia2SpanAccountInstruction(cpu, 3u);
 
     Lufia2SpanFetch(registers, pc + 8u, 4u, true);
@@ -62,7 +66,7 @@ static int FieldAttributeLookup(Interp816 *registers, CpuState *cpu, uint32_t pc
     const uint8_t classification = registers->read(registers->mem, (source + registers->y) & 0xffffffu);
     Lufia2DecompApplyOperand(registers, 0xa9u, classification, true);
     Lufia2SpanAccountInstruction(cpu, 6u);
-    const bool progress = dynamic_epoch != s_interp_dynamic_progress_epoch;
+    const bool progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 17u, 2u, true);
@@ -83,7 +87,7 @@ static int FieldAttributeClass(Interp816 *registers, CpuState *cpu, uint32_t pc,
     if ((!high_class_bits && pc != 0x80ee05u) || opcode != (high_class_bits ? 0xa9u : 0xc9u) ||
         registers->e || !registers->mf || registers->dp || registers->waiting || registers->stopped ||
         registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < (high_class_bits ? 8u : 17u) ||
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < (high_class_bits ? 8u : 17u) ||
         !Lufia2DecompFrameRangeQuiet(pc + 1u, high_class_bits ? 0x80ee05u : 0x80ee17u))
         return 0;
 
@@ -165,7 +169,7 @@ static int FieldAttributeWrite(Interp816 *registers, CpuState *cpu, uint32_t pc,
     if ((!restore_cursor && pc != 0x80ee18u) || opcode != (restore_cursor ? 0x7au : 0xbfu) || registers->e || !registers->mf || registers->xf ||
         registers->dp || registers->db != 0x7eu || registers->x == 0xffffu ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < (restore_cursor ? 39u : 34u) ||
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < (restore_cursor ? 39u : 34u) ||
         !Lufia2DecompFrameRangeQuiet(pc + 1u, 0x80ee2cu))
         return 0;
 
@@ -251,7 +255,7 @@ static int FieldAttributeCount(Interp816 *registers, CpuState *cpu, uint32_t pc,
     if (pc != 0x80ee2cu || opcode != 0xc6u || registers->e || !registers->mf ||
         registers->dp || registers->waiting || registers->stopped ||
         registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 8u ||
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 8u ||
         !Lufia2DecompFrameRangeQuiet(pc + 1u, 0x80ee30u))
         return 0;
 
@@ -272,7 +276,7 @@ static int FieldAttributeCount(Interp816 *registers, CpuState *cpu, uint32_t pc,
     return 5u + registers->cyclesUsed;
 }
 
-static int Lufia2DecompRunFieldAttribute(Interp816 *registers, CpuState *cpu,
+int Lufia2DecompRunFieldAttribute(Interp816 *registers, CpuState *cpu,
                                          uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch,
                                          uint64_t write_epoch, long room, long *tail_steps) {
     switch (pc) {

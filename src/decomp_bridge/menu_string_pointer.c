@@ -1,4 +1,8 @@
-static int Lufia2DecompRunMenuStringPointer(Interp816 *registers, CpuState *cpu,
+#include "glyph_render_spans.h"
+
+#include "native_span_support.h"
+
+int Lufia2DecompRunMenuStringPointer(Interp816 *registers, CpuState *cpu,
     uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
     unsigned step_budget, long *step_count) {
     if (pc < 0x808a99u || pc > 0x808aacu || !cpu || !cpu->ram || registers->e ||
@@ -23,7 +27,7 @@ static int Lufia2DecompRunMenuStringPointer(Interp816 *registers, CpuState *cpu,
     const uint16_t target_high = (uint16_t)(registers->dp + 0x61u);
     const uint16_t target_bank = (uint16_t)(registers->dp + 0x62u);
     const unsigned direct_penalty = (registers->dp & 0xffu) != 0u;
-    NativeSpanState span = {BufferSpanCycleBudget(cpu, s_lle_master_deadline), step_budget, 0, 0, 0, 0};
+    NativeSpanState span = {BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline), step_budget, 0, 0, 0, 0};
     switch (pc) {
     case 0x808a99u: goto widen;
     case 0x808a9bu: goto load_pointer;
@@ -38,13 +42,13 @@ static int Lufia2DecompRunMenuStringPointer(Interp816 *registers, CpuState *cpu,
     default: return 0;
     }
 widen:
-    if (!NativeSpanCanStep(&span, cpu, 3u)) goto finished;
+    if (!NativeSpanStepAllowed(&span, cpu, 3u, *lufia2_native_span_timing.deadline)) goto finished;
     Lufia2SpanFetch(registers, 0x808a99u, 2u, span.instructions != 0u);
     registers->mf = false;
     NativeSpanStep(&span, registers, cpu, 3u, 0x8a9bu);
 load_pointer:
     {
-        if (!NativeSpanCanStep(&span, cpu, 7u + direct_penalty) ||
+        if (!NativeSpanStepAllowed(&span, cpu, 7u + direct_penalty, *lufia2_native_span_timing.deadline) ||
             !Lufia2DecompIsWramByte(source_low) || !Lufia2DecompIsWramByte(source_high) ||
             !Lufia2DecompIsWramByte(source_bank)) goto finished;
         const uint32_t expected = cpu->ram[source_low] | ((uint32_t)cpu->ram[source_high] << 8) |
@@ -63,41 +67,41 @@ load_pointer:
         NativeSpanSyncProgress(&span, cpu, &dynamic_epoch, &write_epoch);
     }
 store_pointer:
-    if (!NativeSpanCanStep(&span, cpu, 4u + direct_penalty) ||
+    if (!NativeSpanStepAllowed(&span, cpu, 4u + direct_penalty, *lufia2_native_span_timing.deadline) ||
         !Lufia2DecompIsWramByte(target_low) || !Lufia2DecompIsWramByte(target_high)) goto finished;
     Lufia2SpanFetch(registers, 0x808a9du, 2u, span.instructions != 0u);
     Lufia2DecompWriteData(registers, target_low, target_high, registers->a, true);
     NativeSpanStep(&span, registers, cpu, 4u + direct_penalty, 0x8a9fu);
     NativeSpanSyncProgress(&span, cpu, &dynamic_epoch, &write_epoch);
 advance_low:
-    if (!NativeSpanCanStep(&span, cpu, 2u)) goto finished;
+    if (!NativeSpanStepAllowed(&span, cpu, 2u, *lufia2_native_span_timing.deadline)) goto finished;
     Lufia2SpanFetch(registers, 0x808a9fu, 1u, span.instructions != 0u);
     Lufia2DecompApplyOperand(registers, 0xa0u, (uint16_t)((registers->y + 1u) & (registers->xf ? 0xffu : 0xffffu)), registers->xf);
     NativeSpanStep(&span, registers, cpu, 2u, 0x8aa0u);
 advance_high:
-    if (!NativeSpanCanStep(&span, cpu, 2u)) goto finished;
+    if (!NativeSpanStepAllowed(&span, cpu, 2u, *lufia2_native_span_timing.deadline)) goto finished;
     Lufia2SpanFetch(registers, 0x808aa0u, 1u, span.instructions != 0u);
     Lufia2DecompApplyOperand(registers, 0xa0u, (uint16_t)((registers->y + 1u) & (registers->xf ? 0xffu : 0xffffu)), registers->xf);
     NativeSpanStep(&span, registers, cpu, 2u, 0x8aa1u);
 narrow:
-    if (!NativeSpanCanStep(&span, cpu, 3u)) goto finished;
+    if (!NativeSpanStepAllowed(&span, cpu, 3u, *lufia2_native_span_timing.deadline)) goto finished;
     Lufia2SpanFetch(registers, 0x808aa1u, 2u, span.instructions != 0u);
     registers->mf = true;
     NativeSpanStep(&span, registers, cpu, 3u, 0x8aa3u);
 load_bank:
-    if (!NativeSpanCanStep(&span, cpu, 3u + direct_penalty) || !Lufia2DecompIsWramByte(source_bank)) goto finished;
+    if (!NativeSpanStepAllowed(&span, cpu, 3u + direct_penalty, *lufia2_native_span_timing.deadline) || !Lufia2DecompIsWramByte(source_bank)) goto finished;
     Lufia2SpanFetch(registers, 0x808aa3u, 2u, span.instructions != 0u);
     Lufia2DecompApplyOperand(registers, 0xa9u, registers->read(registers->mem, source_bank), true);
     NativeSpanStep(&span, registers, cpu, 3u + direct_penalty, 0x8aa5u);
     NativeSpanSyncProgress(&span, cpu, &dynamic_epoch, &write_epoch);
 store_bank:
-    if (!NativeSpanCanStep(&span, cpu, 3u + direct_penalty) || !Lufia2DecompIsWramByte(target_bank)) goto finished;
+    if (!NativeSpanStepAllowed(&span, cpu, 3u + direct_penalty, *lufia2_native_span_timing.deadline) || !Lufia2DecompIsWramByte(target_bank)) goto finished;
     Lufia2SpanFetch(registers, 0x808aa5u, 2u, span.instructions != 0u);
     registers->write(registers->mem, target_bank, (uint8_t)registers->a);
     NativeSpanStep(&span, registers, cpu, 3u + direct_penalty, 0x8aa7u);
     NativeSpanSyncProgress(&span, cpu, &dynamic_epoch, &write_epoch);
 call_string:
-    if (!NativeSpanCanStep(&span, cpu, 6u) || registers->sp < 0x1f02u || registers->sp > 0x1fffu) goto finished;
+    if (!NativeSpanStepAllowed(&span, cpu, 6u, *lufia2_native_span_timing.deadline) || registers->sp < 0x1f02u || registers->sp > 0x1fffu) goto finished;
     {
         if (span.instructions) Lufia2SpanProbeOpcode(registers, 0x808aa7u);
         const int cycles = Lufia2DecompRunDirectCallWithWidths(registers, 0x808aa7u, 0x20u,
@@ -108,11 +112,9 @@ call_string:
     }
     goto finished;
 resume_parser:
-    if (!NativeSpanCanStep(&span, cpu, 4u)) goto finished;
+    if (!NativeSpanStepAllowed(&span, cpu, 4u, *lufia2_native_span_timing.deadline)) goto finished;
     Lufia2SpanFetch(registers, 0x808aaau, 3u, span.instructions != 0u);
     NativeSpanStep(&span, registers, cpu, 4u, 0x88adu);
 finished:
-    if (!span.instructions) return 0;
-    *step_count = span.progress ? span.instructions - span.progress : *step_count + span.instructions - 1;
-    return (int)span.cycles;
+    return CompleteNativeSpan(&span, step_count);
 }
