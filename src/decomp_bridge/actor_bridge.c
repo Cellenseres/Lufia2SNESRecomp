@@ -3555,6 +3555,16 @@ bool Lufia2DecompSwirlRimHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_BACKGROUND_STEPS)
 #include "background_word_clock.inc"
 #endif
+
+bool Lufia2DecompBackgroundWordHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_BACKGROUND_STEPS)
+    return BackgroundWordHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS)
 #include "battle_queue_clock.inc"
 #endif
