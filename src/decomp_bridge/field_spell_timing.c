@@ -1,3 +1,14 @@
+#include "field_spell_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_TILE_SPELL)
+
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "quiet_span_timing.h"
+#include "lufia2/ancient_cave.h"
+#include "lufia2/item.h"
+
 enum { SPELL_FIELD_CLOCK_ROOM = 768u, SPELL_FIELD_CYCLE_LIMIT = 88u };
 
 _Static_assert(SPELL_FIELD_CYCLE_LIMIT * 8u + 40u <= SPELL_FIELD_CLOCK_ROOM,
@@ -59,7 +70,7 @@ static bool SpellFieldSourceSupported(const CpuState *cpu) {
     return pointer >= 0x8000u && pointer <= 0xfff5u;
 }
 
-static RecompReturn ActorBridgeTimedTileSpell(CpuState *cpu, bool spell) {
+RecompReturn Lufia2TimedTileSpell(CpuState *cpu, bool spell) {
     const uint32_t entry = spell ? 0x81f3e4u : 0x839d57u;
     const uint32_t last = spell ? 0x81f3f3u : 0x839d67u;
     ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
@@ -70,9 +81,9 @@ static RecompReturn ActorBridgeTimedTileSpell(CpuState *cpu, bool spell) {
         (!spell && (cpu->D || cpu->Y > 0xfff4u)) ||
         (spell && (cpu->_flag_D || !SpellFieldSourceSupported(cpu) ||
             !Lufia2DecompFrameRangeQuiet(0x81f446u, 0x81f45eu))) ||
-        !QuietSpanClockSupported(cpu, entry, last + 1u, spell ? 3u : 2u,
-            !spell, spell ? SPELL_FIELD_CLOCK_ROOM : MENU_LEAF_CLOCK_ROOM))
-        return ActorBridgeFallback(cpu, &frame, fallback);
+        !Lufia2QuietSpanSupported(cpu, entry, last + 1u, spell ? 3u : 2u,
+            !spell, spell ? SPELL_FIELD_CLOCK_ROOM : LUFIA2_QUIET_LEAF_CLOCK_ROOM))
+        return Lufia2BridgeFallback(cpu, &frame, fallback);
     if (frame.hrv)
         frame.host_return_pc24 = Lufia2DecompFramePairedReturnPc(cpu, entry);
     clock.span.cpu = cpu;
@@ -88,14 +99,16 @@ static RecompReturn ActorBridgeTimedTileSpell(CpuState *cpu, bool spell) {
     const Lufia2Memory memory = {
         TileSpellRead, FixedSpanWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = spell
         ? Lufia2SpellRecordByteA(&memory, &state)
         : Lufia2CaveReplaceLowerTileIndex(&memory, &state);
     BeginFixedSpanOpcode(&clock.span);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == last);
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
-    ActorBridgeStore(cpu, &state);
-    return spell ? ReturnTimedLongCall(cpu, &frame, last)
-        : ReturnTimedMenuCall(cpu, &frame, last);
+    Lufia2BridgeStoreCpuState(cpu, &state);
+    return spell ? Lufia2BridgeReturnTimedLongCall(cpu, &frame, last)
+        : Lufia2BridgeReturnTimedMenuCall(cpu, &frame, last);
 }
+
+#endif

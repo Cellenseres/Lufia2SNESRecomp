@@ -1,3 +1,11 @@
+#include "raster_edge_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_RASTER_EDGE)
+
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "quiet_span_timing.h"
 #include "lufia2/raster_edge.h"
 
 enum { RASTER_DIVIDEND_LOW = 0x4204u, RASTER_QUOTIENT_LOW = 0x4214u };
@@ -180,7 +188,7 @@ static bool RasterEdgeOutputSupported(const CpuState *cpu, unsigned samples) {
     return cpu->X <= 0x844cu && end >= 0 && end <= 0x844c;
 }
 
-static RecompReturn ActorBridgeTimedRasterEdge(CpuState *cpu) {
+RecompReturn Lufia2TimedRasterEdge(CpuState *cpu) {
     const uint32_t entry = 0x83fec4u;
     ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     unsigned samples = cpu->ram ? cpu->ram[0x22u] : 0u;
@@ -191,8 +199,8 @@ static RecompReturn ActorBridgeTimedRasterEdge(CpuState *cpu) {
     const unsigned room = master + 40u * (master / 1324u + 2u);
     if (!cpu->ram || cpu->D || cpu->_flag_D || cpu->m_flag != 1u ||
         !RasterEdgeOutputSupported(cpu, samples) ||
-        !QuietSpanClockSupported(cpu, entry, 0x83ff31u, 2u, false, room))
-        return ActorBridgeFallback(cpu, &frame,
+        !Lufia2QuietSpanSupported(cpu, entry, 0x83ff31u, 2u, false, room))
+        return Lufia2BridgeFallback(cpu, &frame,
             cpu->PB == 3u ? 0x03fec4u : entry);
     if (frame.hrv)
         frame.host_return_pc24 = Lufia2DecompFramePairedReturnPc(cpu, entry);
@@ -203,13 +211,14 @@ static RecompReturn ActorBridgeTimedRasterEdge(CpuState *cpu) {
     const Lufia2Memory memory = {
         RasterEdgeRead, RasterEdgeWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2RasterizeEdge(&memory, &state);
     BeginFixedSpanOpcode(&clock.span);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x83ff30u);
     assert(clock.phase == EDGE_FINISH && clock.span.index == clock.span.count &&
         !clock.span.remaining);
-    ActorBridgeStore(cpu, &state);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
+    Lufia2BridgeStoreCpuState(cpu, &state);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
 
+#endif

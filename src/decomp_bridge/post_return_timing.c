@@ -1,6 +1,18 @@
+#include "post_return_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_POST_RETURN_LEAVES)
+
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "quiet_span_timing.h"
+#include "lufia2/battle.h"
+#include "lufia2/party.h"
+#include "lufia2/menu.h"
+
 enum { POST_RETURN_CYCLE_LIMIT = 59u };
 
-_Static_assert(POST_RETURN_CYCLE_LIMIT * 8u + 40u <= MENU_LEAF_CLOCK_ROOM,
+_Static_assert(POST_RETURN_CYCLE_LIMIT * 8u + 40u <= LUFIA2_QUIET_LEAF_CLOCK_ROOM,
     "Post-return leaf clock reservation");
 
 static const FixedSpanOpcode save_selection_backup[] = {
@@ -63,7 +75,7 @@ typedef struct PostReturnLeaf {
     bool wide_accumulator;
 } PostReturnLeaf;
 
-static RecompReturn ActorBridgeTimedPostReturnLeaf(CpuState *cpu, unsigned kind) {
+RecompReturn Lufia2TimedPostReturnLeaf(CpuState *cpu, unsigned kind) {
     static const PostReturnLeaf leaves[] = {
         {0x82f46cu, 0x82f480u, save_selection_backup,
             sizeof save_selection_backup / sizeof(FixedSpanOpcode),
@@ -82,10 +94,10 @@ static RecompReturn ActorBridgeTimedPostReturnLeaf(CpuState *cpu, unsigned kind)
         ? leaf->entry & 0x7fffffu : leaf->entry;
     if (cpu->DB != 0x7eu || (kind && cpu->D) ||
         cpu->m_flag != !leaf->wide_accumulator ||
-        !QuietLeafClockSupported(cpu, leaf->entry,
+        !Lufia2QuietLeafSupported(cpu, leaf->entry,
             kind == 2u ? 0x85eb91u : leaf->last + 1u,
             leaf->frame_size, leaf->wide_accumulator))
-        return ActorBridgeFallback(cpu, &frame, fallback);
+        return Lufia2BridgeFallback(cpu, &frame, fallback);
     if (frame.hrv)
         frame.host_return_pc24 = Lufia2DecompFramePairedReturnPc(cpu, leaf->entry);
     PostReturnLeafClock clock = {0};
@@ -98,13 +110,15 @@ static RecompReturn ActorBridgeTimedPostReturnLeaf(CpuState *cpu, unsigned kind)
         kind == 0u ? BackupSelectionRead : FixedSpanRead,
         FixedSpanWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = leaf->run(&memory, &state);
     BeginFixedSpanOpcode(&clock.span);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == leaf->last);
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     return leaf->frame_size == 3u
-        ? ReturnTimedLongCall(cpu, &frame, result.pc)
-        : ReturnTimedMenuCall(cpu, &frame, result.pc);
+        ? Lufia2BridgeReturnTimedLongCall(cpu, &frame, result.pc)
+        : Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
+
+#endif

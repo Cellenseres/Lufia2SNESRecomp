@@ -1,3 +1,13 @@
+#include "menu_text_width.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_WIDTH)
+
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "quiet_span_timing.h"
+#include "lufia2/menu.h"
+
 enum {
     MENU_WIDTH_CLOCK_ROOM = 24576u,
     MENU_WIDTH_RAW_TILE = 0x0578u,
@@ -6,10 +16,10 @@ enum {
     MENU_WIDTH_REFRESH_LIMIT = 20u
 };
 
-_Static_assert(MENU_WIDTH_CYCLE_LIMIT * 8u + MENU_WIDTH_REFRESH_LIMIT * 40u
+_Static_assert(MENU_WIDTH_CYCLE_LIMIT * 8u + MENU_WIDTH_REFRESH_LIMIT * LUFIA2_WRAM_REFRESH_CLOCKS
     <= MENU_WIDTH_CLOCK_ROOM, "Menu width clock reservation");
-_Static_assert((MENU_WIDTH_CYCLE_LIMIT * 8u + 1363u +
-    MENU_WIDTH_REFRESH_LIMIT * 40u + 1363u) / 1364u <= MENU_WIDTH_REFRESH_LIMIT,
+_Static_assert((MENU_WIDTH_CYCLE_LIMIT * 8u + 2u * (LUFIA2_SCANLINE_CLOCKS - 1u) +
+    MENU_WIDTH_REFRESH_LIMIT * LUFIA2_WRAM_REFRESH_CLOCKS) / LUFIA2_SCANLINE_CLOCKS <= MENU_WIDTH_REFRESH_LIMIT,
     "Menu width refresh reservation");
 
 static const FixedSpanOpcode menu_width_setup[] = {
@@ -133,26 +143,19 @@ static bool MenuWidthClockSupported(const CpuState *cpu) {
         (cpu->host_return_valid && cpu->host_return_valid != 3u) ||
         (!Lufia2DecompFrameReturnCpuReady() &&
          !Lufia2DecompFramePairedCallReady(cpu, 0x808866u)) ||
-        cpu->coprocessor_master_cycles != cpu->master_cycles ||
-        cpu->master_cycles > UINT64_MAX - MENU_WIDTH_CLOCK_ROOM ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, 0x808866u, 0x1ffcu, true,
-            1363u, MENU_WIDTH_CLOCK_ROOM) ||
-        g_snes->vPos < 225u || g_snes->vPos >= 262u ||
-        (262u - g_snes->vPos) * 1364u - g_snes->hPos < MENU_WIDTH_CLOCK_ROOM ||
+        !Lufia2QuietVblankWindowSupported(cpu, 0x808866u, 0x1ffcu, true,
+            MENU_WIDTH_CLOCK_ROOM) ||
         !Lufia2DecompFrameRangeQuiet(0x808866u, 0x808878u) ||
         !Lufia2DecompFrameRangeQuiet(0x80888cu, 0x8088eeu) ||
         !Lufia2DecompFrameRangeQuiet(0x808db3u, 0x808dcau))
         return false;
-    uint64_t phase, charged;
-    snes_refresh_state_get(&phase, &charged);
-    return phase < 1364u && (!charged || charged == cpu->master_cycles) &&
-        MenuWidthTextSupported(cpu);
+    return Lufia2RuntimeRefreshAligned(cpu) && MenuWidthTextSupported(cpu);
 }
 
-static RecompReturn ActorBridgeTimedMenuWidth(CpuState *cpu) {
+RecompReturn Lufia2TimedMenuWidth(CpuState *cpu) {
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     if (!MenuWidthClockSupported(cpu))
-        return ActorBridgeFallback(cpu, &frame, 0x808866u);
+        return Lufia2BridgeFallback(cpu, &frame, 0x808866u);
     FixedSpanClock clock = {0};
     clock.cpu = cpu;
     clock.bank = 0x800000u;
@@ -160,14 +163,14 @@ static RecompReturn ActorBridgeTimedMenuWidth(CpuState *cpu) {
     clock.count = sizeof menu_width_setup / sizeof(FixedSpanOpcode);
     const Lufia2Memory memory = {MenuWidthRead, FixedSpanWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2MenuDrawStringWithWidth(&memory, &state);
     BeginFixedSpanOpcode(&clock);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x808877u);
     assert(clock.timing == menu_width_end &&
         clock.index == clock.count && !clock.remaining);
-    ActorBridgeStore(cpu, &state);
-    return ReturnTimedLongCall(cpu, &frame, result.pc);
+    Lufia2BridgeStoreCpuState(cpu, &state);
+    return Lufia2BridgeReturnTimedLongCall(cpu, &frame, result.pc);
 }
 
-
+#endif

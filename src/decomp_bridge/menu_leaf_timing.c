@@ -1,9 +1,19 @@
+#include "menu_leaf_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES)
+
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "quiet_span_timing.h"
+#include "snes/interp_bridge.h"
+#include "lufia2/menu.h"
+
 enum {
-    MENU_LEAF_CLOCK_ROOM = 512u,
     MENU_LEAF_CYCLE_LIMIT = 43u
 };
 
-_Static_assert(MENU_LEAF_CYCLE_LIMIT * 8u + 40u <= MENU_LEAF_CLOCK_ROOM,
+_Static_assert(MENU_LEAF_CYCLE_LIMIT * 8u + 40u <= LUFIA2_QUIET_LEAF_CLOCK_ROOM,
     "Menu leaf clock reservation");
 
 static const FixedSpanOpcode menu_pointer_offset[] = {
@@ -90,38 +100,12 @@ static bool MenuPointerOffsetSourceSupported(const CpuState *cpu) {
     return pointer >= 0x2000u && pointer <= 0xfffeu;
 }
 
-static bool QuietSpanClockSupported(const CpuState *cpu, uint32_t entry,
-    uint32_t end, uint8_t frame_size, bool wide_accumulator, unsigned room) {
-    if (cpu->x_flag || (cpu->DB != 0x7eu && cpu->DB != 0x7fu) ||
-        (cpu->host_return_valid && cpu->host_return_valid != frame_size) ||
-        (!Lufia2DecompFrameReturnCpuReady() &&
-         !Lufia2DecompFramePairedCallReady(cpu, entry)) ||
-        cpu->coprocessor_master_cycles != cpu->master_cycles ||
-        cpu->master_cycles > UINT64_MAX - room ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, entry, 0x1fffu - frame_size,
-            wide_accumulator,
-            1363u, room) ||
-        g_snes->vPos < 225u || g_snes->vPos >= 262u ||
-        (262u - g_snes->vPos) * 1364u - g_snes->hPos < room ||
-        !Lufia2DecompFrameRangeQuiet(entry, end))
-        return false;
-    uint64_t phase, charged;
-    snes_refresh_state_get(&phase, &charged);
-    return phase < 1364u && (!charged || charged == cpu->master_cycles);
-}
-
-static bool QuietLeafClockSupported(const CpuState *cpu, uint32_t entry,
-    uint32_t end, uint8_t frame_size, bool wide_accumulator) {
-    return QuietSpanClockSupported(cpu, entry, end, frame_size, wide_accumulator,
-        MENU_LEAF_CLOCK_ROOM);
-}
-
 static bool MenuLeafClockSupported(const CpuState *cpu, uint32_t entry,
     uint32_t end) {
-    return QuietLeafClockSupported(cpu, entry, end, 2u, false);
+    return Lufia2QuietLeafSupported(cpu, entry, end, 2u, false);
 }
 
-static RecompReturn ActorBridgeTimedMenuLeaf(CpuState *cpu, bool pointer_offset) {
+RecompReturn Lufia2TimedMenuLeaf(CpuState *cpu, bool pointer_offset) {
     const uint32_t entry = pointer_offset ? 0x808af7u : 0x82f4d7u;
     const uint32_t last = pointer_offset ? 0x808b08u : 0x82f4f3u;
     ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
@@ -129,7 +113,7 @@ static RecompReturn ActorBridgeTimedMenuLeaf(CpuState *cpu, bool pointer_offset)
         ? entry & 0x7fffffu : entry;
     if (!MenuLeafClockSupported(cpu, entry, last + 1u) ||
         (pointer_offset && !MenuPointerOffsetSourceSupported(cpu)))
-        return ActorBridgeFallback(cpu, &frame, fallback);
+        return Lufia2BridgeFallback(cpu, &frame, fallback);
     if (frame.hrv == 2u)
         frame.host_return_pc24 = Lufia2DecompFramePairedReturnPc(cpu, entry);
     FixedSpanClock clock = {0};
@@ -149,15 +133,15 @@ static RecompReturn ActorBridgeTimedMenuLeaf(CpuState *cpu, bool pointer_offset)
         pointer_offset ? FixedSpanRead : NameSelectionRead,
         pointer_offset ? FixedSpanWrite : NameSelectionWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = pointer_offset
         ? Lufia2MenuResolvePointerOffset(&memory, &state)
         : Lufia2MenuCycleNameEntrySelection(&memory, &state);
     BeginFixedSpanOpcode(&clock);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == last);
     assert(clock.index == clock.count && !clock.remaining);
-    ActorBridgeStore(cpu, &state);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
+    Lufia2BridgeStoreCpuState(cpu, &state);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
 
 #if defined(LUFIA2_HAVE_NATIVE_FIXED_CURSOR)
@@ -179,16 +163,16 @@ static uint8_t FixedCursorChild(void *context, Lufia2CpuState *state,
     BeginFixedSpanOpcode(&clock->span);
     assert(clock->span.index == clock->span.count && !clock->span.remaining);
     assert(target == 0x8289c4u && site == 0x82a01fu && frame_size == 2u);
-    return ActorBridgePushedChild(&clock->call, state, target, site, frame_size);
+    return Lufia2BridgePushedChild(&clock->call, state, target, site, frame_size);
 }
 
-static RecompReturn ActorBridgeTimedFixedCursor(CpuState *cpu) {
+RecompReturn Lufia2TimedFixedCursor(CpuState *cpu) {
     ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     const uint32_t entry = 0x82a00fu;
     const uint32_t fallback = cpu->PB == 2u ? 0x02a00fu : entry;
     if (cpu->D || cpu->_flag_D ||
         !MenuLeafClockSupported(cpu, entry, 0x82a023u))
-        return ActorBridgeFallback(cpu, &frame, fallback);
+        return Lufia2BridgeFallback(cpu, &frame, fallback);
     if (frame.hrv == 2u)
         frame.host_return_pc24 = Lufia2DecompFramePairedReturnPc(cpu, entry);
     FixedCursorClock clock = {0};
@@ -200,16 +184,18 @@ static RecompReturn ActorBridgeTimedFixedCursor(CpuState *cpu) {
     const Lufia2Memory memory = {
         FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result =
         Lufia2MenuCreateFixedCursorPair(&memory, &state, FixedCursorChild, &clock);
     if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
         return (RecompReturn)((int)clock.call.unwound - 1);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x82a022u);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     if (!MenuLeafClockSupported(cpu, entry, 0x82a023u))
         return interp_tier_dispatch_tail(cpu, result.pc, result.pc,
             frame.entry_s, frame.hrv);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
+#endif
+
 #endif
