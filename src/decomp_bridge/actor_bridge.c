@@ -3577,6 +3577,16 @@ bool Lufia2DecompMenuFadeHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_ITEM_RECORD_STEPS)
 #include "item_record_clock.inc"
 #endif
+
+bool Lufia2DecompItemRecordHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_ITEM_RECORD_STEPS)
+    return (pc == 0x81f194u || pc == 0x81f19du) && hook == ActorBridgeItemRecordStep;
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
 static bool ActorBridgeFrameReturnSupported(const CpuState *cpu, uint32_t entry) {
     unsigned stack_limit = 0x1ff8u;
 #if defined(LUFIA2_HAVE_NATIVE_SELECT_RESUMPTIONS)
