@@ -55,7 +55,7 @@ static LUFIA2_ROM_NOINLINE uint16_t Lufia2DecompAddSubtract(Interp816 *registers
     return (uint16_t)sum & mask;
 }
 
-static void Lufia2DecompApplyOperand(Interp816 *registers, uint8_t opcode,
+void Lufia2DecompApplyOperand(Interp816 *registers, uint8_t opcode,
     uint16_t value, bool byte_operand) {
     const uint16_t mask = byte_operand ? 0xffu : 0xffffu;
     const uint16_t accumulator = registers->a & mask;
@@ -95,7 +95,7 @@ static void Lufia2DecompApplyOperand(Interp816 *registers, uint8_t opcode,
     registers->n = (result & (byte_operand ? 0x80u : 0x8000u)) != 0u;
 }
 
-static const Cart *Lufia2DecompPlainRomOpcode(const Interp816 *registers, uint32_t pc,
+const Cart *Lufia2DecompPlainRomOpcode(const Interp816 *registers, uint32_t pc,
     uint8_t opcode, unsigned length, unsigned *rom_offset) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \
     (defined(SNESRECOMP_REVERSE_DEBUG) && SNESRECOMP_REVERSE_DEBUG)
@@ -120,7 +120,7 @@ static const Cart *Lufia2DecompPlainRomOpcode(const Interp816 *registers, uint32
     return cart;
 }
 
-static uint16_t Lufia2DecompReadData(Interp816 *registers, uint32_t low, uint32_t high, bool wide) {
+uint16_t Lufia2DecompReadData(Interp816 *registers, uint32_t low, uint32_t high, bool wide) {
     if (!wide)
         return registers->read(registers->mem, low);
     uint16_t value;
@@ -130,7 +130,7 @@ static uint16_t Lufia2DecompReadData(Interp816 *registers, uint32_t low, uint32_
     return low_byte | ((uint16_t)registers->read(registers->mem, high) << 8);
 }
 
-static void Lufia2DecompWriteData(Interp816 *registers, uint32_t low, uint32_t high,
+void Lufia2DecompWriteData(Interp816 *registers, uint32_t low, uint32_t high,
     uint16_t value, bool wide) {
     if (wide && registers->write_word &&
         registers->write_word(registers->mem, low, high, value, false))
@@ -278,7 +278,7 @@ static bool Lufia2DecompIsMemoryOpcode(uint8_t opcode) {
     }
 }
 
-static bool Lufia2DecompIsWramByte(uint32_t address) {
+bool Lufia2DecompIsWramByte(uint32_t address) {
     const unsigned bank = address >> 16;
     return bank == 0x7eu || bank == 0x7fu ||
         ((bank & 0x7fu) < 0x40u && (address & 0xffffu) < 0x2000u);
@@ -308,7 +308,7 @@ static bool Lufia2DecompIsMemoryModifyOpcode(uint8_t opcode) {
     }
 }
 
-static void Lufia2DecompModifyWram(Interp816 *registers, uint8_t opcode,
+void Lufia2DecompModifyWram(Interp816 *registers, uint8_t opcode,
     uint32_t low, uint32_t high, bool wide) {
     uint16_t value = Lufia2DecompReadData(registers, low, high, wide);
     const bool bit_mask = (opcode & 7u) == 4u;

@@ -847,7 +847,7 @@ static int Lufia2DecompRunInventorySpriteSpan(Interp816 *registers, CpuState *cp
                 step_budget, step_count);
         if ((pc >= 0x828704u && pc <= 0x82889bu) || (pc >= 0x82898du && pc <= 0x828aa5u))
             return Lufia2DecompRunMenuCursorParentSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if ((pc >= 0x8293cfu && pc <= 0x829448u) || (pc >= 0x829971u && pc <= 0x8299f2u))
             return Lufia2DecompRunMenuPortraitSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
                 step_budget, step_count);

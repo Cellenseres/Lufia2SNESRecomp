@@ -1,6 +1,6 @@
 extern uint32_t g_interp816_cur_pc;
 
-static int Lufia2DecompRunReturn(
+int Lufia2DecompRunReturn(
     Interp816 *registers, uint32_t pc, uint8_t opcode, bool long_return,
     bool accumulator_8_bit, bool allow_index_8_bit) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \

@@ -1,4 +1,4 @@
-static bool Lufia2DecompIsDecompressSourceByte(const Cart *cart, uint32_t address) {
+bool Lufia2DecompIsDecompressSourceByte(const Cart *cart, uint32_t address) {
     if (Lufia2DecompIsWramByte(address)) return true;
     const unsigned offset = ((address >> 16) & 0x7fu) * 0x8000u + (address & 0x7fffu);
     return (address & 0x8000u) != 0u && offset < cart->romSize;

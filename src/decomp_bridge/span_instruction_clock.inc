@@ -11,13 +11,13 @@ static void Lufia2SpanAccountInstruction(CpuState *cpu, unsigned cycles) {
 }
 
 /* Preserve the bridge lookup read without charging it to guest time. */
-static void Lufia2SpanProbeOpcode(Interp816 *registers, uint32_t pc) {
+void Lufia2SpanProbeOpcode(Interp816 *registers, uint32_t pc) {
     s_interp_bus_timing_active = 0;
     (void)registers->read(registers->mem, pc);
     s_interp_bus_timing_active = 1;
 }
 
-static void Lufia2SpanFetch(Interp816 *registers, uint32_t pc, unsigned length, bool probe) {
+void Lufia2SpanFetch(Interp816 *registers, uint32_t pc, unsigned length, bool probe) {
     if (probe)
         Lufia2SpanProbeOpcode(registers, pc);
     (void)registers->read(registers->mem, pc);

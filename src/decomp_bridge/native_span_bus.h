@@ -1,0 +1,27 @@
+#ifndef LUFIA2_NATIVE_SPAN_BUS_H
+#define LUFIA2_NATIVE_SPAN_BUS_H
+
+#include "snes/cart.h"
+#include "snes/interp816.h"
+
+void Lufia2DecompApplyOperand(Interp816 *registers, uint8_t opcode,
+    uint16_t value, bool byte_operand);
+uint16_t Lufia2DecompReadData(Interp816 *registers, uint32_t low, uint32_t high, bool wide);
+void Lufia2DecompWriteData(Interp816 *registers, uint32_t low, uint32_t high,
+    uint16_t value, bool wide);
+void Lufia2DecompModifyWram(Interp816 *registers, uint8_t opcode,
+    uint32_t low, uint32_t high, bool wide);
+const Cart *Lufia2DecompPlainRomOpcode(const Interp816 *registers, uint32_t pc,
+    uint8_t opcode, unsigned length, unsigned *rom_offset);
+bool Lufia2DecompIsWramByte(uint32_t address);
+bool Lufia2DecompIsDecompressSourceByte(const Cart *cart, uint32_t address);
+int Lufia2DecompRunDirectCallWithWidths(
+    Interp816 *registers, uint32_t pc, uint8_t opcode, uint32_t target,
+    bool long_call, bool accumulator_8_bit, bool index_8_bit);
+int Lufia2DecompRunReturn(
+    Interp816 *registers, uint32_t pc, uint8_t opcode, bool long_return,
+    bool accumulator_8_bit, bool allow_index_8_bit);
+void Lufia2SpanFetch(Interp816 *registers, uint32_t pc, unsigned length, bool probe);
+void Lufia2SpanProbeOpcode(Interp816 *registers, uint32_t pc);
+
+#endif
