@@ -3,6 +3,9 @@
 #include <stdint.h>
 
 #include "cpu_state.h"
+#include "cpu_state_adapter.h"
+#include "battle_action_hooks.h"
+#include "action_clear_clock.h"
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_MAP_CLOCK) && defined(LUFIA2_HAVE_NATIVE_VEHICLE_TERRAIN)
 static void ActorBridgeVehicleTerrain(CpuState *cpu, uint32_t entry);
 static RecompReturn ActorBridgeTimedVehicleTerrain(CpuState *cpu);
@@ -259,42 +262,12 @@ static RecompReturn ActorBridgeFallback(
         cpu, entry_pc24, entry_pc24, frame->entry_s, frame->hrv);
 }
 
-static void ActorBridgeLoad(
-    const CpuState *cpu, Lufia2CpuState *out) {
-    out->accumulator = cpu->A;
-    out->x = cpu->X;
-    out->y = cpu->Y;
-    out->stack = cpu->S;
-    out->direct_page = cpu->D;
-    out->data_bank = cpu->DB;
-    out->program_bank = cpu->PB;
-    out->carry = cpu->_flag_C;
-    out->negative = cpu->_flag_N;
-    out->zero = cpu->_flag_Z;
-    out->accumulator_is_8_bit = cpu->m_flag;
-    out->index_is_8_bit = cpu->x_flag;
-    out->overflow = cpu->_flag_V;
-    out->decimal = cpu->_flag_D;
-    out->irq_disable = cpu->_flag_I;
+static void ActorBridgeLoad(const CpuState *cpu, Lufia2CpuState *out) {
+    Lufia2BridgeLoadCpuState(cpu, out);
 }
 
-static void ActorBridgeStore(
-    CpuState *cpu, const Lufia2CpuState *in) {
-    cpu->A = in->accumulator;
-    cpu->X = in->x;
-    cpu->Y = in->y;
-    cpu->S = in->stack;
-    cpu->D = in->direct_page;
-    cpu->DB = in->data_bank;
-    cpu->_flag_C = in->carry;
-    cpu->_flag_N = in->negative;
-    cpu->_flag_Z = in->zero;
-    cpu->m_flag = in->accumulator_is_8_bit;
-    cpu->x_flag = in->index_is_8_bit;
-    cpu->_flag_V = in->overflow;
-    cpu->_flag_D = in->decimal;
-    cpu->_flag_I = in->irq_disable;
-    cpu_mirrors_to_p(cpu);
+static void ActorBridgeStore(CpuState *cpu, const Lufia2CpuState *in) {
+    Lufia2BridgeStoreCpuState(cpu, in);
 }
 
 /* Inlined semantic children retain their caller bank between JSL/RTL frames. */
@@ -3230,8 +3203,17 @@ static bool ActorBridgeTimedStepSupported(const CpuState *cpu, uint32_t entry,
     return ActorBridgeTimedStepSupportedWindow(cpu, entry, stack_limit,
                                                wide_accumulator, 800u, 256u);
 }
-#include "fixed_span_clock.inc"
+#include "fixed_span_clock.h"
 #include "native_opcode_window.inc"
+#if defined(LUFIA2_HAVE_NATIVE_ACTION_RECORD_COPY_SPANS) || \
+    defined(LUFIA2_HAVE_NATIVE_ACTION_COPY_SPANS) || \
+    defined(LUFIA2_HAVE_NATIVE_ACTION_CLEAR_STEPS)
+bool Lufia2BridgeOpcodeWindowSupported(const CpuState *cpu, uint32_t entry, unsigned budget,
+    unsigned stack_limit, bool wide_accumulator, bool defer_hdma_init) {
+    return NativeOpcodeWindowWithDeferredHdmaSupported(cpu, entry, budget, stack_limit,
+                                                       wide_accumulator, defer_hdma_init);
+}
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_ACTOR_SCENE_VALUE_STEPS)
 #include "actor_scene_value_clock.inc"
 #endif
@@ -3289,23 +3271,14 @@ bool Lufia2DecompBattleCommandInputHookOwned(uint32_t pc, InterpPreOpcodeHook ho
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
 #include "frame_decision_clock.inc"
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_ACTION_CLEAR_STEPS)
-#include "action_clear_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_ACTION_COPY_SPANS)
-#include "action_copy_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_ACTION_RECORD_COPY_SPANS)
-#include "action_record_copy_clock.inc"
-#endif
 
 bool Lufia2DecompBattleActionCopyHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_ACTION_COPY_SPANS)
-    if (ActionCopyHookOwned(pc, hook))
+    if (Lufia2BattleActionWorkCopyHookOwned(pc, hook))
         return true;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_ACTION_RECORD_COPY_SPANS)
-    return ActionRecordCopyHookOwned(pc, hook);
+    return Lufia2BattleActionRecordCopyHookOwned(pc, hook);
 #else
     (void)pc;
     (void)hook;
@@ -5056,8 +5029,8 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
     static const uint32_t record_copy_entries[] = {0x85cdbbu, 0x85cde5u};
     for (unsigned i = 0u; i < sizeof record_copy_entries / sizeof record_copy_entries[0]; ++i)
         if (Lufia2DecompFrameRangeAllows(record_copy_entries[i], record_copy_entries[i] + 1u,
-                ActionRecordCopyHookOwned))
-            interp_bridge_set_pre_opcode_hook(record_copy_entries[i], ActorBridgeActionRecordCopySpan);
+                Lufia2BattleActionRecordCopyHookOwned))
+            interp_bridge_set_pre_opcode_hook(record_copy_entries[i], Lufia2BattleActionRecordCopyHook);
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_COMMAND_INPUT_STEPS)
@@ -5124,8 +5097,8 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
     static const uint32_t action_copy_entries[] = {0x85cd8fu, 0x85cd9eu};
     for (unsigned index = 0u; index < 2u; ++index) {
         const uint32_t entry = action_copy_entries[index];
-        if (Lufia2DecompFrameRangeAllows(entry, entry + 1u, ActionCopyHookOwned))
-            interp_bridge_set_pre_opcode_hook(entry, ActorBridgeActionCopySpan);
+        if (Lufia2DecompFrameRangeAllows(entry, entry + 1u, Lufia2BattleActionWorkCopyHookOwned))
+            interp_bridge_set_pre_opcode_hook(entry, Lufia2BattleActionWorkCopyHook);
     }
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_RESULT_STEPS)
@@ -5138,9 +5111,9 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_ACTION_CLEAR_STEPS)
     if (Lufia2DecompFrameRangeAllows(0x85ccd7u, 0x85ccd8u, Lufia2DecompActionClearStepHookOwned))
-        interp_bridge_set_pre_opcode_hook(0x85ccd7u, ActorBridgeActionClearStep);
+        interp_bridge_set_pre_opcode_hook(0x85ccd7u, Lufia2BattleActionClearHook);
     if (Lufia2DecompFrameRangeAllows(0x85ccecu, 0x85ccedu, Lufia2DecompActionClearStepHookOwned))
-        interp_bridge_set_pre_opcode_hook(0x85ccecu, ActorBridgeActionClearStep);
+        interp_bridge_set_pre_opcode_hook(0x85ccecu, Lufia2BattleActionClearHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SPRITE_OVERLAYS)
     if (Lufia2DecompFrameRangeAllows(0x81b680u, 0x81b681u, SpriteOverlayHookOwned))

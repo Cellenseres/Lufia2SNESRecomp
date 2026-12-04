@@ -1,6 +1,6 @@
 static bool ActionWorkHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_ACTION_COPY_SPANS)
-    if (ActionCopyHookOwned(pc, hook))
+    if (Lufia2BattleActionWorkCopyHookOwned(pc, hook))
         return true;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_ACTION_CLEAR_STEPS)

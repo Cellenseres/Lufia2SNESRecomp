@@ -55,7 +55,7 @@ static RecompReturn ActorBridgeTimedActionRecord(CpuState *cpu, unsigned kind) {
     bool (*owned)(uint32_t, InterpPreOpcodeHook) = NULL;
 #if defined(LUFIA2_HAVE_NATIVE_ACTION_RECORD_COPY_SPANS)
     if (kind)
-        owned = ActionRecordCopyHookOwned;
+        owned = Lufia2BattleActionRecordCopyHookOwned;
 #endif
     if (!interp_bridge_use_absolute_apu_timeline(rtl_apu_frame_timeline_active(),
             cart_has_sa1(g_snes->cart), rtl_apu_extended_frame_timing() &&

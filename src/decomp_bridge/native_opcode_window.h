@@ -2,6 +2,7 @@
 #define LUFIA2_NATIVE_OPCODE_WINDOW_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -9,6 +10,10 @@ extern "C" {
 
 /* Valid only within the SDK's current pre-opcode callback. */
 bool Lufia2DecompOpcodeWindowReady(void);
+
+struct CpuState;
+bool Lufia2BridgeOpcodeWindowSupported(const struct CpuState *cpu, uint32_t entry,
+    unsigned budget, unsigned stack_limit, bool wide_accumulator, bool defer_hdma_init);
 
 #ifdef __cplusplus
 }

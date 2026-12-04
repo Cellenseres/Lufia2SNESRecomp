@@ -1,4 +1,10 @@
+#ifndef LUFIA2_FIXED_SPAN_CLOCK_H
+#define LUFIA2_FIXED_SPAN_CLOCK_H
+
 #include <assert.h>
+#include "cpu_state.h"
+#include "frame_returns.h"
+#include "nmi_resume.h"
 
 typedef struct FixedSpanOpcode {
     uint16_t pc;
@@ -91,3 +97,5 @@ static void FixedSpanWrite(void *context, uint32_t address, uint8_t value) {
     if (!--clock->remaining)
         FinishFixedSpanOpcode(clock);
 }
+
+#endif
