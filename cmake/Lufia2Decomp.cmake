@@ -144,6 +144,8 @@ function(lufia2_add_decomp_bridge target snesrecomp_root)
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_command_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_scene_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_scene_hooks.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_diagnostic.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_diagnostic_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_inventory_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_turn_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_effect_hooks.c"

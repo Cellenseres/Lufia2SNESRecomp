@@ -28,6 +28,7 @@
 #include "battle_turn_hooks.h"
 #include "menu_inventory_hooks.h"
 #include "field_scene_hooks.h"
+#include "field_diagnostic.h"
 #include "game_session.h"
 #include "menu_span_timing.h"
 #include "menu_text_width.h"
@@ -12594,14 +12595,9 @@ RecompReturn Lufia2DecompBridge_869A71(CpuState *cpu) {
         0, Lufia2WorldMapReadTileClass, 2u, BATTLE_BRIDGE_M1X0, 0, 0x86, 0);
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_FIELD_DEVELOPER_CONTROLS_API) && defined(LUFIA2_CAVE_DIAGNOSTICS_API)
-static RecompReturn ActorBridgeFieldDiagnostic(CpuState *, uint32_t,
-    unsigned, ActorWholeFunction);
-#endif
-
 RecompReturn Lufia2DecompBridge_8EB142(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_FIELD_DEVELOPER_CONTROLS_API) && defined(LUFIA2_CAVE_DIAGNOSTICS_API)
-    return ActorBridgeFieldDiagnostic(cpu, 0x8eb142u, 2u, Lufia2FieldConsumePressedLow);
+    return Lufia2TimedFieldDiagnostic(cpu, LUFIA2_FIELD_DIAGNOSTIC_PRESSED_LOW);
 #else
     if (cpu->PB != 0x8eu || !cpu->m_flag ||
         cpu->x_flag || cpu->D != 0u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
@@ -12614,7 +12610,7 @@ RecompReturn Lufia2DecompBridge_8EB142(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_8EB149(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_FIELD_DEVELOPER_CONTROLS_API) && defined(LUFIA2_CAVE_DIAGNOSTICS_API)
-    return ActorBridgeFieldDiagnostic(cpu, 0x8eb149u, 3u, Lufia2FieldConsumePressedHigh);
+    return Lufia2TimedFieldDiagnostic(cpu, LUFIA2_FIELD_DIAGNOSTIC_PRESSED_HIGH);
 #else
     if (cpu->PB != 0x8eu || !cpu->m_flag ||
         cpu->x_flag || cpu->D != 0u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
@@ -20444,13 +20440,9 @@ RecompReturn Lufia2DecompBridge_82C0AC(CpuState *cpu) {
 }
 
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_FIELD_DEVELOPER_CONTROLS_API) && defined(LUFIA2_CAVE_DIAGNOSTICS_API)
-#include "field_diagnostic_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_8EB134(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_FIELD_DEVELOPER_CONTROLS_API) && defined(LUFIA2_CAVE_DIAGNOSTICS_API)
-    return ActorBridgeFieldDiagnostic(cpu, 0x8eb134u, 0u, Lufia2FieldConsumeSecondPadHigh);
+    return Lufia2TimedFieldDiagnostic(cpu, LUFIA2_FIELD_DIAGNOSTIC_SECOND_PAD_HIGH);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x8eb134u);
@@ -20459,7 +20451,7 @@ RecompReturn Lufia2DecompBridge_8EB134(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_8EB13B(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_FIELD_DEVELOPER_CONTROLS_API) && defined(LUFIA2_CAVE_DIAGNOSTICS_API)
-    return ActorBridgeFieldDiagnostic(cpu, 0x8eb13bu, 1u, Lufia2FieldConsumeSecondPadLow);
+    return Lufia2TimedFieldDiagnostic(cpu, LUFIA2_FIELD_DIAGNOSTIC_SECOND_PAD_LOW);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x8eb13bu);
@@ -20468,7 +20460,7 @@ RecompReturn Lufia2DecompBridge_8EB13B(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_8EB23F(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_FIELD_DEVELOPER_CONTROLS_API) && defined(LUFIA2_CAVE_DIAGNOSTICS_API)
-    return ActorBridgeFieldDiagnostic(cpu, 0x8eb23fu, 4u, Lufia2CaveDrawDiagnosticValue);
+    return Lufia2TimedFieldDiagnostic(cpu, LUFIA2_FIELD_DIAGNOSTIC_DRAW_VALUE);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x8eb23fu);
@@ -20477,7 +20469,7 @@ RecompReturn Lufia2DecompBridge_8EB23F(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_8EB275(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_FIELD_DEVELOPER_CONTROLS_API) && defined(LUFIA2_CAVE_DIAGNOSTICS_API)
-    return ActorBridgeFieldDiagnostic(cpu, 0x8eb275u, 5u, Lufia2CaveDivideDiagnosticCoordinate);
+    return Lufia2TimedFieldDiagnostic(cpu, LUFIA2_FIELD_DIAGNOSTIC_DIVIDE_COORDINATE);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x8eb275u);
@@ -20486,7 +20478,7 @@ RecompReturn Lufia2DecompBridge_8EB275(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_8EB150(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_FIELD_DEVELOPER_CONTROLS_API) && defined(LUFIA2_CAVE_DIAGNOSTICS_API)
-    return ActorBridgeFieldDiagnostic(cpu, 0x8eb150u, 6u, Lufia2CaveDrawDiagnostics);
+    return Lufia2TimedFieldDiagnostic(cpu, LUFIA2_FIELD_DIAGNOSTIC_DRAW_MAP);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x8eb150u);
@@ -20495,7 +20487,7 @@ RecompReturn Lufia2DecompBridge_8EB150(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_8584C6(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_FIELD_DEVELOPER_CONTROLS_API) && defined(LUFIA2_CAVE_DIAGNOSTICS_API)
-    return ActorBridgeFieldDiagnostic(cpu, 0x8584c6u, 7u, Lufia2FieldDrawDiagnosticSpriteGrid);
+    return Lufia2TimedFieldDiagnostic(cpu, LUFIA2_FIELD_DIAGNOSTIC_DRAW_SPRITE_GRID);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x8584c6u);
@@ -20504,7 +20496,7 @@ RecompReturn Lufia2DecompBridge_8584C6(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_8EB0D4(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_FIELD_DEVELOPER_CONTROLS_API) && defined(LUFIA2_CAVE_DIAGNOSTICS_API)
-    return ActorBridgeDeveloperControls(cpu);
+    return Lufia2TimedFieldDiagnostic(cpu, LUFIA2_FIELD_DIAGNOSTIC_DEVELOPER_CONTROLS);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x8eb0d4u);
