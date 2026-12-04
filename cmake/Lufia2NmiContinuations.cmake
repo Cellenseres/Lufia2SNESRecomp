@@ -5126,6 +5126,7 @@ function(lufia2_add_nmi_continuations target core_root)
                     "#include <stdint.h>\n#include \"decomp_bridge/frame_returns.h\"\nstatic int s_frame_return_auto_quiescent;\nstatic int s_frame_return_batch_allowed;\nstatic unsigned s_frame_return_poll_opcode_budget;\nstatic int s_frame_return_interrupt_blocked = 1;\nstatic void Lufia2DecompFrameReturnContinue(long *, int, uint64_t *, uint64_t *);\n")
                 string(APPEND _timing_suffix
                     "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/frame_return_cycles.inc\"\n")
+                list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_frame_poll_idle.c")
                 if(_native_fade_wait)
                     string(APPEND _timing_suffix "\n#define LUFIA2_HAVE_NATIVE_FADE_WAIT 1\n")
                 endif()
@@ -5142,8 +5143,14 @@ function(lufia2_add_nmi_continuations target core_root)
                     string(APPEND _timing_suffix "\n#define LUFIA2_HAVE_NATIVE_SCENE_WAITS 1\n")
                 endif()
                 if(_native_fade_wait OR _native_battle_wait OR _native_field_waits OR _native_scene_waits)
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_wait.inc\"\n")
+                    string(PREPEND _text "#define LUFIA2_HAVE_NATIVE_WAIT_RUNTIME 1\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_wait_runner.c")
+                    set(_native_wait_definitions "${_definitions}")
+                    list(FILTER _native_wait_definitions INCLUDE REGEX
+                        "^LUFIA2_HAVE_NATIVE_(FADE_WAIT|BATTLE_WAIT|FIELD_WAITS|COUNTER_WAIT|SCENE_WAITS)=1$")
+                    set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_wait_runner.c"
+                        APPEND PROPERTY COMPILE_DEFINITIONS
+                            "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:${_native_wait_definitions}>")
                 endif()
                 if(_sound_clock_barriers)
                     string(APPEND _timing_suffix
@@ -5212,6 +5219,9 @@ function(lufia2_add_nmi_continuations target core_root)
                 get_property(_beam_hold_query GLOBAL PROPERTY SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY)
                 if(_beam_hold_query)
                     string(PREPEND _text "#define SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY 1\n")
+                    set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_frame_poll_idle.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_wait_runner.c"
+                        APPEND PROPERTY COMPILE_DEFINITIONS SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY=1)
                 endif()
                 if("LUFIA2_HAVE_NATIVE_FIELD_MAP_CLOCK=1" IN_LIST _definitions OR
                    "LUFIA2_HAVE_NATIVE_ACTOR_SLOT_TRAVERSAL=1" IN_LIST _definitions)
