@@ -5646,7 +5646,41 @@ function(lufia2_add_nmi_continuations target core_root)
                 endif()
                 if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls AND _nmi_restore_width)
                     string(PREPEND _text
-                        "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_CALLBACKS 1\nstatic bool Lufia2DecompDirectNmiContinuationAvailable(void);\nstatic int Lufia2DecompRunDirectNmiCallbacks(CpuState *, uint32_t *, long *);\n")
+                        "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_CALLBACKS 1\nstatic bool Lufia2DecompDirectNmiContinuationAvailable(void);\n#include \"decomp_bridge/nmi_callback_sequence.h\"\n")
+                    set(_nmi_sequence "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_callback_sequence.c")
+                    list(APPEND _result "${_nmi_sequence}")
+                    # Match the capabilities selected for the generated interpreter bridge.
+                    set(_nmi_sequence_definitions)
+                    foreach(_feature IN ITEMS
+                        DIRECT_NMI_BATTLE_MESSAGE
+                        NATIVE_BATTLE_CONTROL_STEPS
+                        NATIVE_BATTLE_NMI_CALLBACKS
+                        NATIVE_BATTLE_TIMER_CALLS
+                        NATIVE_NMI_CALLBACK_BOUNDARIES
+                        NATIVE_NMI_CHILD_BOUNDARIES
+                        NATIVE_NMI_CONTROL_STEPS
+                        NATIVE_NMI_DISPLAY_CLOCK
+                        NATIVE_NMI_DMA_SETUP
+                        NATIVE_NMI_JOYPAD_GATE
+                        NATIVE_NMI_LISTED_DMA_PREPARE
+                        NATIVE_NMI_PAD_STEPS
+                        NATIVE_NMI_RESTORE_CLOCK
+                        NATIVE_NMI_SCROLL_FINISH
+                        NATIVE_NMI_SCROLL_FRONTS
+                        NATIVE_NMI_SCROLL_PAIRS
+                        NATIVE_NMI_TILEMAP_LOADS
+                        NATIVE_NMI_TILEMAP_STEPS
+                        NATIVE_NMI_UPLOAD_CHECKS
+                        NATIVE_RIPPLE_WORD_PHASES
+                        NATIVE_RIPPLE_WORD_STEPS
+                        NATIVE_SCREEN_FADE_REQUEST
+                        NATIVE_SCREEN_FADE_STEPS)
+                        if("${_text}${_timing_suffix}" MATCHES "#define LUFIA2_HAVE_${_feature} 1[\n\r]")
+                            list(APPEND _nmi_sequence_definitions "LUFIA2_HAVE_${_feature}=1")
+                        endif()
+                    endforeach()
+                    set_property(SOURCE "${_nmi_sequence}" APPEND PROPERTY COMPILE_DEFINITIONS
+                        "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:${_nmi_sequence_definitions}>")
                     set(_callback_rts "        if (is_ret && !yield_pc && !stop_on_rti) {")
                     string(FIND "${_text}" "${_callback_rts}" _position)
                     if(_position LESS 0)
@@ -5704,8 +5738,6 @@ function(lufia2_add_nmi_continuations target core_root)
                 endif()
                 if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls AND
                    _nmi_restore_width AND _nmi_restore_clock)
-                    string(PREPEND _text
-                        "#include \"cpu_state.h\"\nstatic bool Lufia2DecompRunDirectNmiReturn(CpuState *, uint32_t *, long *);\n")
                     set(_nmi_redirect [=[
                 Lufia2DecompFrameReturnContinue(&steps, auto_quiescent,
                     &progress_write_epoch, &progress_dynamic_epoch);
@@ -5726,7 +5758,7 @@ function(lufia2_add_nmi_continuations target core_root)
                     const uint32_t resume_pc = 0x800000u | in.pc;
                     uint32_t restore_pc = resume_pc;
                     long restore_steps = steps + 1;
-                    if (Lufia2DecompRunDirectNmiReturn(cpu, &restore_pc, &restore_steps))
+                    if (Lufia2BridgeRunDirectNmiReturn(cpu, &restore_pc, &restore_steps))
                         return 1;
                     if (restore_pc != resume_pc) {
                         sync_cpu_to_interp(cpu, &in);
