@@ -1,3 +1,8 @@
+#include "battle_color_hdma_spans.h"
+
+#include "battle_effect_commands.h"
+#include "native_span_support.h"
+
 static void WaveAdvanceIndex(Interp816 *registers, CpuState *cpu,
                              uint32_t pc, uint16_t *index, bool probe) {
     Lufia2SpanFetch(registers, pc, 1u, probe);
@@ -9,19 +14,18 @@ static void WaveAdvanceIndex(Interp816 *registers, CpuState *cpu,
 
 static void WaveFrameProgress(CpuState *cpu, uint64_t *dynamic_epoch,
                               uint64_t *write_epoch, long instruction, long *progress) {
-    if (*dynamic_epoch != s_interp_dynamic_progress_epoch ||
-        *write_epoch != g_interp_bridge_write_epoch)
+    if (Lufia2SpanProgressChanged(*dynamic_epoch, *write_epoch))
         *progress = instruction;
     // NMI keeps its existing threshold and exit flushes.
     if (!g_snes->inNmi)
         Lufia2SpanSyncProgress(cpu, dynamic_epoch, write_epoch);
     else {
-        *dynamic_epoch = s_interp_dynamic_progress_epoch;
-        *write_epoch = g_interp_bridge_write_epoch;
+        *dynamic_epoch = *lufia2_native_span_timing.read_epoch;
+        *write_epoch = *lufia2_native_span_timing.write_epoch;
     }
 }
 
-static int Lufia2DecompRunWaveFrame(Interp816 *registers, CpuState *cpu,
+int Lufia2DecompRunWaveFrame(Interp816 *registers, CpuState *cpu,
                                    uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch,
                                    uint64_t write_epoch, long *tail_steps) {
     if (pc == 0x85aeb0u || pc == 0x85a76du)
@@ -34,7 +38,7 @@ static int Lufia2DecompRunWaveFrame(Interp816 *registers, CpuState *cpu,
         registers->sp > (begin ? 0x1fffu : 0x1ffcu) || (!begin && registers->db != 0x85u) ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
         !Lufia2DecompFrameRangeQuiet(pc, pc + (begin ? 12u : 28u)) ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < (begin ? 24u : 45u))
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < (begin ? 24u : 45u))
         return 0;
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, begin ? 12u : 28u, &offset);
@@ -155,13 +159,13 @@ static inline void WaveLoadPattern(Interp816 *registers, CpuState *cpu, uint32_t
 static inline bool WaveAddScroll(Interp816 *registers, CpuState *cpu, uint32_t pc,
                                  bool probe, bool auto_quiescent) {
     Lufia2SpanFetch(registers, pc, 3u, probe);
-    const uint64_t read_epoch = s_interp_dynamic_progress_epoch;
+    const uint64_t read_epoch = *lufia2_native_span_timing.read_epoch;
     const uint16_t base = Lufia2DecompReadData(registers, 0x85059eu, 0x85059fu, true);
     Lufia2DecompApplyOperand(registers, 0x69u, base, false);
     Lufia2SpanAccountInstruction(cpu, 5u);
-    const bool flush = auto_quiescent && s_interp_dynamic_progress_epoch != read_epoch;
+    const bool flush = auto_quiescent && *lufia2_native_span_timing.read_epoch != read_epoch;
     if (flush)
-        bridge_apu_flush(cpu);
+        Lufia2SpanFlushApu(cpu);
     return flush;
 }
 
@@ -172,7 +176,7 @@ static inline void WaveStoreWord(Interp816 *registers, CpuState *cpu, uint32_t p
     Lufia2DecompWriteData(registers, destination, destination + 1u, registers->a, true);
     Lufia2SpanAccountInstruction(cpu, 6u);
     if (auto_quiescent)
-        bridge_apu_flush(cpu);
+        Lufia2SpanFlushApu(cpu);
 }
 
 typedef struct WaveWordSpan {
@@ -197,7 +201,7 @@ static void WaveWordStep(WaveWordSpan *span, Interp816 *registers,
     registers->pc = next;
 }
 
-static int Lufia2DecompRunWaveWordContinuation(Interp816 *registers, CpuState *cpu,
+static int RunWaveWordContinuation(Interp816 *registers, CpuState *cpu,
                             uint32_t pc, uint8_t opcode, bool auto_quiescent,
                             unsigned step_budget, long *tail_steps) {
     static const uint8_t entries[] = {0, 2, 5, 6, 9, 13, 15, 16, 17, 18, 19, 22, 24, 27, 30};
@@ -221,7 +225,7 @@ static int Lufia2DecompRunWaveWordContinuation(Interp816 *registers, CpuState *c
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     if (!cart || memcmp(cart->rom + offset, s_wave_word_code + entry, length))
         return 0;
-    WaveWordSpan span = {0, 0, 0, (unsigned)BufferSpanCycleBudget(cpu, s_lle_master_deadline), step_budget};
+    WaveWordSpan span = {0, 0, 0, (unsigned)BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline), step_budget};
     switch (entry) {
     case 0: goto widen_accumulator;
     case 2: goto load_pattern;
@@ -334,7 +338,7 @@ finished:
     return (int)span.cycles;
 }
 
-static int Lufia2DecompRunWaveHdmaFill(Interp816 *registers, CpuState *cpu,
+int Lufia2DecompRunWaveHdmaFill(Interp816 *registers, CpuState *cpu,
                             uint32_t pc, uint8_t opcode, bool auto_quiescent,
                             unsigned step_budget, long *tail_steps) {
     if (pc != 0x85ae74u || opcode != 0xc2u || registers->e || !registers->mf ||
@@ -343,10 +347,10 @@ static int Lufia2DecompRunWaveHdmaFill(Interp816 *registers, CpuState *cpu,
         registers->irqWanted || (registers->x & 1u) || registers->x >= 0x0160u ||
         (registers->y & 1u) || registers->y >= 0x0040u ||
         !Lufia2DecompFrameRangeQuiet(pc, pc + 32u))
-        return Lufia2DecompRunWaveWordContinuation(registers, cpu, pc, opcode,
+        return RunWaveWordContinuation(registers, cpu, pc, opcode,
             auto_quiescent, step_budget, tail_steps);
 
-    const uint64_t room = BufferSpanCycleBudget(cpu, s_lle_master_deadline) / 46u;
+    const uint64_t room = BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) / 46u;
     unsigned count = room < 8u ? (unsigned)room : 8u;
     const unsigned remaining = (0x0160u - registers->x) / 2u;
     if (count > step_budget / 15u)
@@ -354,7 +358,7 @@ static int Lufia2DecompRunWaveHdmaFill(Interp816 *registers, CpuState *cpu,
     if (count > remaining)
         count = remaining;
     if (!count)
-        return Lufia2DecompRunWaveWordContinuation(registers, cpu, pc, opcode,
+        return RunWaveWordContinuation(registers, cpu, pc, opcode,
             auto_quiescent, step_budget, tail_steps);
 
     unsigned offset;
@@ -411,4 +415,69 @@ static int Lufia2DecompRunWaveHdmaFill(Interp816 *registers, CpuState *cpu,
         *tail_steps = auto_quiescent ? (reset_phase ? 10 : 9) : initial_steps + (long)instructions - 1;
     }
     return (int)cycles;
+}
+
+int Lufia2DecompRunBattleHdmaCallFrame(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+                                   uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    const bool returning = pc == 0x8192e7u;
+    if ((!returning && pc != 0x8192dfu) || opcode != (returning ? 0x7au : 0x5au) ||
+        registers->e || !registers->mf || registers->xf ||
+        registers->sp < (returning ? 0x1f00u : 0x1f05u) ||
+        registers->sp > (returning ? 0x1ffbu : 0x1fffu) ||
+        registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < (returning ? 11u : 18u))
+        return 0;
+
+    unsigned offset;
+    const unsigned length = returning ? 2u : 8u;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
+    const char *signature = returning ? "\x60" : "\x4b\xf4\xe6\x92\xdc\x9b\x12";
+    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+        return 0;
+
+    Lufia2SpanFetch(registers, pc, 1u, false);
+    if (returning) {
+        uint16_t y = registers->read(registers->mem, ++registers->sp);
+        y |= (uint16_t)registers->read(registers->mem, ++registers->sp) << 8;
+        Lufia2DecompApplyOperand(registers, 0xa0u, y, false);
+        Lufia2SpanAccountInstruction(cpu, 5u);
+        const bool pull_progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
+        Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
+
+        Lufia2SpanNearReturn(registers, cpu, 0x8192e8u);
+        *tail_steps = Lufia2SpanReadProgressChanged(dynamic_epoch) ? 0 : pull_progress ? 1 : -1;
+        Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
+        return 11;
+    }
+
+    registers->write(registers->mem, registers->sp--, (uint8_t)(registers->y >> 8));
+    registers->write(registers->mem, registers->sp--, (uint8_t)registers->y);
+    Lufia2SpanAccountInstruction(cpu, 4u);
+    long progress = Lufia2SpanProgressChanged(dynamic_epoch, write_epoch)
+        ? 1 : 0;
+    Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
+
+    Lufia2SpanFetch(registers, pc + 1u, 1u, true);
+    registers->write(registers->mem, registers->sp--, registers->k);
+    Lufia2SpanAccountInstruction(cpu, 3u);
+    if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
+        progress = 2;
+    Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
+
+    Lufia2SpanFetch(registers, pc + 2u, 3u, true);
+    registers->write(registers->mem, registers->sp--, 0x92u);
+    registers->write(registers->mem, registers->sp--, 0xe6u);
+    Lufia2SpanAccountInstruction(cpu, 5u);
+    if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
+        progress = 3;
+    Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
+
+    Lufia2SpanFetch(registers, pc + 5u, 3u, true);
+    registers->pc = Lufia2DecompReadData(registers, 0x129bu, 0x129cu, true);
+    registers->k = registers->read(registers->mem, 0x129du);
+    registers->cyclesUsed = 6u;
+    Lufia2SpanAccountInstruction(cpu, 6u);
+    *tail_steps = Lufia2SpanReadProgressChanged(dynamic_epoch) ? 0 : progress ? 4 - progress : -3;
+    Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
+    return 18;
 }
