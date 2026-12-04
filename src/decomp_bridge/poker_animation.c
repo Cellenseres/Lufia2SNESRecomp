@@ -12,7 +12,7 @@ static bool AppendPokerAnimationPhase(PokerTimedSpan *clock, uint16_t pc,
     const CpuState *cpu = clock->call.cpu;
     for (;;) {
         const MinigameTimingPhase *phase = Lufia2FindPokerAnimationPhase(pc);
-        if (!phase || phase->count + !!phase->branch > POKER_TIMING_CAPACITY - clock->span.count)
+        if (!phase || phase->count + !!phase->branch > clock->capacity - clock->span.count)
             return false;
         if (pc == 0xc73au || pc == 0xc73fu) {
             const unsigned hand = pc == 0xc73au ? 3u : card_index / 10u;
@@ -104,6 +104,9 @@ RecompReturn Lufia2TimedPokerAnimation(CpuState *cpu, uint32_t entry) {
     case 0x84c794u: run = Lufia2PokerWaitForInput; break;
     default: run = NULL; break;
     }
-    return Lufia2RunPokerTimedSpan(cpu, entry, run, PreparePokerAnimation);
+    FixedSpanOpcode opcodes[256u];
+    PokerTimedSpan clock = {.opcodes = opcodes, .capacity = sizeof opcodes / sizeof *opcodes,
+                            .prepare = PreparePokerAnimation};
+    return Lufia2RunPokerTimedSpan(cpu, entry, run, &clock);
 }
 #endif

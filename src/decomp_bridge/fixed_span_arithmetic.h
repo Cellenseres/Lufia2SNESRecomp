@@ -1,4 +1,10 @@
-static void SpecialArithmeticWait(void *context, Lufia2CpuState *state, uint32_t pc) {
+#ifndef LUFIA2_FIXED_SPAN_ARITHMETIC_H
+#define LUFIA2_FIXED_SPAN_ARITHMETIC_H
+
+#include "fixed_span_clock.h"
+#include "lufia2/execution.h"
+
+static inline void Lufia2FixedSpanArithmeticWait(void *context, Lufia2CpuState *state, uint32_t pc) {
     FixedSpanClock *span = context;
     (void)state;
     assert(span->index < span->count && !span->remaining);
@@ -13,3 +19,5 @@ static void SpecialArithmeticWait(void *context, Lufia2CpuState *state, uint32_t
     }
     FinishFixedSpanOpcode(span);
 }
+
+#endif

@@ -13,6 +13,7 @@
 #include "card_table_hooks.h"
 #include "card_table_outcome.h"
 #include "poker_hooks.h"
+#include "fixed_span_arithmetic.h"
 #include "wram_words.h"
 #include "menu_interaction_hooks.h"
 #include "text_hooks.h"
@@ -19043,13 +19044,9 @@ RecompReturn Lufia2DecompBridge_84D016(CpuState *cpu) {
 }
 
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_POKER_RUN)
-#include "poker_run_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84B827(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_POKER_RUN)
-    return ActorBridgePokerRun(cpu, 0x84b827u, Lufia2PokerRun);
+    return Lufia2TimedPokerRun(cpu, 0x84b827u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84b827u);
@@ -19199,10 +19196,6 @@ RecompReturn Lufia2DecompBridge_84A39B(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && (defined(LUFIA2_HAVE_NATIVE_SPECIAL_ARITHMETIC) || defined(LUFIA2_HAVE_NATIVE_POKER_PLAYER))
-#include "arithmetic_wait_clock.inc"
-#endif
-
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SPECIAL_ARITHMETIC)
 #include "special_arithmetic_clock.inc"
 #endif
@@ -19244,13 +19237,9 @@ RecompReturn Lufia2DecompBridge_84CEB3(CpuState *cpu) {
 }
 
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_POKER_PLAYER)
-#include "poker_player_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84C028(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_POKER_PLAYER)
-    return ActorBridgePokerPlayer(cpu, 0x84c028u, Lufia2PokerTakePlayerTurn);
+    return Lufia2TimedPokerPlayer(cpu, 0x84c028u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84c028u);
@@ -19259,7 +19248,7 @@ RecompReturn Lufia2DecompBridge_84C028(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84A607(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_POKER_PLAYER)
-    return ActorBridgePokerPlayer(cpu, 0x84a607u, Lufia2SpecialMenuSendSound);
+    return Lufia2TimedPokerPlayer(cpu, 0x84a607u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84a607u);

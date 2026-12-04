@@ -155,7 +155,7 @@ static RecompReturn ActorBridgeSpecialArithmetic(CpuState *cpu, uint32_t entry) 
     SpecialArithmeticClock clock = {0};
     if (!PrepareSpecialArithmeticClock(&clock, cpu, entry)) return ActorBridgeFallback(cpu, &frame, entry);
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span,
-        SpecialArithmeticWait, &clock.span};
+        Lufia2FixedSpanArithmeticWait, &clock.span};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
     Lufia2ExecutionResult result;

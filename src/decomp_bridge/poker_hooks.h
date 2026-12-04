@@ -6,4 +6,7 @@
 RecompReturn Lufia2TimedPokerStake(CpuState *cpu, uint32_t entry);
 RecompReturn Lufia2TimedPokerAnimation(CpuState *cpu, uint32_t entry);
 
+RecompReturn Lufia2TimedPokerRun(CpuState *cpu, uint32_t entry);
+RecompReturn Lufia2TimedPokerPlayer(CpuState *cpu, uint32_t entry);
+
 #endif

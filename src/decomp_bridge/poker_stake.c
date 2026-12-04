@@ -18,7 +18,7 @@ static bool AppendPokerStakePhase(PokerTimedSpan *clock, uint16_t pc,
     const CpuState *cpu = clock->call.cpu;
     for (;;) {
         const MinigameTimingPhase *phase = Lufia2FindPokerStakePhase(pc);
-        if (!phase || phase->count + !!phase->branch > POKER_TIMING_CAPACITY - clock->span.count)
+        if (!phase || phase->count + !!phase->branch > clock->capacity - clock->span.count)
             return false;
         if (pc == 0xbf0bu)
             projection.seat = 1u;
@@ -152,6 +152,9 @@ RecompReturn Lufia2TimedPokerStake(CpuState *cpu, uint32_t entry) {
 #endif
     default: run = NULL; break;
     }
-    return Lufia2RunPokerTimedSpan(cpu, entry, run, PreparePokerStake);
+    FixedSpanOpcode opcodes[256u];
+    PokerTimedSpan clock = {.opcodes = opcodes, .capacity = sizeof opcodes / sizeof *opcodes,
+                            .prepare = PreparePokerStake};
+    return Lufia2RunPokerTimedSpan(cpu, entry, run, &clock);
 }
 #endif
