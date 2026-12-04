@@ -21,6 +21,10 @@ static inline bool NativeSpanStepAllowed(const NativeSpanState *span, const CpuS
          (!deadline || cpu->master_cycles < deadline)));
 }
 
+static inline long Lufia2SpanStepsSinceProgress(long previous_steps, long span_tail_steps) {
+    return span_tail_steps < 0 ? previous_steps - span_tail_steps : span_tail_steps;
+}
+
 void NativeSpanStep(NativeSpanState *span, Interp816 *registers,
                            CpuState *cpu, unsigned cycles, uint16_t next);
 

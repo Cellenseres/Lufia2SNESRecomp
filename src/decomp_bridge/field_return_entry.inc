@@ -1750,7 +1750,7 @@ static bool RunDirectSpan(CpuState *cpu, uint32_t *pc, uint8_t opcode, long *ste
     }
     *write_epoch = g_interp_bridge_write_epoch;
     *dynamic_epoch = s_interp_dynamic_progress_epoch;
-    *steps = (tail_steps < 0 ? *steps - tail_steps : tail_steps) + 1;
+    *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps) + 1;
     sync_interp_to_cpu(&registers, cpu);
     *pc = ((uint32_t)registers.k << 16) | registers.pc;
     return true;
@@ -2040,7 +2040,7 @@ static bool RunDirectMenuButtonsMasks(CpuState *cpu, uint32_t *pc, long *steps,
         }
         *write_epoch = g_interp_bridge_write_epoch;
         *dynamic_epoch = s_interp_dynamic_progress_epoch;
-        *steps = (tail_steps < 0 ? *steps - tail_steps : tail_steps) + 1;
+        *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps) + 1;
         sync_interp_to_cpu(&registers, cpu);
         *pc = ((uint32_t)registers.k << 16) | registers.pc;
         if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
@@ -2953,7 +2953,7 @@ static bool RunDirectBattleEffectCommandTail(CpuState *cpu, uint32_t *pc, long *
         }
         *write_epoch = g_interp_bridge_write_epoch;
         *dynamic_epoch = s_interp_dynamic_progress_epoch;
-        *steps = (tail_steps < 0 ? *steps - tail_steps : tail_steps) + 1;
+        *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps) + 1;
         sync_interp_to_cpu(&registers, cpu);
         *pc = ((uint32_t)registers.k << 16) | registers.pc;
         if (FinishDirectWait(cpu, *pc, *steps, step_cap, result))
@@ -5669,7 +5669,7 @@ static int RunDirectPaletteCounterSpan(Interp816 *registers, CpuState *cpu, uint
         break;
     }
     if (cycles)
-        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+        *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
     return cycles;
 }
 
@@ -7060,17 +7060,6 @@ static bool ResumeDirectBattleDecelerationVector(CpuState *, uint32_t *, long *,
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN) && defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE) && \
     defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS) && \
     defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_SLOT_STEPS)
-static int RunDirectBattleMotionSetup(Interp816 *registers, CpuState *cpu, uint32_t site, uint8_t opcode,
-    uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
-    if ((site != 0x81a69au && site != 0x81a6c6u) || budget < 8u)
-        return 0;
-    long tail_steps;
-    const int cycles = Lufia2DecompRunBattleEffectDisplacementSetup(registers, cpu, site, opcode,
-        dynamic_epoch, write_epoch, &tail_steps);
-    if (cycles)
-        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
-    return cycles;
-}
 
 static bool RunDirectBattleActorMotion(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
@@ -7099,7 +7088,7 @@ static bool RunDirectBattleActorMotion(CpuState *cpu, uint32_t *pc, long *steps,
             opcode == 0x60u || opcode == 0x6bu || opcode == 0x40u)
             return false;
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
-            write_epoch, dynamic_epoch, RunDirectBattleMotionSetup);
+            write_epoch, dynamic_epoch, Lufia2DecompRunBattleMotionSetup);
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }
@@ -7155,7 +7144,7 @@ static int RunDirectBattleActorPackedSpan(Interp816 *registers, CpuState *cpu, u
         cycles = Lufia2DecompRunBattleEffectPackedFields(registers, cpu, site, opcode,
             dynamic_epoch, write_epoch, &tail_steps);
     if (cycles)
-        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+        *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
     return cycles;
 }
 
@@ -7360,7 +7349,7 @@ static int RunDirectBattleScriptMode(Interp816 *registers, CpuState *cpu, uint32
     const int cycles = Lufia2DecompRunBattleEffectSetMode(registers, cpu, site, opcode,
         dynamic_epoch, write_epoch, &tail_steps);
     if (cycles)
-        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+        *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
     return cycles;
 }
 
@@ -7370,7 +7359,7 @@ static int RunDirectBattleScriptPortraitCopy(Interp816 *registers, CpuState *cpu
     const int cycles = Lufia2DecompRunBattleWramPort(registers, cpu, site, opcode,
         dynamic_epoch, write_epoch, budget, &tail_steps);
     if (cycles)
-        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+        *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
     return cycles;
 }
 
@@ -7402,7 +7391,7 @@ static int RunDirectBattleBrightnessSpan(Interp816 *registers, CpuState *cpu, ui
         : Lufia2DecompRunBattleColorScale(registers, cpu, site, opcode,
             dynamic_epoch, write_epoch, budget, &tail_steps);
     if (cycles)
-        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+        *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
     return cycles;
 }
 
@@ -8523,7 +8512,7 @@ static int RunDirectWorldMenuIdle(Interp816 *registers, CpuState *cpu, uint32_t 
     const int cycles = Lufia2DecompRunWorldMenuIdle(registers, cpu, site, opcode,
         dynamic_epoch, write_epoch, &tail_steps);
     if (cycles)
-        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+        *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
     return cycles;
 }
 
@@ -14477,7 +14466,7 @@ static int RunDirectMenuWindowStringBatch(Interp816 *registers, CpuState *cpu, u
         break;
     }
     if (cycles)
-        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+        *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
     return cycles;
 }
 #endif
@@ -14628,35 +14617,6 @@ static bool ResumeDirectMenuWindowRequestReturn(CpuState *cpu, uint32_t *pc, lon
 #endif
 
 #if defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
-static int RunDirectBattleSpriteBatch(Interp816 *registers, CpuState *cpu, uint32_t site,
-    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
-    long tail_steps;
-    int cycles = 0;
-    switch (site) {
-    case 0x81b5c4u: case 0x81b67fu:
-        cycles = Lufia2DecompRunBattleSpriteEdges(registers, cpu, site, opcode,
-            dynamic_epoch, write_epoch, &tail_steps);
-        break;
-    case 0x81b5a3u: case 0x81b5b2u: case 0x81b5c1u:
-        if (budget >= (site == 0x81b5a3u ? 3u : 2u))
-            cycles = Lufia2DecompRunBattleOamHideBoundaries(registers, cpu, site, opcode,
-                dynamic_epoch, write_epoch, &tail_steps);
-        break;
-    case 0x81b5abu: case 0x81b5b8u:
-        if (budget < 6u)
-            return 0;
-        cycles = Lufia2DecompRunOamHide(registers, cpu, site, opcode, dynamic_epoch, write_epoch);
-        if (cycles)
-            *steps = site == 0x81b5b8u ? 5 : 3;
-        return cycles;
-    }
-    if (!cycles && site >= 0x81b705u && site <= 0x81b7d8u)
-        cycles = Lufia2DecompRunBattleOamPack(registers, cpu, site, opcode,
-            dynamic_epoch, write_epoch, budget, &tail_steps);
-    if (cycles)
-        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
-    return cycles;
-}
 #endif
 
 static bool ResumeDirectBattleFrameSprites(CpuState *cpu, uint32_t *pc, long *steps,
@@ -14723,7 +14683,7 @@ static bool ResumeDirectBattleFrameSprites(CpuState *cpu, uint32_t *pc, long *st
         }
         DirectAccountedSpan batch = NULL;
 #if defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
-        batch = RunDirectBattleSpriteBatch;
+        batch = Lufia2DecompRunBattleSpriteBatch;
 #endif
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
             write_epoch, dynamic_epoch, batch);
@@ -14750,38 +14710,6 @@ static bool ResumeDirectBattleFrameSprites(CpuState *cpu, uint32_t *pc, long *st
 }
 
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN) && defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
-static int RunDirectDecelerationSpan(Interp816 *registers, CpuState *cpu, uint32_t site, uint8_t opcode,
-    uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
-    long tail_steps;
-    int cycles = 0;
-    switch (site) {
-    case 0x85dd63u:
-        if (budget >= 4u)
-            cycles = Lufia2DecompRunBattleVelocityEntry(registers, cpu, site, opcode,
-                dynamic_epoch, write_epoch, &tail_steps);
-        break;
-    case 0x85dd6au:
-        if (budget >= 8u)
-            cycles = Lufia2DecompRunBattleVelocityAxisBranch(registers, cpu, site, opcode, &tail_steps);
-        break;
-    case 0x85dd78u: case 0x85dd88u: case 0x85dd98u: case 0x85dda4u:
-    case 0x85dd87u: case 0x85dd97u: case 0x85dda3u: case 0x85ddafu:
-    case 0x85de1cu: case 0x85de1du:
-        if (budget >= (opcode == 0x6bu || opcode == 0x7au ? 1u :
-                site == 0x85dd78u || site == 0x85dd88u ? 8u : 6u))
-            cycles = Lufia2DecompRunBattleVelocityAxisStore(registers, cpu, site, opcode,
-                dynamic_epoch, write_epoch, &tail_steps);
-        break;
-    case 0x81a6adu: case 0x81a6d9u:
-        if (budget >= 11u)
-            cycles = Lufia2DecompRunBattleEffectPosition(registers, cpu, site, opcode,
-                dynamic_epoch, write_epoch, &tail_steps);
-        break;
-    }
-    if (cycles)
-        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
-    return cycles;
-}
 
 static bool ResumeDirectBattleDecelerationVector(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
@@ -14833,7 +14761,7 @@ static bool ResumeDirectBattleDecelerationVector(CpuState *cpu, uint32_t *pc, lo
             (opcode == 0x6bu && (cpu->S + 3u > parent + 3u || interp_owner_crossed(cpu->S + 3u))))
             return false;
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
-            write_epoch, dynamic_epoch, RunDirectDecelerationSpan);
+            write_epoch, dynamic_epoch, Lufia2DecompRunBattleDecelerationSpan);
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }
@@ -15010,7 +14938,7 @@ static int RunDirectScenePaletteSpan(Interp816 *registers, CpuState *cpu, uint32
     else
         return 0;
     if (cycles)
-        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+        *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
     return cycles;
 }
 
@@ -15101,7 +15029,7 @@ static int RunDirectReloadActorSpan(Interp816 *registers, CpuState *cpu, uint32_
         const int cycles = Lufia2DecompRunFieldOamReset(registers, cpu, site, opcode,
             dynamic_epoch, write_epoch, &tail_steps);
         if (cycles)
-            *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+            *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
         return cycles;
     }
     if ((site >= 0x84819au && site <= 0x84819du) || (site >= 0x8481f6u && site <= 0x8481fbu)) {
@@ -15229,7 +15157,7 @@ static int RunDirectReloadRedrawSpan(Interp816 *registers, CpuState *cpu, uint32
     const int cycles = Lufia2DecompRunFieldMetatile(registers, cpu, site, opcode,
         dynamic_epoch, write_epoch, room, &tail_steps);
     if (cycles)
-        *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+        *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
     return cycles;
 }
 
@@ -15346,7 +15274,7 @@ static int RunDirectReloadTilemapSpan(Interp816 *registers, CpuState *cpu, uint3
         const int cycles = Lufia2DecompRunFieldAttribute(registers, cpu, site, opcode,
             dynamic_epoch, write_epoch, room, &tail_steps);
         if (cycles) {
-            *steps = tail_steps < 0 ? *steps - tail_steps : tail_steps;
+            *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
             return cycles;
         }
     }

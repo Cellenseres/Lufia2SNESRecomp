@@ -1,4 +1,10 @@
-static int Lufia2DecompRunAotCallSite(Interp816 *registers, uint32_t pc, uint8_t opcode) {
+#include "native_rom_control.h"
+
+#include "native_span_bus.h"
+
+#include "decomp-nmi/aot_call_site_table.inc"
+
+int Lufia2DecompRunAotCallSite(Interp816 *registers, uint32_t pc, uint8_t opcode) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \
     (defined(SNESRECOMP_REVERSE_DEBUG) && SNESRECOMP_REVERSE_DEBUG)
     return 0;

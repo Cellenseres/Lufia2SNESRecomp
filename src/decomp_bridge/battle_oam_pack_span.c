@@ -1,3 +1,8 @@
+#include "battle_display_spans.h"
+
+#include "native_span_support.h"
+#include "render_timing_spans.h"
+
 static bool BattleOamCanReturn(const Interp816 *registers, const Cart *cart,
                                unsigned opcode_offset, uint64_t budget, unsigned cycles) {
     return budget >= cycles && registers->sp >= 0x1f00u && registers->sp <= 0x1ffdu &&
@@ -6,13 +11,8 @@ static bool BattleOamCanReturn(const Interp816 *registers, const Cart *cart,
 
 static int BattleOamReturn(Interp816 *registers, CpuState *cpu, uint32_t pc, int cycles,
                             uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
-    Lufia2SpanFetch(registers, pc, 1u, true);
-    uint16_t address = registers->read(registers->mem, ++registers->sp);
-    address |= (uint16_t)registers->read(registers->mem, ++registers->sp) << 8;
-    registers->pc = (uint16_t)(address + 1u);
-    registers->cyclesUsed = 6u;
-    Lufia2SpanAccountInstruction(cpu, 6u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    Lufia2SpanNearReturn(registers, cpu, pc);
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         *tail_steps = 0;
     else
         *tail_steps += *tail_steps < 0 ? -1 : 1;
@@ -25,7 +25,7 @@ static int RunBattleOamAdmit(Interp816 *registers, CpuState *cpu, uint32_t pc, u
     if (pc != 0x81b705u || opcode != 0x85u || registers->e || !registers->mf ||
         registers->xf || registers->dp || registers->waiting || registers->stopped ||
         registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 19u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 19u)
         return 0;
 
     unsigned offset;
@@ -37,8 +37,8 @@ static int RunBattleOamAdmit(Interp816 *registers, CpuState *cpu, uint32_t pc, u
     Lufia2SpanFetch(registers, pc, 2u, false);
     registers->write(registers->mem, 0x5au, (uint8_t)registers->a);
     Lufia2SpanAccountInstruction(cpu, 3u);
-    const bool count_progress = write_epoch != g_interp_bridge_write_epoch ||
-        dynamic_epoch != s_interp_dynamic_progress_epoch;
+    const bool count_progress = write_epoch != *lufia2_native_span_timing.write_epoch ||
+        Lufia2SpanReadProgressChanged(dynamic_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 2u, 2u, true);
@@ -52,7 +52,7 @@ static int RunBattleOamAdmit(Interp816 *registers, CpuState *cpu, uint32_t pc, u
         Lufia2SpanAccountInstruction(cpu, 3u);
         *tail_steps = count_progress ? 2 : -2;
         if (BattleOamCanReturn(registers, cart, offset + 0x7au,
-                               BufferSpanCycleBudget(cpu, s_lle_master_deadline), 6u))
+                               BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline), 6u))
             return BattleOamReturn(registers, cpu, 0x81b77fu, 8, dynamic_epoch, write_epoch, tail_steps);
         return 8;
     }
@@ -76,7 +76,7 @@ static int RunBattleOamAdmit(Interp816 *registers, CpuState *cpu, uint32_t pc, u
     const uint8_t used = registers->read(registers->mem, 0x58u);
     Lufia2DecompApplyOperand(registers, 0xa9u, used, true);
     Lufia2SpanAccountInstruction(cpu, 3u);
-    const bool used_progress = dynamic_epoch != s_interp_dynamic_progress_epoch;
+    const bool used_progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 12u, 2u, true);
@@ -97,7 +97,7 @@ static int RunBattleOamPackShift(Interp816 *registers, CpuState *cpu, uint32_t p
     if ((!shift && pc != 0x81b7b6u) || opcode != (shift ? 0x06u : 0xc6u) ||
         registers->e || !registers->mf || registers->dp || registers->waiting ||
         registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < (shift ? 24u : 8u))
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < (shift ? 24u : 8u))
         return 0;
 
     unsigned offset;
@@ -113,7 +113,7 @@ static int RunBattleOamPackShift(Interp816 *registers, CpuState *cpu, uint32_t p
             Lufia2SpanFetch(registers, pc + step * 2u, 2u, step != 0u);
             Lufia2DecompModifyWram(registers, 0x06u, 0x5bu, 0x5cu, false);
             Lufia2SpanAccountInstruction(cpu, 5u);
-            if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+            if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
                 progress = 1 + step;
             Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
         }
@@ -136,7 +136,7 @@ static int RunBattleOamPackShift(Interp816 *registers, CpuState *cpu, uint32_t p
     Lufia2DecompModifyWram(registers, 0xc6u, 0x59u, 0x5au, false);
     Lufia2SpanAccountInstruction(cpu, 5u);
     const long instructions = shift ? 7 : 2;
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+    if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
         progress = instructions - 1;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -155,7 +155,7 @@ static int RunBattleOamPackWrite(Interp816 *registers, CpuState *cpu, uint32_t p
         registers->xf || registers->dp || registers->y >= 32u ||
         !Lufia2DecompIsWramByte(destination) || registers->sp < 0x1f00u || registers->sp > 0x1ffbu ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 23u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 23u)
         return 0;
 
     unsigned offset;
@@ -167,21 +167,21 @@ static int RunBattleOamPackWrite(Interp816 *registers, CpuState *cpu, uint32_t p
     const uint8_t old = registers->read(registers->mem, destination);
     Lufia2DecompApplyOperand(registers, 0x29u, old, true);
     Lufia2SpanAccountInstruction(cpu, 4u);
-    long progress = dynamic_epoch != s_interp_dynamic_progress_epoch ? 1 : 0;
+    long progress = Lufia2SpanReadProgressChanged(dynamic_epoch) ? 1 : 0;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 3u, 2u, true);
     const uint8_t packed = registers->read(registers->mem, 0x5bu);
     Lufia2DecompApplyOperand(registers, 0x09u, packed, true);
     Lufia2SpanAccountInstruction(cpu, 3u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 2;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 5u, 3u, true);
     registers->write(registers->mem, destination, (uint8_t)registers->a);
     Lufia2SpanAccountInstruction(cpu, 6u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+    if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
         progress = 3;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -191,7 +191,7 @@ static int RunBattleOamPackWrite(Interp816 *registers, CpuState *cpu, uint32_t p
         value |= (uint16_t)registers->read(registers->mem, ++registers->sp) << 8;
         Lufia2DecompApplyOperand(registers, index ? 0xa0u : 0xa2u, value, false);
         Lufia2SpanAccountInstruction(cpu, 5u);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+        if (Lufia2SpanReadProgressChanged(dynamic_epoch))
             progress = 4 + index;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     }
@@ -206,7 +206,7 @@ static int RunBattleOamNext(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
                               uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
     if (pc != 0x81b7c4u || opcode != 0xc2u || registers->e || registers->xf || registers->dp ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 30u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 30u)
         return 0;
 
     unsigned offset;
@@ -242,15 +242,14 @@ static int RunBattleOamNext(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
     Lufia2SpanFetch(registers, pc + 10u, 2u, true);
     Lufia2DecompModifyWram(registers, 0xe6u, 0x58u, 0x59u, false);
     Lufia2SpanAccountInstruction(cpu, 5u);
-    const bool used_progress = dynamic_epoch != s_interp_dynamic_progress_epoch ||
-        write_epoch != g_interp_bridge_write_epoch;
+    const bool used_progress = Lufia2SpanProgressChanged(dynamic_epoch, write_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 12u, 2u, true);
     const uint8_t count = registers->read(registers->mem, 0x5au);
     Lufia2DecompApplyOperand(registers, 0xa9u, count, true);
     Lufia2SpanAccountInstruction(cpu, 3u);
-    const bool count_progress = dynamic_epoch != s_interp_dynamic_progress_epoch;
+    const bool count_progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 14u, 1u, true);
@@ -264,7 +263,7 @@ static int RunBattleOamNext(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
         Lufia2SpanAccountInstruction(cpu, 3u);
         *tail_steps = count_progress ? 2 : used_progress ? 3 : -9;
         if (BattleOamCanReturn(registers, cart, offset + 20u,
-                               BufferSpanCycleBudget(cpu, s_lle_master_deadline), 6u))
+                               BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline), 6u))
             return BattleOamReturn(registers, cpu, 0x81b7d8u, 28, dynamic_epoch, write_epoch, tail_steps);
         return 28;
     }
@@ -287,7 +286,7 @@ static int RunBattleOamLowCopy(Interp816 *registers, CpuState *cpu, uint32_t pc,
     if ((!four_sprites && pc != 0x81b780u) || opcode != 0xc2u || registers->e || registers->xf ||
         registers->x > 0x10000u - sprites * 5u || registers->y > 0x0200u - sprites * 4u ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 3u + words * 13u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 3u + words * 13u)
         return 0;
 
     unsigned offset;
@@ -322,7 +321,7 @@ static int RunBattleOamLowCopy(Interp816 *registers, CpuState *cpu, uint32_t pc,
         const uint16_t value = Lufia2DecompReadData(registers, source, source + 1u, true);
         Lufia2DecompApplyOperand(registers, 0xa9u, value, false);
         Lufia2SpanAccountInstruction(cpu, read_cycles);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+        if (Lufia2SpanReadProgressChanged(dynamic_epoch))
             progress = 2 + word * 2u;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -330,7 +329,7 @@ static int RunBattleOamLowCopy(Interp816 *registers, CpuState *cpu, uint32_t pc,
         Lufia2SpanFetch(registers, pc + 5u + word * 6u, 3u, true);
         Lufia2DecompWriteData(registers, destination, destination + 1u, value, true);
         Lufia2SpanAccountInstruction(cpu, 7u);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+        if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
             progress = 3 + word * 2u;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
         cycles += read_cycles + 7u;
@@ -348,7 +347,7 @@ static int RunBattleOamCursors(Interp816 *registers, CpuState *cpu, uint32_t pc,
     if ((!four_sprites && pc != 0x81b78eu) || opcode != 0x98u || registers->e || registers->mf ||
         registers->xf || registers->sp < 0x1f04u || registers->sp > 0x1fffu ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < (four_sprites ? 35u : 30u))
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < (four_sprites ? 35u : 30u))
         return 0;
 
     unsigned offset;
@@ -379,8 +378,7 @@ static int RunBattleOamCursors(Interp816 *registers, CpuState *cpu, uint32_t pc,
     registers->write(registers->mem, registers->sp--, (uint8_t)(registers->a >> 8));
     registers->write(registers->mem, registers->sp--, (uint8_t)registers->a);
     Lufia2SpanAccountInstruction(cpu, 4u);
-    const bool oam_progress = dynamic_epoch != s_interp_dynamic_progress_epoch ||
-        write_epoch != g_interp_bridge_write_epoch;
+    const bool oam_progress = Lufia2SpanProgressChanged(dynamic_epoch, write_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     for (unsigned shift = 0; shift < 4u; ++shift) {
@@ -410,8 +408,7 @@ static int RunBattleOamCursors(Interp816 *registers, CpuState *cpu, uint32_t pc,
     registers->write(registers->mem, registers->sp--, (uint8_t)(registers->a >> 8));
     registers->write(registers->mem, registers->sp--, (uint8_t)registers->a);
     Lufia2SpanAccountInstruction(cpu, 4u);
-    const bool source_progress = dynamic_epoch != s_interp_dynamic_progress_epoch ||
-        write_epoch != g_interp_bridge_write_epoch;
+    const bool source_progress = Lufia2SpanProgressChanged(dynamic_epoch, write_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, instruction, 2u, true);
@@ -430,7 +427,7 @@ static int RunBattleOamPackFour(Interp816 *registers, CpuState *cpu, uint32_t pc
     if (pc != 0x81b75au || opcode != 0xbdu || registers->e || !registers->mf || registers->xf ||
         registers->x > 0xffecu || !Lufia2DecompIsWramByte(destination) ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 38u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 38u)
         return 0;
 
     unsigned offset;
@@ -458,7 +455,7 @@ static int RunBattleOamPackFour(Interp816 *registers, CpuState *cpu, uint32_t pc
         Lufia2SpanAccountInstruction(cpu, read_cycles);
         cycles += read_cycles;
         ++instructions;
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+        if (Lufia2SpanReadProgressChanged(dynamic_epoch))
             progress = instructions;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
         instruction += 3u;
@@ -482,7 +479,7 @@ static int RunBattleOamPackFour(Interp816 *registers, CpuState *cpu, uint32_t pc
     registers->pc = 0xb76fu;
     registers->cyclesUsed = 6u;
     Lufia2SpanAccountInstruction(cpu, 6u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+    if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
         progress = 11;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     *tail_steps = progress ? 11 - progress : -10;
@@ -494,7 +491,7 @@ static int RunBattleOamPackFourTail(Interp816 *registers, CpuState *cpu, uint32_
     if (pc != 0x81b76fu || opcode != 0xfau || registers->e || !registers->mf || registers->xf ||
         registers->dp || registers->sp < 0x1f00u || registers->sp > 0x1ffbu ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 30u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 30u)
         return 0;
 
     unsigned offset;
@@ -510,7 +507,7 @@ static int RunBattleOamPackFourTail(Interp816 *registers, CpuState *cpu, uint32_
         value |= (uint16_t)registers->read(registers->mem, ++registers->sp) << 8;
         Lufia2DecompApplyOperand(registers, index ? 0xa0u : 0xa2u, value, false);
         Lufia2SpanAccountInstruction(cpu, 5u);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+        if (Lufia2SpanReadProgressChanged(dynamic_epoch))
             progress = 1 + index;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     }
@@ -519,7 +516,7 @@ static int RunBattleOamPackFourTail(Interp816 *registers, CpuState *cpu, uint32_
     const uint8_t used = registers->read(registers->mem, 0x58u);
     Lufia2DecompApplyOperand(registers, 0xa9u, used, true);
     Lufia2SpanAccountInstruction(cpu, 3u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 3;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -534,7 +531,7 @@ static int RunBattleOamPackFourTail(Interp816 *registers, CpuState *cpu, uint32_
     Lufia2SpanFetch(registers, pc + 7u, 2u, true);
     registers->write(registers->mem, 0x58u, (uint8_t)registers->a);
     Lufia2SpanAccountInstruction(cpu, 3u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+    if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
         progress = 6;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -542,7 +539,7 @@ static int RunBattleOamPackFourTail(Interp816 *registers, CpuState *cpu, uint32_
     const uint8_t remaining = registers->read(registers->mem, 0x5au);
     Lufia2DecompApplyOperand(registers, 0xa9u, remaining, true);
     Lufia2SpanAccountInstruction(cpu, 3u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 7;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -561,7 +558,7 @@ static int RunBattleOamPackFourTail(Interp816 *registers, CpuState *cpu, uint32_
     *tail_steps = progress ? 10 - progress : -9;
     if (registers->z && room >= 11 &&
         BattleOamCanReturn(registers, cart, offset + 16u,
-                          BufferSpanCycleBudget(cpu, s_lle_master_deadline), 6u))
+                          BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline), 6u))
         return BattleOamReturn(registers, cpu, 0x81b77fu, 29, dynamic_epoch, write_epoch, tail_steps);
     return 27u + registers->cyclesUsed;
 }
@@ -571,7 +568,7 @@ static int RunBattleOamAttributeSource(Interp816 *registers, CpuState *cpu, uint
     if (pc != 0x81b79du || opcode != 0xbdu || registers->e || !registers->mf || registers->xf ||
         registers->dp || registers->x > 0xfffbu || registers->waiting || registers->stopped ||
         registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 23u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 23u)
         return 0;
 
     unsigned offset;
@@ -589,7 +586,7 @@ static int RunBattleOamAttributeSource(Interp816 *registers, CpuState *cpu, uint
     const uint8_t bits = registers->read(registers->mem, attribute);
     Lufia2DecompApplyOperand(registers, 0xa9u, bits, true);
     Lufia2SpanAccountInstruction(cpu, read_cycles);
-    long progress = dynamic_epoch != s_interp_dynamic_progress_epoch ? 1 : 0;
+    long progress = Lufia2SpanReadProgressChanged(dynamic_epoch) ? 1 : 0;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 3u, 2u, true);
@@ -599,7 +596,7 @@ static int RunBattleOamAttributeSource(Interp816 *registers, CpuState *cpu, uint
     Lufia2SpanFetch(registers, pc + 5u, 2u, true);
     registers->write(registers->mem, 0x5bu, (uint8_t)registers->a);
     Lufia2SpanAccountInstruction(cpu, 3u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+    if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
         progress = 3;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -607,7 +604,7 @@ static int RunBattleOamAttributeSource(Interp816 *registers, CpuState *cpu, uint
     const uint8_t used = registers->read(registers->mem, 0x58u);
     Lufia2DecompApplyOperand(registers, 0xa9u, used, true);
     Lufia2SpanAccountInstruction(cpu, 3u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 4;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -618,7 +615,7 @@ static int RunBattleOamAttributeSource(Interp816 *registers, CpuState *cpu, uint
     Lufia2SpanFetch(registers, pc + 11u, 2u, true);
     registers->write(registers->mem, 0x59u, (uint8_t)registers->a);
     Lufia2SpanAccountInstruction(cpu, 3u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+    if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
         progress = 6;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -634,7 +631,7 @@ static int RunBattleOamAttributeSource(Interp816 *registers, CpuState *cpu, uint
     return 18u + read_cycles;
 }
 
-static int Lufia2DecompRunBattleOamPack(Interp816 *registers, CpuState *cpu,
+int Lufia2DecompRunBattleOamPack(Interp816 *registers, CpuState *cpu,
                                            uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch,
                                            uint64_t write_epoch, long room, long *tail_steps) {
     switch (pc) {
@@ -679,4 +676,34 @@ static int Lufia2DecompRunBattleOamPack(Interp816 *registers, CpuState *cpu,
         break;
     }
     return 0;
+}
+
+int Lufia2DecompRunBattleSpriteBatch(Interp816 *registers, CpuState *cpu, uint32_t site,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
+    long tail_steps;
+    int cycles = 0;
+    switch (site) {
+    case 0x81b5c4u: case 0x81b67fu:
+        cycles = Lufia2DecompRunBattleSpriteEdges(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, &tail_steps);
+        break;
+    case 0x81b5a3u: case 0x81b5b2u: case 0x81b5c1u:
+        if (budget >= (site == 0x81b5a3u ? 3u : 2u))
+            cycles = Lufia2DecompRunBattleOamHideBoundaries(registers, cpu, site, opcode,
+                dynamic_epoch, write_epoch, &tail_steps);
+        break;
+    case 0x81b5abu: case 0x81b5b8u:
+        if (budget < 6u)
+            return 0;
+        cycles = Lufia2DecompRunOamHide(registers, cpu, site, opcode, dynamic_epoch, write_epoch);
+        if (cycles)
+            *steps = site == 0x81b5b8u ? 5 : 3;
+        return cycles;
+    }
+    if (!cycles && site >= 0x81b705u && site <= 0x81b7d8u)
+        cycles = Lufia2DecompRunBattleOamPack(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, budget, &tail_steps);
+    if (cycles)
+        *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
+    return cycles;
 }

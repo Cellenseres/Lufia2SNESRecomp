@@ -77,4 +77,37 @@ int RunBattleEffectYield(Interp816 *registers, CpuState *cpu, uint32_t pc,
 
 uint8_t Lufia2BattleMessageTickOpcode(uint32_t pc);
 
+int Lufia2DecompRunBattleSineEntry(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps);
+
+int Lufia2DecompRunBattleSineQuadrant(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps);
+
+int Lufia2DecompRunBattleSineTable(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps);
+
+int Lufia2DecompRunBattleVelocityEntry(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps);
+
+int Lufia2DecompRunBattleVelocityAxisBranch(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, long *tail_steps);
+
+int Lufia2DecompRunBattleVelocityAxisStore(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps);
+
+int Lufia2DecompRunBattleVelocityFactor(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps);
+
+int Lufia2DecompRunBattleVelocityMultiplySetup(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps);
+
+int Lufia2DecompRunBattleVelocityMultiplyResult(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps);
+
+int Lufia2DecompRunBattleDecelerationSpan(Interp816 *registers, CpuState *cpu, uint32_t site, uint8_t opcode,
+    uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps);
+
+int Lufia2DecompRunBattleMotionSetup(Interp816 *registers, CpuState *cpu, uint32_t site, uint8_t opcode,
+    uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps);
+
 #endif
