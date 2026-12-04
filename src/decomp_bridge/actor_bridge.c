@@ -22588,6 +22588,17 @@ static RecompReturn ActorBridgeTimedFixedTileBlock(CpuState *cpu);
 #include "battle_action_record_clock.inc"
 #endif
 
+bool Lufia2DecompCommandRenderingHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
+    return BattleStatusStepHookOwned(pc, hook) || DecimalDigitsHookOwned(pc, hook) ||
+        BattleFrameRowHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
+
 RecompReturn Lufia2DecompBridge_81D081(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
     return ActorBridgeTimedStagedCommand(cpu);
