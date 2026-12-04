@@ -3,7 +3,7 @@
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_OUTCOMES)
 #include "bridge_call_frame.h"
 #include "card_table_outcome_timing.h"
-#include "card_table_wram.h"
+#include "wram_words.h"
 #include "common_cpu_infra.h"
 #include "cpu_state_adapter.h"
 #include "fixed_span_clock.h"
@@ -246,7 +246,7 @@ static bool PlanOutcomeSelectedRound(TableOutcomeClock *clock, uint16_t pc) {
         LC(DEB9);
     }
     if (pc == 0xdebcU) {
-        const uint16_t selection = Lufia2CardTableReadBankedWramWord(cpu, 0x713eu);
+        const uint16_t selection = Lufia2ReadDataBankWramWord(cpu, 0x713eu);
         const uint16_t first = (uint16_t)(selection - 1u);
         LR(DEBC, DEBF, 0u, 0u);
         LB(DEC0, (first & 0x8000u) == 0u);
@@ -285,7 +285,7 @@ static bool PlanOutcomePairMarks(TableOutcomeClock *clock, uint16_t pc) {
     if (pc != 0xe3f6u)
         return false;
     const CpuState *cpu = clock->call.cpu;
-    const unsigned selection = Lufia2CardTableReadBankedWramWord(cpu, 0x7184u);
+    const unsigned selection = Lufia2ReadDataBankWramWord(cpu, 0x7184u);
     if (selection < 1u || selection > 3u)
         return false;
     unsigned remaining = selection * 2u - 1u;
@@ -293,12 +293,12 @@ static bool PlanOutcomePairMarks(TableOutcomeClock *clock, uint16_t pc) {
     LR(E3F6, E3FD, 0u, remaining);
     do {
         const bool paired =
-            Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7146u + offset)) == 2u;
+            Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x7146u + offset)) == 2u;
         LR(E400, E403, offset, remaining);
         LB(E406, !paired);
         if (paired) {
             const bool occupied =
-                Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7162u + offset)) != 0u;
+                Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x7162u + offset)) != 0u;
             LR(E408, E408, offset, remaining);
             LB(E40B, !occupied);
             if (occupied) {
@@ -317,19 +317,19 @@ static bool PlanOutcomeAlternatePairMarks(TableOutcomeClock *clock, uint16_t pc)
     if (pc != 0xf589u)
         return false;
     const CpuState *cpu = clock->call.cpu;
-    unsigned remaining = Lufia2CardTableReadBankedWramWord(cpu, 0x7184u);
+    unsigned remaining = Lufia2ReadDataBankWramWord(cpu, 0x7184u);
     if (remaining < 1u || remaining > 5u)
         return false;
     unsigned offset = 0u;
     LR(F589, F58C, 0u, remaining);
     do {
         const bool paired =
-            Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7146u + offset)) == 2u;
+            Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x7146u + offset)) == 2u;
         LR(F58F, F592, offset, remaining);
         LB(F595, !paired);
         if (paired) {
             const bool occupied =
-                Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7162u + offset)) != 0u;
+                Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x7162u + offset)) != 0u;
             LR(F597, F597, offset, remaining);
             LB(F59A, !occupied);
             if (occupied) {
@@ -352,12 +352,12 @@ static bool PlanOutcomePayStake(TableOutcomeClock *clock, uint16_t pc) {
     if (pc != 0xf74eu)
         return false;
     const CpuState *cpu = clock->call.cpu;
-    const bool borrow = Lufia2CardTableReadBankedWramWord(cpu, 0x0b55u) <
-                        Lufia2CardTableReadBankedWramWord(cpu, 0x71b6u);
+    const bool borrow = Lufia2ReadDataBankWramWord(cpu, 0x0b55u) <
+                        Lufia2ReadDataBankWramWord(cpu, 0x71b6u);
     LR(F74E, F752, 0u, 0u);
     LB(F755, !borrow);
     if (borrow) {
-        const bool exhausted = Lufia2CardTableReadBankedWramWord(cpu, 0x0b57u) == 0u;
+        const bool exhausted = Lufia2ReadDataBankWramWord(cpu, 0x0b57u) == 0u;
         LR(F757, F75E, 0u, 0u);
         LB(F761, !exhausted);
         if (exhausted) {
@@ -429,7 +429,7 @@ static bool PlanOutcomeAlternateChoices(TableOutcomeClock *clock, uint16_t pc) {
         LC(F6A6);
     }
     if (pc == 0xf6a9u) {
-        const uint16_t variant = Lufia2CardTableReadBankedWramWord(cpu, 0x7170u);
+        const uint16_t variant = Lufia2ReadDataBankWramWord(cpu, 0x7170u);
         LR(F6A9, F6AE, 0u, 0u);
         LB(F6B1, variant == 0u);
         if (variant) {
@@ -471,7 +471,7 @@ static bool PlanOutcomeAlternateChoices(TableOutcomeClock *clock, uint16_t pc) {
         if (failed) {
             LC(F6CF);
         }
-        const unsigned selection = Lufia2CardTableReadBankedWramWord(cpu, 0x7184u);
+        const unsigned selection = Lufia2ReadDataBankWramWord(cpu, 0x7184u);
         if (selection > 4u)
             return false;
         LR(F6EB, F6F1, 0u, 0u);
@@ -483,7 +483,7 @@ static bool PlanOutcomeAlternateChoices(TableOutcomeClock *clock, uint16_t pc) {
         LC(F713);
     }
     if (pc == 0xf716u) {
-        const bool more = (uint16_t)(Lufia2CardTableReadBankedWramWord(cpu, 0x7184u) + 1u) != 5u;
+        const bool more = (uint16_t)(Lufia2ReadDataBankWramWord(cpu, 0x7184u) + 1u) != 5u;
         LR(F716, F71E, 0u, 0u);
         LB(F721, more);
         if (more) {
@@ -516,7 +516,7 @@ static bool PlanOutcomeAlternatePayout(TableOutcomeClock *clock, uint16_t pc) {
         LC(F54D);
     }
     if (pc == 0xf550u) {
-        const bool empty = Lufia2CardTableReadLowWramWord(cpu, 0u) == 0u;
+        const bool empty = Lufia2ReadWramWord(cpu, 0u) == 0u;
         LR(F550, F550, 0u, 0u);
         LB(F552, !empty);
         if (empty) {
@@ -538,7 +538,7 @@ static bool PlanOutcomeAlternatePayout(TableOutcomeClock *clock, uint16_t pc) {
         LC(F57C);
     }
     if (pc == 0xf57fu) {
-        const bool more = (uint16_t)(Lufia2CardTableReadLowWramWord(cpu, 0u) - 1u) != 0u;
+        const bool more = (uint16_t)(Lufia2ReadWramWord(cpu, 0u) - 1u) != 0u;
         LR(F57F, F581, 0u, 0u);
         LB(F583, more);
         if (more) {
@@ -553,7 +553,7 @@ static bool OutcomeAlternateFinishColumn(TableOutcomeClock *clock, unsigned colu
     const CpuState *cpu = clock->call.cpu;
     const unsigned offset = column * 2u;
     const uint16_t speed =
-        (uint16_t)(Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7000u + offset)) - 1u);
+        (uint16_t)(Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x7000u + offset)) - 1u);
     const bool ordinary = ((uint16_t)(speed - 5u) & 0x8000u) == 0u;
     LR(F516, F51A, offset, 0u);
     LB(F51D, ordinary);
@@ -568,8 +568,8 @@ static bool OutcomeAlternateWaitForColumn(TableOutcomeClock *clock, unsigned col
     const CpuState *cpu = clock->call.cpu;
     const unsigned offset = column * 2u;
     const uint16_t position =
-        (uint16_t)(Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7124u + offset)) +
-                   Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x712au + offset)));
+        (uint16_t)(Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x7124u + offset)) +
+                   Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x712au + offset)));
     const bool below = ((uint16_t)(position - 0x1c00u) & 0x8000u) != 0u;
     if (pc == 0xf4fbu) {
         LR(F4FB, F502, offset, 0u);
@@ -590,7 +590,7 @@ static bool PlanOutcomeStopAlternate(TableOutcomeClock *clock, uint16_t pc) {
         LR(F4C6, F4D4, 0u, 0u);
         LC(F4D7);
     }
-    const unsigned column = Lufia2CardTableReadBankedWramWord(cpu, 0x713cu);
+    const unsigned column = Lufia2ReadDataBankWramWord(cpu, 0x713cu);
     if (column > 2u || cpu->X != column * 2u)
         return false;
     const unsigned offset = column * 2u;
@@ -599,14 +599,14 @@ static bool PlanOutcomeStopAlternate(TableOutcomeClock *clock, uint16_t pc) {
         LC(F4EB);
     }
     if (pc == 0xf4eeu) {
-        const bool remaining = (uint16_t)(Lufia2CardTableReadLowWramWord(cpu, 0u) - 1u) != 0u;
+        const bool remaining = (uint16_t)(Lufia2ReadWramWord(cpu, 0u) - 1u) != 0u;
         LR(F4EE, F4EE, offset, 0u);
         LB(F4F0, remaining);
         if (remaining) {
             LC(F4EB);
         }
         const bool slowing =
-            Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7124u + offset)) != 0x100u;
+            Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x7124u + offset)) != 0x100u;
         LR(F4F2, F4F6, offset, 0u);
         LB(F4F9, slowing);
         if (slowing) {
@@ -618,7 +618,7 @@ static bool PlanOutcomeStopAlternate(TableOutcomeClock *clock, uint16_t pc) {
     if (pc == 0xf50au)
         return OutcomeAlternateWaitForColumn(clock, column, pc);
     if (pc == 0xf534u) {
-        const bool remaining = (uint16_t)(Lufia2CardTableReadLowWramWord(cpu, 2u) - 1u) != 0u;
+        const bool remaining = (uint16_t)(Lufia2ReadWramWord(cpu, 2u) - 1u) != 0u;
         LR(F534, F537, offset, 0u);
         LB(F539, remaining);
         if (remaining) {
@@ -634,12 +634,12 @@ static bool PlanOutcomeStopAlternate(TableOutcomeClock *clock, uint16_t pc) {
 
 static bool OutcomeOrdinaryMatchEnd(TableOutcomeClock *clock) {
     const CpuState *cpu = clock->call.cpu;
-    const bool ordinary = Lufia2CardTableReadBankedWramWord(cpu, 0x7170u) == 1u;
+    const bool ordinary = Lufia2ReadDataBankWramWord(cpu, 0x7170u) == 1u;
     LR(E507, E50A, 0u, 0u);
     LB(E50D, !ordinary);
     if (!ordinary)
         return true;
-    const bool more = (uint16_t)(Lufia2CardTableReadBankedWramWord(cpu, 0x7176u) - 1u) != 0u;
+    const bool more = (uint16_t)(Lufia2ReadDataBankWramWord(cpu, 0x7176u) - 1u) != 0u;
     LR(E50F, E50F, 0u, 0u);
     LB(E512, more);
     if (!more) {
@@ -651,7 +651,7 @@ static bool OutcomeOrdinaryMatchEnd(TableOutcomeClock *clock) {
 static bool PlanOutcomeMatches(TableOutcomeClock *clock, uint16_t pc) {
     const CpuState *cpu = clock->call.cpu;
     if (pc == 0xe489u) {
-        const unsigned selection = Lufia2CardTableReadBankedWramWord(cpu, 0x7184u);
+        const unsigned selection = Lufia2ReadDataBankWramWord(cpu, 0x7184u);
         if (selection < 1u || selection > 3u)
             return false;
         unsigned offset = 0u, remaining = selection == 1u ? 1u : 3u;
@@ -662,7 +662,7 @@ static bool PlanOutcomeMatches(TableOutcomeClock *clock, uint16_t pc) {
         }
         bool found = false;
         do {
-            found = Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7150u + offset)) == 7u;
+            found = Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x7150u + offset)) == 7u;
             LR(E498, E49B, offset, remaining);
             LB(E49E, found);
             if (found)
@@ -688,14 +688,14 @@ static bool PlanOutcomeMatches(TableOutcomeClock *clock, uint16_t pc) {
         LR(E4C4, E4CB, 0u, remaining);
         do {
             const uint16_t type =
-                Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7146u + offset));
+                Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x7146u + offset));
             LR(E4CE, E4CE, offset, remaining);
             LB(E4D1, type == 0u);
             if (type) {
                 LR(E4D3, E4D3, offset, remaining);
                 LB(E4D6, type != 1u);
                 const uint16_t symbol =
-                    Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7162u + offset));
+                    Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x7162u + offset));
                 if (type == 1u) {
                     LR(E4D8, E4DB, offset, remaining);
                     LB(E4DE, symbol != 7u);
@@ -772,11 +772,11 @@ static bool OutcomeRoundCounter(TableOutcomeClock *clock) {
 static bool PlanOutcomeRoundOutcome(TableOutcomeClock *clock, uint16_t pc) {
     const CpuState *cpu = clock->call.cpu;
     if (pc == 0xe416u) {
-        uint16_t mode = Lufia2CardTableReadLowWramWord(cpu, 0x1fu);
+        uint16_t mode = Lufia2ReadWramWord(cpu, 0x1fu);
         LR(E416, E418, 0u, 0u);
         LB(E41A, mode != 0u);
         if (!mode) {
-            mode = Lufia2CardTableReadBankedWramWord(cpu, 0x7170u);
+            mode = Lufia2ReadDataBankWramWord(cpu, 0x7170u);
             LR(E41C, E41C, 0u, 0u);
             LB(E41F, mode == 0u);
             if (!mode)
@@ -791,7 +791,7 @@ static bool PlanOutcomeRoundOutcome(TableOutcomeClock *clock, uint16_t pc) {
         LR(E426, E427, 0u, 0u);
         LB(E42A, below);
         if (below) {
-            const bool paired = Lufia2CardTableReadBankedWramWord(cpu, 0x7146u) == 2u;
+            const bool paired = Lufia2ReadDataBankWramWord(cpu, 0x7146u) == 2u;
             LR(E451, E454, 0u, 0u);
             LB(E457, paired);
             if (!paired) {
@@ -801,7 +801,7 @@ static bool PlanOutcomeRoundOutcome(TableOutcomeClock *clock, uint16_t pc) {
             }
         } else {
             LR(E42C, E434, 0u, 0u);
-            const bool fixed = Lufia2CardTableReadLowWramWord(cpu, 0x1fu) == 7u;
+            const bool fixed = Lufia2ReadWramWord(cpu, 0x1fu) == 7u;
             LB(E437, fixed);
             if (!fixed) {
                 LR(E439, E43C, 0u, 0u);
@@ -837,7 +837,7 @@ static bool PlanOutcomeRoundOutcome(TableOutcomeClock *clock, uint16_t pc) {
 }
 
 static bool OutcomePayoutFinish(TableOutcomeClock *clock) {
-    const bool quiet = Lufia2CardTableReadBankedWramWord(clock->call.cpu, 0x71acu) == 0u;
+    const bool quiet = Lufia2ReadDataBankWramWord(clock->call.cpu, 0x71acu) == 0u;
     LR(E3D8, E3D8, 0u, 0u);
     LB(E3DB, quiet);
     if (!quiet) {
@@ -847,7 +847,7 @@ static bool OutcomePayoutFinish(TableOutcomeClock *clock) {
 }
 
 static bool OutcomePayoutStep(TableOutcomeClock *clock) {
-    const bool full = Lufia2CardTableReadBankedWramWord(clock->call.cpu, 0x71aeu) == 50u;
+    const bool full = Lufia2ReadDataBankWramWord(clock->call.cpu, 0x71aeu) == 50u;
     LR(E362, E365, 0u, 0u);
     LB(E368, full);
     if (full) {
@@ -871,12 +871,12 @@ static bool PlanOutcomePayout(TableOutcomeClock *clock, uint16_t pc) {
         LC(E345);
     }
     if (pc == 0xe348u) {
-        const bool empty = Lufia2CardTableReadLowWramWord(cpu, 0u) == 0u;
+        const bool empty = Lufia2ReadWramWord(cpu, 0u) == 0u;
         LR(E348, E348, 0u, 0u);
         LB(E34A, !empty);
         if (empty) {
             LR(E34C, E34C, 0u, 0u);
-            LB(E34E, Lufia2CardTableReadLowWramWord(cpu, 0x1fu) != 0u);
+            LB(E34E, Lufia2ReadWramWord(cpu, 0x1fu) != 0u);
             LR(E350, E352, 0u, 0u);
             return OutcomePayoutFinish(clock);
         }
@@ -908,8 +908,8 @@ static bool PlanOutcomePayout(TableOutcomeClock *clock, uint16_t pc) {
         LC(E3CB);
     }
     if (pc == 0xe3ceu) {
-        const bool more = (uint16_t)(Lufia2CardTableReadLowWramWord(cpu, 2u) + 1u) !=
-                          Lufia2CardTableReadLowWramWord(cpu, 0u);
+        const bool more = (uint16_t)(Lufia2ReadWramWord(cpu, 2u) + 1u) !=
+                          Lufia2ReadWramWord(cpu, 0u);
         LR(E3CE, E3D4, 0u, 0u);
         LB(E3D6, more);
         if (more)
@@ -932,14 +932,14 @@ static bool OutcomeAlternateLines(TableOutcomeClock *clock, unsigned offset, uns
     if ((offset & 1u) || remaining < 1u || remaining > 5u || offset + remaining * 2u > 10u)
         return false;
     while (remaining) {
-        const uint16_t type = Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7146u + offset));
+        const uint16_t type = Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x7146u + offset));
         LR(F5D4, F5D4, offset, remaining);
         LB(F5D7, type == 0u);
         if (type) {
             LR(F5D9, F5D9, offset, remaining);
             LB(F5DC, type != 1u);
             const uint16_t symbol =
-                Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7162u + offset));
+                Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x7162u + offset));
             if (type == 1u) {
                 LR(F5DE, F5E1, offset, remaining);
                 LB(F5E4, symbol != 7u);
@@ -996,14 +996,14 @@ static bool OutcomeAlternateNextLine(TableOutcomeClock *clock) {
 static bool PlanOutcomeCalculateAlternate(TableOutcomeClock *clock, uint16_t pc) {
     const CpuState *cpu = clock->call.cpu;
     if (pc == 0xf5a5u) {
-        const unsigned selection = Lufia2CardTableReadBankedWramWord(cpu, 0x7184u);
+        const unsigned selection = Lufia2ReadDataBankWramWord(cpu, 0x7184u);
         if (selection < 1u || selection > 5u || cpu->Y != 0u)
             return false;
         unsigned offset = 0u, row = 0u;
         LR(F5A5, F5AD, 0u, 0u);
         for (unsigned line = 0u; line < selection; ++line) {
             const bool seven =
-                Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7150u + row)) == 7u;
+                Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x7150u + row)) == 7u;
             LR(F5AF, F5B2, offset, row);
             LB(F5B5, !seven);
             if (seven) {
@@ -1058,7 +1058,7 @@ static bool PlanOutcomeCalculateAlternate(TableOutcomeClock *clock, uint16_t pc)
 }
 
 static bool OutcomeModeFinish(TableOutcomeClock *clock) {
-    const bool quiet = Lufia2CardTableReadBankedWramWord(clock->call.cpu, 0x71e2u) == 0u;
+    const bool quiet = Lufia2ReadDataBankWramWord(clock->call.cpu, 0x71e2u) == 0u;
     LR(E15D, E15D, 0u, 0u);
     LB(E160, quiet);
     if (quiet)
@@ -1073,7 +1073,7 @@ static bool OutcomeModePickSymbol(TableOutcomeClock *clock) {
 }
 
 static bool OutcomeModeOrdinary(TableOutcomeClock *clock) {
-    const bool active = (Lufia2CardTableReadBankedWramWord(clock->call.cpu, 0x7170u) & 1u) != 0u;
+    const bool active = (Lufia2ReadDataBankWramWord(clock->call.cpu, 0x7170u) & 1u) != 0u;
     LR(E098, E09B, 0u, 0u);
     LB(E09E, active);
     if (active) {
@@ -1150,17 +1150,17 @@ static bool OutcomeModeStorePending(TableOutcomeClock *clock, uint16_t pc) {
 
 static bool PlanOutcomeMode(TableOutcomeClock *clock, uint16_t pc) {
     const CpuState *cpu = clock->call.cpu;
-    const uint16_t pending = Lufia2CardTableReadBankedWramWord(cpu, 0x7172u);
+    const uint16_t pending = Lufia2ReadDataBankWramWord(cpu, 0x7172u);
     const uint16_t result = cpu->A;
     if (pc == 0xdedcu) {
-        const uint16_t variant = Lufia2CardTableReadBankedWramWord(cpu, 0x7170u);
+        const uint16_t variant = Lufia2ReadDataBankWramWord(cpu, 0x7170u);
         LR(DEDC, DEDF, 0u, 0u);
         LB(DEE2, (variant & 6u) == 0u);
         if (variant & 6u) {
             LR(DEE4, DEE4, 0u, 0u);
             return true;
         }
-        const uint16_t flags = Lufia2CardTableReadBankedWramWord(cpu, 0x716eu) & 0xff00u;
+        const uint16_t flags = Lufia2ReadDataBankWramWord(cpu, 0x716eu) & 0xff00u;
         LR(DEE7, DEF3, 0u, 0u);
         LB(DEF6, flags != 0x100u);
         if (flags == 0x100u) {
@@ -1183,7 +1183,7 @@ static bool PlanOutcomeMode(TableOutcomeClock *clock, uint16_t pc) {
         LB(DF1A, pending != 0u);
         if (pending)
             return OutcomeModeFirstChance(clock);
-        const uint16_t deferred = Lufia2CardTableReadBankedWramWord(cpu, 0x7174u);
+        const uint16_t deferred = Lufia2ReadDataBankWramWord(cpu, 0x7174u);
         LR(DF1C, DF1C, 0u, 0u);
         LB(DF1F, deferred == 0u);
         if (!deferred)

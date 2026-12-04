@@ -695,7 +695,7 @@ static bool PlanTableLineChoice(TableLineClock *clock, uint16_t pc) {
     case 0xe1efu: LR(E1EF,E1F3,0u,0u); LC(E1F5);
     case 0xe1f8u: {
         LR(E1F8,E1FD,0u,0u);
-        const unsigned variant = Lufia2CardTableReadBankedWramWord(cpu, 0x7170u);
+        const unsigned variant = Lufia2ReadDataBankWramWord(cpu, 0x7170u);
         LB(E200,variant == 0u);
         if (variant) {
             LR(E202,E202,0u,0u); LB(E205,(variant & 9u) == 0u);
@@ -715,7 +715,7 @@ static bool PlanTableLineChoice(TableLineClock *clock, uint16_t pc) {
     case 0xe237u: {
         LR(E237,E237,0u,0u); LB(E238,((uint16_t)(cpu->A - 1u) & 0x8000u) != 0u);
         if ((uint16_t)(cpu->A - 1u) & 0x8000u) return PlanTableChoicePoll(clock, true);
-        const unsigned selected = Lufia2CardTableReadBankedWramWord(cpu, 0x7184u);
+        const unsigned selected = Lufia2ReadDataBankWramWord(cpu, 0x7184u);
         if (!selected || selected > 2u) return false;
         LR(E23A,E24C,0u,0u);
         LR(E24E,E25F,(selected - 1u) * 8u + 4u,0u); LC(E261);
@@ -726,7 +726,7 @@ static bool PlanTableLineChoice(TableLineClock *clock, uint16_t pc) {
         if (cpu->Y != 1u) { LR(E24E,E25F,cpu->X,0u); LC(E261); }
         LR(E267,E26B,0u,0u); LC(E26D);
     case 0xe270u: {
-        const unsigned selected = Lufia2CardTableReadBankedWramWord(cpu, 0x7184u);
+        const unsigned selected = Lufia2ReadDataBankWramWord(cpu, 0x7184u);
         LR(E270,E278,0u,0u); LB(E27B,(uint16_t)(selected + 1u) != 3u);
         return (uint16_t)(selected + 1u) == 3u ?
             PlanTableChoiceFinish(clock) : PlanTableChoicePoll(clock, true);
@@ -744,15 +744,15 @@ static bool PlanTableCredit(TableLineClock *clock, uint16_t pc) {
     if (pc == 0xe2bdu) { LR(E2BD,E2C6,0u,0u); LC(E2C9); }
     if (pc != 0xe2a8u) return false;
     LR(E2A8,E2A8,0u,0u);
-    const bool currency = Lufia2CardTableReadBankedWramWord(cpu, 0x71aeu) == 0u;
+    const bool currency = Lufia2ReadDataBankWramWord(cpu, 0x71aeu) == 0u;
     LB(E2AB,currency);
     if (!currency) { LR(E2AD,E2B7,0u,0u); LC(E2BA); }
     LR(E2CE,E2D2,0u,0u);
-    const bool enough = Lufia2CardTableReadBankedWramWord(cpu, 0x0b55u) >= 10u;
+    const bool enough = Lufia2ReadDataBankWramWord(cpu, 0x0b55u) >= 10u;
     LB(E2D5,enough);
     if (!enough) {
         LR(E2D7,E2DE,0u,0u);
-        const bool borrow = Lufia2CardTableReadBankedWramWord(cpu, 0x0b57u) != 0u;
+        const bool borrow = Lufia2ReadDataBankWramWord(cpu, 0x0b57u) != 0u;
         LB(E2E1,borrow);
         if (!borrow) {
             LR(E2E3,E2E6,0u,0u);
@@ -777,8 +777,8 @@ static uint16_t TableLineTile(unsigned digit) {
 static bool PlanTableNumber(TableLineClock *clock, uint16_t pc) {
     const CpuState *cpu = clock->call.cpu;
     if (pc == 0xeb36u) {
-        const unsigned slot = Lufia2CardTableReadBankedWramWord(cpu, 0x7196u);
-        if (slot > 2u || Lufia2CardTableReadBankedWramWord(cpu, 0x7194u) > 99u) return false;
+        const unsigned slot = Lufia2ReadDataBankWramWord(cpu, 0x7196u);
+        if (slot > 2u || Lufia2ReadDataBankWramWord(cpu, 0x7194u) > 99u) return false;
         LR(EB36,EB57,0u,0u);
         for (unsigned word = 0u; word < 4u; ++word) {
             LR(EB5A,EB62,0x120u + slot * 16u + word * 2u,0u); LB(EB63,word != 3u);
@@ -786,12 +786,12 @@ static bool PlanTableNumber(TableLineClock *clock, uint16_t pc) {
         LR(EB65,EB65,0u,0u); LC(EB68);
     }
     if (pc != 0xeb6bu) return false;
-    const unsigned value = Lufia2CardTableReadBankedWramWord(cpu, 0x7194u), quotient = cpu->A;
-    const unsigned offset = Lufia2CardTableReadBankedWramWord(cpu, 0x719au);
+    const unsigned value = Lufia2ReadDataBankWramWord(cpu, 0x7194u), quotient = cpu->A;
+    const unsigned offset = Lufia2ReadDataBankWramWord(cpu, 0x719au);
     if (value > 99u || quotient != value / 10u ||
         offset < 0x120u || offset > 0x140u || (offset & 15u)) return false;
     LR(EB6B,EB78,offset,0u);
-    const bool same_tens = TableLineTile(quotient) == Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x102u + offset));
+    const bool same_tens = TableLineTile(quotient) == Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x102u + offset));
     LB(EB7B,same_tens);
     if (!same_tens) { LR(EB7D,EB86,offset,0u); }
     LR(EB89,EB8C,0u,0u);
@@ -802,7 +802,7 @@ static bool PlanTableNumber(TableLineClock *clock, uint16_t pc) {
     }
     LR(EB98,EBA2,offset,0u);
     const bool same_units = TableLineTile(value - quotient * 10u) ==
-        Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x106u + offset));
+        Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x106u + offset));
     LB(EBA5,same_units);
     if (!same_units) { LR(EBA7,EBBB,offset,0u); }
     LR(EBBE,EBBE,0u,0u);
@@ -816,7 +816,7 @@ static bool PlanTableDivision(TableLineClock *clock, uint16_t pc) {
 static bool PlanTablePendingNumbers(TableLineClock *clock, unsigned first) {
     const CpuState *cpu = clock->call.cpu;
     for (unsigned slot = first; slot < 3u; ++slot) {
-        const bool pending = Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x71a0u + slot * 2u)) != 0u;
+        const bool pending = Lufia2ReadDataBankWramWord(cpu, (uint16_t)(0x71a0u + slot * 2u)) != 0u;
         switch (slot) {
         case 0u:
             LR(EBDE,EBDE,0u,0u); LB(EBE1,!pending);

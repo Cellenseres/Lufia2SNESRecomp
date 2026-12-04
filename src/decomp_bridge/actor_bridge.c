@@ -8,7 +8,7 @@
 #include "actor_scene_hooks.h"
 #include "card_table_hooks.h"
 #include "card_table_outcome.h"
-#include "card_table_wram.h"
+#include "wram_words.h"
 #include "menu_interaction_hooks.h"
 #include "text_hooks.h"
 #include "battle_hud_hooks.h"
@@ -24,6 +24,7 @@
 #include "battle_turn_hooks.h"
 #include "menu_inventory_hooks.h"
 #include "field_scene_hooks.h"
+#include "game_session.h"
 #include "battle_action_hooks.h"
 #include "battle_effect_hooks.h"
 #include "battle_target_hooks.h"
@@ -19056,13 +19057,9 @@ RecompReturn Lufia2DecompBridge_84B827(CpuState *cpu) {
 }
 
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_GAME_SESSIONS)
-#include "game_session_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84A705(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_GAME_SESSIONS)
-    return ActorBridgeGameSession(cpu, 0x84a705u, Lufia2CardGameRun);
+    return Lufia2TimedCardGame(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84a705u);
@@ -19071,7 +19068,7 @@ RecompReturn Lufia2DecompBridge_84A705(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84C826(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_GAME_SESSIONS)
-    return ActorBridgeGameSession(cpu, 0x84c826u, Lufia2BoardGameRun);
+    return Lufia2TimedBoardGame(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84c826u);
