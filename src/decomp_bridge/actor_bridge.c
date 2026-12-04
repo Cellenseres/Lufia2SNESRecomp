@@ -4,6 +4,9 @@
 
 #include "cpu_state.h"
 #include "board_group_timing.h"
+#include "member_change_timing.h"
+#include "dissolve_pixel_timing.h"
+#include "split_ripple_timing.h"
 #include "special_fade_timing.h"
 #include "menu_replay_timing.h"
 #include "card_animation_timing.h"
@@ -9985,14 +9988,9 @@ RecompReturn Lufia2DecompBridge_819393(CpuState *cpu) {
     return ActorBridgeSceneOwners(cpu, 0x819393u, Lufia2BattleEffectSpawnCurrentTargetScript, 2u);
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_SPLIT_RIPPLE_API)
-static RecompReturn ActorBridgeSplitRipple(CpuState *, uint32_t,
-    unsigned, ActorWholeFunction);
-#endif
-
 RecompReturn Lufia2DecompBridge_85A701(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_SPLIT_RIPPLE_API)
-    return ActorBridgeSplitRipple(cpu, 0x85a701u, 3u, NULL);
+    return Lufia2TimedSplitRipple(cpu, LUFIA2_INITIALIZE_RIPPLE);
 #else
     if (cpu->PB != 0x85u || !cpu->m_flag || cpu->x_flag || cpu->D != 0u || cpu->S < 0x1f00u || cpu->S > 0x1ffcu) {
         const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
@@ -18490,13 +18488,9 @@ RecompReturn Lufia2DecompBridge_86AFB1(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_PARTY_MEMBER_CHANGES_API)
-#include "member_change_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_81F639(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_PARTY_MEMBER_CHANGES_API)
-    return ActorBridgeMemberChange(cpu, 0x81f639u, 0u, Lufia2PartyAddMemberStatus);
+    return Lufia2TimedMemberChange(cpu, LUFIA2_ADD_MEMBER_STATUS);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81f639u);
@@ -18505,7 +18499,7 @@ RecompReturn Lufia2DecompBridge_81F639(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_81F647(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_PARTY_MEMBER_CHANGES_API)
-    return ActorBridgeMemberChange(cpu, 0x81f647u, 1u, Lufia2PartyClearMemberStatus);
+    return Lufia2TimedMemberChange(cpu, LUFIA2_CLEAR_MEMBER_STATUS);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81f647u);
@@ -18514,7 +18508,7 @@ RecompReturn Lufia2DecompBridge_81F647(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_81F655(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_PARTY_MEMBER_CHANGES_API)
-    return ActorBridgeMemberChange(cpu, 0x81f655u, 2u, Lufia2PartyAddRecordStatus);
+    return Lufia2TimedMemberChange(cpu, LUFIA2_ADD_RECORD_STATUS);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81f655u);
@@ -18523,7 +18517,7 @@ RecompReturn Lufia2DecompBridge_81F655(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_81F66A(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_PARTY_MEMBER_CHANGES_API)
-    return ActorBridgeMemberChange(cpu, 0x81f66au, 3u, Lufia2PartyClearRecordStatus);
+    return Lufia2TimedMemberChange(cpu, LUFIA2_CLEAR_RECORD_STATUS);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81f66au);
@@ -18532,7 +18526,7 @@ RecompReturn Lufia2DecompBridge_81F66A(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_81F683(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_PARTY_MEMBER_CHANGES_API)
-    return ActorBridgeMemberChange(cpu, 0x81f683u, 4u, Lufia2PartyAddMemberHp);
+    return Lufia2TimedMemberChange(cpu, LUFIA2_ADD_MEMBER_HP);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81f683u);
@@ -18541,7 +18535,7 @@ RecompReturn Lufia2DecompBridge_81F683(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_81F6A8(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_PARTY_MEMBER_CHANGES_API)
-    return ActorBridgeMemberChange(cpu, 0x81f6a8u, 5u, Lufia2PartySubtractMemberHp);
+    return Lufia2TimedMemberChange(cpu, LUFIA2_SUBTRACT_MEMBER_HP);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81f6a8u);
@@ -18550,7 +18544,7 @@ RecompReturn Lufia2DecompBridge_81F6A8(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_81F6D7(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_PARTY_MEMBER_CHANGES_API)
-    return ActorBridgeMemberChange(cpu, 0x81f6d7u, 6u, Lufia2PartyAddMemberMp);
+    return Lufia2TimedMemberChange(cpu, LUFIA2_ADD_MEMBER_MP);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81f6d7u);
@@ -18559,7 +18553,7 @@ RecompReturn Lufia2DecompBridge_81F6D7(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_81F6FC(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_PARTY_MEMBER_CHANGES_API)
-    return ActorBridgeMemberChange(cpu, 0x81f6fcu, 7u, Lufia2PartySubtractMemberMp);
+    return Lufia2TimedMemberChange(cpu, LUFIA2_SUBTRACT_MEMBER_MP);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81f6fcu);
@@ -20450,13 +20444,9 @@ RecompReturn Lufia2DecompBridge_8EB0D4(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_SPLIT_RIPPLE_API)
-#include "split_ripple_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_85A7B1(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_SPLIT_RIPPLE_API)
-    return ActorBridgeSplitRipple(cpu, 0x85a7b1u, 0u, Lufia2BattleBuildSplitRippleTable);
+    return Lufia2TimedSplitRipple(cpu, LUFIA2_BUILD_SPLIT_RIPPLE_TABLE);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x85a7b1u);
@@ -20465,7 +20455,7 @@ RecompReturn Lufia2DecompBridge_85A7B1(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_85A76E(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_SPLIT_RIPPLE_API)
-    return ActorBridgeSplitRipple(cpu, 0x85a76eu, 1u, Lufia2BattleInitializeSplitRipple);
+    return Lufia2TimedSplitRipple(cpu, LUFIA2_INITIALIZE_SPLIT_RIPPLE);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x85a76eu);
@@ -20474,7 +20464,7 @@ RecompReturn Lufia2DecompBridge_85A76E(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_81BACB(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_SPLIT_RIPPLE_API)
-    return ActorBridgeSplitRipple(cpu, 0x81bacbu, 2u, NULL);
+    return Lufia2TimedSplitRipple(cpu, LUFIA2_SELECT_RIPPLE_MODE);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81bacbu);
@@ -20587,10 +20577,6 @@ RecompReturn Lufia2DecompBridge_81B308(CpuState *cpu) {
 #include "text_free_slot_clock.inc"
 #endif
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_DISSOLVE_PIXEL_API)
-#include "dissolve_pixel_clock.inc"
-#endif
-
 
 RecompReturn Lufia2DecompBridge_85E7C5(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_DISSOLVE_SETUP)
@@ -20612,7 +20598,7 @@ RecompReturn Lufia2DecompBridge_85E8E8(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_85E85F(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_DISSOLVE_PIXEL_API)
-    return ActorBridgeDissolvePixel(cpu);
+    return Lufia2TimedDissolvePixel(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x85e85fu);

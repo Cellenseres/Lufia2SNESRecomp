@@ -1,3 +1,17 @@
+#include "member_change_timing.h"
+
+#include "lufia2/party.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_PARTY_MEMBER_CHANGES_API)
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "native_opcode_window.h"
+#include "runtime_timing.h"
+#include "snes/snes.h"
+
+extern Snes *g_snes;
+
 typedef struct MemberChangePlan {
     const FixedSpanOpcode *timing;
     unsigned count;
@@ -464,3 +478,121 @@ static const FixedSpanOpcode MemberChange7_borrow[] = {
 static const MemberChangePlan MemberPlan7_borrow = {
     MemberChange7_borrow, sizeof MemberChange7_borrow / sizeof MemberChange7_borrow[0], 0xf719u, 2u
 };
+
+typedef struct MemberChangeRoutine {
+    uint32_t entry;
+    Lufia2ExecutionResult (*run)(const Lufia2Memory *, Lufia2CpuState *);
+} MemberChangeRoutine;
+
+static const MemberChangeRoutine member_change_routines[] = {
+    [LUFIA2_ADD_MEMBER_STATUS] = {0x81f639u, Lufia2PartyAddMemberStatus},
+    [LUFIA2_CLEAR_MEMBER_STATUS] = {0x81f647u, Lufia2PartyClearMemberStatus},
+    [LUFIA2_ADD_RECORD_STATUS] = {0x81f655u, Lufia2PartyAddRecordStatus},
+    [LUFIA2_CLEAR_RECORD_STATUS] = {0x81f66au, Lufia2PartyClearRecordStatus},
+    [LUFIA2_ADD_MEMBER_HP] = {0x81f683u, Lufia2PartyAddMemberHp},
+    [LUFIA2_SUBTRACT_MEMBER_HP] = {0x81f6a8u, Lufia2PartySubtractMemberHp},
+    [LUFIA2_ADD_MEMBER_MP] = {0x81f6d7u, Lufia2PartyAddMemberMp},
+    [LUFIA2_SUBTRACT_MEMBER_MP] = {0x81f6fcu, Lufia2PartySubtractMemberMp},
+};
+
+static uint16_t MemberChangeWord(const CpuState *cpu, unsigned offset) {
+    if (cpu->DB == 0x7fu)
+        offset += 0x10000u;
+    return (uint16_t)(cpu->ram[offset] | (uint16_t)cpu->ram[offset + 1u] << 8);
+}
+
+static const MemberChangePlan *MemberChangePath(
+    const CpuState *cpu, MemberChangeOperation operation, unsigned record) {
+    const uint16_t status = MemberChangeWord(cpu, record + 0x0fu) & 0xffu;
+    if (operation < LUFIA2_ADD_MEMBER_HP) {
+        const uint8_t mask = (uint8_t)(operation < LUFIA2_ADD_RECORD_STATUS ? cpu->X : cpu->A);
+        if (operation == LUFIA2_ADD_MEMBER_STATUS)
+            return (status | mask) & 4u ? &MemberPlan0_disabled : &MemberPlan0_enabled;
+        if (operation == LUFIA2_ADD_RECORD_STATUS)
+            return (status | mask) & 4u ? &MemberPlan2_disabled : &MemberPlan2_enabled;
+        const bool disabled = (status & (uint8_t)~mask & 4u) != 0;
+        const bool alive = MemberChangeWord(cpu, record + 0x11u) != 0;
+        if (operation == LUFIA2_CLEAR_MEMBER_STATUS)
+            return disabled ? &MemberPlan1_disabled : alive ? &MemberPlan1_alive : &MemberPlan1_revive;
+        return disabled ? &MemberPlan3_disabled : alive ? &MemberPlan3_alive : &MemberPlan3_revive;
+    }
+    const unsigned current = operation < LUFIA2_ADD_MEMBER_MP ? 0x11u : 0x13u;
+    const uint16_t value = MemberChangeWord(cpu, record + current);
+    const uint16_t amount = (uint8_t)cpu->Y;
+    if (operation == LUFIA2_ADD_MEMBER_HP || operation == LUFIA2_ADD_MEMBER_MP) {
+        const uint16_t sum = (uint16_t)(amount + value);
+        const bool floor = sum < MemberChangeWord(cpu, record + current + 0x14u);
+        if (operation == LUFIA2_ADD_MEMBER_HP)
+            return floor ? &MemberPlan4_floor : &MemberPlan4_sum;
+        return floor ? &MemberPlan6_floor : &MemberPlan6_sum;
+    }
+    if (operation == LUFIA2_SUBTRACT_MEMBER_HP)
+        return amount >= value ? &MemberPlan5_zero : &MemberPlan5_borrow;
+    return amount >= value ? &MemberPlan7_zero : &MemberPlan7_borrow;
+}
+
+static const MemberChangePlan *PrepareMemberChange(
+    CpuState *cpu, uint32_t entry, MemberChangeOperation operation, FixedSpanClock *clock) {
+    enum { CLOCK_ROOM = 2048u };
+    if (!cpu->m_flag || cpu->x_flag || cpu->S < 0x1f20u ||
+        (operation >= LUFIA2_ADD_MEMBER_HP && cpu->_flag_D) ||
+        (cpu->host_return_valid != 2u && cpu->host_return_valid != 3u) ||
+        cpu->coprocessor_master_cycles != cpu->master_cycles ||
+        cpu->master_cycles > UINT64_MAX - CLOCK_ROOM ||
+        !Lufia2BridgeTimedStepWindowSupported(cpu, entry, 0x1ffcu, false, LUFIA2_SCANLINE_CLOCKS - 1u, CLOCK_ROOM) ||
+        !(cpu->DB == 0x7eu || cpu->DB == 0x7fu || (cpu->DB & 0x7fu) < 0x40u) ||
+        !g_snes->cart || g_snes->cart->type != CART_LOROM ||
+        !g_snes->cart->rom || g_snes->cart->romSize < 0x29ecau ||
+        !Lufia2DecompFrameRangeQuiet(0x81f639u, 0x81f723u) ||
+        !Lufia2DecompFrameRangeQuiet(0x81f7bdu, 0x81f7cau))
+        return NULL;
+    if (g_snes->vPos < 225u) {
+        if (!g_snes->hdmaBeamOff ||
+            (225u - g_snes->vPos) * LUFIA2_SCANLINE_CLOCKS - g_snes->hPos < CLOCK_ROOM)
+            return NULL;
+    } else if (g_snes->vPos > 257u) {
+        return NULL;
+    }
+    if (!Lufia2RuntimeRefreshAligned(cpu))
+        return NULL;
+    unsigned record = cpu->X;
+    if (operation != LUFIA2_ADD_RECORD_STATUS && operation != LUFIA2_CLEAR_RECORD_STATUS) {
+        const unsigned member = cpu->A & 0xffu;
+        if (member >= 8u)
+            return NULL;
+        const uint8_t *table = g_snes->cart->rom + 0x29ebau + member * 2u;
+        record = table[0] | (unsigned)table[1] << 8;
+    }
+    if (record < 0x100u || record > 0x1e00u)
+        return NULL;
+    const MemberChangePlan *plan = MemberChangePath(cpu, operation, record);
+    *clock = (FixedSpanClock){0};
+    clock->cpu = cpu;
+    clock->bank = 0x810000u;
+    clock->timing = plan->timing;
+    clock->count = plan->count;
+    return plan;
+}
+
+RecompReturn Lufia2TimedMemberChange(CpuState *cpu, MemberChangeOperation operation) {
+    const MemberChangeRoutine routine = member_change_routines[operation];
+    const uint32_t entry = routine.entry;
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
+    FixedSpanClock clock;
+    const MemberChangePlan *plan = PrepareMemberChange(cpu, entry, operation, &clock);
+    if (!plan)
+        return Lufia2BridgeFallback(cpu, &frame, entry);
+    const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock, NULL, NULL};
+    Lufia2CpuState state;
+    Lufia2BridgeLoadCpuState(cpu, &state);
+    const Lufia2ExecutionResult result = routine.run(&memory, &state);
+    BeginFixedSpanOpcode(&clock);
+    assert(clock.index == clock.count && !clock.remaining &&
+        result.flow == LUFIA2_EXECUTION_RETURNED &&
+        result.pc == (0x810000u | plan->returned));
+    Lufia2BridgeStoreCpuState(cpu, &state);
+    if (plan->frame_size == 2u)
+        return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
+    return Lufia2BridgeReturnTimedLongCall(cpu, &frame, result.pc);
+}
+#endif
