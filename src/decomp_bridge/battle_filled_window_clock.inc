@@ -110,7 +110,7 @@ static RecompReturn ActorBridgeTimedFilledWindow(CpuState *cpu, unsigned kind) {
         cpu->m_flag != 1u || !BattleWindowOutputSupported(cpu->X, end) ||
         !BattleQuietClockSupported(cpu, entry, entry + 31u, 3u, false, room) ||
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_FILL_STEPS)
-        !Lufia2DecompFrameRangeAllows(0x81e7d2u, 0x81e808u, BattleFillCellsHookOwned) ||
+        !Lufia2DecompFrameRangeAllows(0x81e7d2u, 0x81e808u, Lufia2BattleFillCellsHookOwned) ||
 #else
         !Lufia2DecompFrameRangeQuiet(0x81e7d2u, 0x81e808u) ||
 #endif

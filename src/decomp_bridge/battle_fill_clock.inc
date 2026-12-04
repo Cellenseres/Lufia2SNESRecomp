@@ -116,7 +116,7 @@ static RecompReturn ActorBridgeTimedBattleFill(CpuState *cpu) {
         !BattleWindowOutputSupported(cpu->X, end) ||
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_FILL_STEPS)
         !BattleQuietClockAllows(cpu, entry, 0x81e808u, 2u, false, room,
-            BattleFillCellsHookOwned))
+            Lufia2BattleFillCellsHookOwned))
 #else
         !BattleQuietClockSupported(cpu, entry, 0x81e808u, 2u, false, room))
 #endif

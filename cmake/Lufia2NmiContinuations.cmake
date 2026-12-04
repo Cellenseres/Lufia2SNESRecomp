@@ -637,6 +637,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_battle_queue_steps_available(_battle_queue_steps)
                 if(_battle_queue_steps)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_turn_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS=1>")
                 endif()
@@ -644,6 +645,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_menu_fade_continuations_available(_menu_fade_continuations)
                 if(_menu_fade_continuations)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/menu_inventory_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_MENU_FADE_CONTINUATIONS=1>")
                 endif()
@@ -651,12 +653,14 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_equipment_group_steps_available(_equipment_group_steps)
                 if(_equipment_group_steps)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/menu_inventory_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS LUFIA2_HAVE_NATIVE_EQUIPMENT_GROUP_STEPS=1)
                 endif()
                 include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Lufia2ItemRecordSteps.cmake")
                 lufia2_item_record_steps_available(_item_record_steps)
                 if(_item_record_steps)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/menu_inventory_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS LUFIA2_HAVE_NATIVE_ITEM_RECORD_STEPS=1)
                 endif()
                 set(_calls_header "${LUFIA2_DECOMP_RESOLVED_ROOT}/include/lufia2/nmi_calls.h")
@@ -5937,7 +5941,7 @@ function(lufia2_add_nmi_continuations target core_root)
         else()
             list(APPEND _result "${_source}")
         endif()
-        if(_source MATCHES "(^|/)src/(decomp_bridge/(actor_bridge|battle_action_hooks|battle_target_hooks|battle_command_hooks|actor_scene_hooks|battle_effect_hooks)|lufia2_runtime)[.]c$")
+        if(_source MATCHES "(^|/)src/(decomp_bridge/(actor_bridge|battle_action_hooks|battle_target_hooks|battle_command_hooks|actor_scene_hooks|battle_effect_hooks|field_scene_hooks|menu_inventory_hooks|battle_turn_hooks)|lufia2_runtime)[.]c$")
             foreach(_definition IN LISTS _definitions)
                 set_property(SOURCE "${_source}" APPEND PROPERTY COMPILE_DEFINITIONS
                     "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:${_definition}>")

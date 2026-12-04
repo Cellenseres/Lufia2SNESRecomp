@@ -41,11 +41,11 @@ static void PrepareFieldRegionContinuation(
     unsigned count = 0u;
     uint32_t call = entry;
     if (entry == 0x83826bu) {
-        count = PlanFieldRegionClocks(cpu, entry, clock->timing);
+        count = Lufia2PlanFieldRegionClocks(cpu, entry, clock->timing);
         call = (cpu->ram[0x0622u] & 1u) || (cpu->ram[0x1d0a1u] & 4u)
             ? 0x83827du : 0x83827au;
     } else if (entry == 0x838285u) {
-        count = PlanFieldRegionClocks(cpu, entry, clock->timing);
+        count = Lufia2PlanFieldRegionClocks(cpu, entry, clock->timing);
         const uint8_t scene = (uint8_t)cpu->A;
         call = scene == 0x0bu ? 0x838289u : scene == 0x0cu ? 0x838292u
             : scene == 0x0du ? 0x83829bu : 0x83829eu;
