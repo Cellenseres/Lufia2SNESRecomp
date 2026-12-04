@@ -105,7 +105,7 @@ static bool FieldMapClockSupported(const CpuState *cpu, uint32_t entry, unsigned
         return false;
     if (entry == 0x83ab4fu) {
         if (cpu->ram[0xa7u] >= 40u ||
-            !ActorRecordOffsetsHooksAllow())
+            !Lufia2ActorRecordOffsetsHooksAllow())
             return false;
     } else if (entry == 0x83c0efu) {
 #if defined(LUFIA2_HAVE_NATIVE_PLAYER_CONTINUATIONS)
@@ -141,7 +141,7 @@ static bool FieldMapClockSupported(const CpuState *cpu, uint32_t entry, unsigned
 }
 
 static RecompReturn ActorBridgeTimedFieldMap(CpuState *cpu, uint32_t entry) {
-    const FixedSpanOpcode *plan = entry == 0x83ab4fu ? actor_record_offset_timing
+    const FixedSpanOpcode *plan = entry == 0x83ab4fu ? Lufia2ActorRecordOffsetTiming()
         : entry == 0x83c0efu ? field_leader_probe_timing
         : field_map_value_timing + (entry == 0x83f9d4u ? 1u : entry == 0x83f9f7u ? 5u : 0u);
     const unsigned count = entry == 0x83ab4fu ? 9u : entry == 0x83c0efu ? 4u : entry == 0x83f9d4u ? 25u

@@ -142,7 +142,9 @@ function(lufia2_add_decomp_bridge target snesrecomp_root)
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_action_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_target_hooks.c"
-        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_command_hooks.c")
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_command_hooks.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_scene_hooks.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_effect_hooks.c")
     target_sources(${target} PRIVATE ${_bridge_sources})
     source_group("Decomp Bridge" FILES ${_bridge_sources})
     target_include_directories(${target} PRIVATE
