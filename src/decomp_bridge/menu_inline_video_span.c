@@ -1,6 +1,6 @@
 #include "menu_display_spans.h"
 
-#include "menu_span_support.h"
+#include "native_span_support.h"
 
 /* Calls, returns and the table jump start their own phase: the interpreter loop
  * takes its call and menu-return decisions from the first opcode of a span. */
@@ -32,10 +32,10 @@ static int Lufia2DecompRunMenuInlineTableSpan(Interp816 *registers, CpuState *cp
     case 0x828041u: byte_accumulator = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, false, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x828028u,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x828028u,
         "\xc2\x20\x29\xff\x00\x0a\x1a\xa8\x68\x85\x5d\xe2\x20\x4b\x68"
         "\x85\x5f\xc2\x20\xb7\x5d\x85\x60\xe2\x20\x6c\x60\x00", 28u);
     if (!cart)
@@ -217,7 +217,7 @@ jump_table_target: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }
 
 #if defined(_MSC_VER)
@@ -258,10 +258,10 @@ static int Lufia2DecompRunMenuQueueVideoSpan(Interp816 *registers, CpuState *cpu
     case 0x828068u: width_neutral = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, false, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x828044u,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x828044u,
         "\xa9\x01\x8d\x00\x43\xa6\x5d\x8e\x02\x43\xa5\x5f\x8d\x04\x43\xa6\x58\x8e\x05\x43\xa9\x18\x8d"
         "\x01\x43\xa6\x60\x86\x79\xa9\x41\x85\x75\x20\xc2\x93\x6b", 37u);
     if (!cart)
@@ -462,7 +462,7 @@ return_caller: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }
 
 int Lufia2DecompRunMenuInlineVideoSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,

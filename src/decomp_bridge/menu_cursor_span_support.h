@@ -1,7 +1,7 @@
 #ifndef LUFIA2_MENU_CURSOR_SPAN_SUPPORT_H
 #define LUFIA2_MENU_CURSOR_SPAN_SUPPORT_H
 
-#include "menu_span_support.h"
+#include "native_span_support.h"
 
 /* Calls, returns and the table jump start their own phase: the interpreter loop
  * takes its call and menu-return decisions from the first opcode of a span. */

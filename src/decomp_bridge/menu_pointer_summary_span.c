@@ -1,6 +1,6 @@
 #include "menu_display_spans.h"
 
-#include "menu_span_support.h"
+#include "native_span_support.h"
 
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -25,10 +25,10 @@ static int Lufia2DecompRunMenuPointerOffsetSpan(Interp816 *registers, CpuState *
     case 0x808b08u: width_neutral = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, false, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x808af7u,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x808af7u,
         "\xc2\x20\xb7\x5d\x85\x58\xc8\xc8\xb2\x58\x18\x65\x56\x85\x60\xe2\x20\x60", 18u);
     if (!cart)
         return 0;
@@ -179,7 +179,7 @@ return_pointer_offset: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }
 
 #if defined(_MSC_VER)
@@ -226,10 +226,10 @@ static int Lufia2DecompRunMenuCharacterSummarySpan(Interp816 *registers, CpuStat
     case 0x82950du: width_neutral = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, false, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x8294c0u,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x8294c0u,
         "\xa4\x2a\xa9\x07\x8d\x50\x15\xc2\x20\xb9\x0f\x00\x89\x05\x00\xd0\x1e\xb9\x25\x00\x4a\x4a\x4a"
         "\xd9\x11\x00\xb0\x13\xb9\x25\x00\x4a\x4a\xd9\x11\x00\x90\x10\xe2\x20\xa9\x03\x8d\x50\x15\x80"
         "\x07\xe2\x20\xa9\x05\x8d\x50\x15\xe2\x20\xa9\x20\x8d\x64\x05\xa0\x60\x15\x84\xe7\xa9\x8e\x85"
@@ -603,7 +603,7 @@ return_character_summary: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }
 
 int Lufia2DecompRunMenuPointerSummarySpan(Interp816 *registers, CpuState *cpu, uint32_t pc,

@@ -7649,6 +7649,12 @@ static bool ResumeDirectBattleRefreshTurn(CpuState *cpu, uint32_t *pc, long *ste
         result, stack, 0x819975u, 0x818aa7u);
 }
 
+static int RunDirectBattleEffectPopupSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned step_budget, long *step_count) {
+    return Lufia2DecompRunBattleEffectPopupSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
+        step_budget, step_count, &s_lle_master_deadline);
+}
+
 static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = *pc;
@@ -7681,7 +7687,7 @@ static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *step
         return_site = 0x819392u;
     else if (entry == 0x819e22u) {
         return_site = 0x819f38u;
-        span = Lufia2DecompRunBattleEffectPopupSpan;
+        span = RunDirectBattleEffectPopupSpan;
     } else if (entry == 0x8194ebu)
         return_site = 0x8194ffu;
     else if (entry == 0x819af7u)
@@ -7823,6 +7829,12 @@ static bool ResumeDirectBattleScriptLeaf(CpuState *cpu, uint32_t *pc, long *step
     }
 }
 
+static int RunDirectBattleEffectCallersSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned step_budget, long *step_count) {
+    return Lufia2DecompRunBattleEffectCallersSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
+        step_budget, step_count, &s_lle_master_deadline);
+}
+
 static bool ResumeDirectBattlePartyTargetToggle(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t stack = cpu->S;
@@ -7853,7 +7865,7 @@ static bool ResumeDirectBattlePartyTargetToggle(CpuState *cpu, uint32_t *pc, lon
             (opcode == 0x6bu && site != 0x85922cu) || (opcode == 0x60u && site != 0x819bbdu))
             return false;
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
-            write_epoch, dynamic_epoch, restore ? Lufia2DecompRunBattlePartyTargetToggleSpan : NULL);
+            write_epoch, dynamic_epoch, restore ? RunDirectBattleEffectCallersSpan : NULL);
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }
@@ -7922,6 +7934,12 @@ static bool ResumeDirectBattleTargetRender(CpuState *cpu, uint32_t *pc, long *st
     return true;
 }
 
+static int RunDirectBattleTargetStateSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned step_budget, long *step_count) {
+    return Lufia2DecompRunBattleTargetStateSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
+        step_budget, step_count, &s_lle_master_deadline);
+}
+
 static bool ResumeDirectScriptTargetStatus(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t stack = cpu->S;
@@ -7944,7 +7962,7 @@ static bool ResumeDirectScriptTargetStatus(CpuState *cpu, uint32_t *pc, long *st
             (opcode == 0x60u && site != 0x819ccbu) || opcode == 0x6bu || opcode == 0x40u)
             return false;
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
-            write_epoch, dynamic_epoch, Lufia2DecompRunBattleTargetStateSpan);
+            write_epoch, dynamic_epoch, RunDirectBattleTargetStateSpan);
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }

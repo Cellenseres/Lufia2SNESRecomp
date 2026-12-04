@@ -1,6 +1,6 @@
 #include "menu_display_spans.h"
 
-#include "menu_span_support.h"
+#include "native_span_support.h"
 
 /* Calls, returns and the table jump start their own phase: the interpreter loop
  * takes its call and menu-return decisions from the first opcode of a span. */
@@ -67,10 +67,10 @@ static int Lufia2DecompRunMenuPlacePortraitsSpan(Interp816 *registers, CpuState 
     case 0x8293f3u: byte_index = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, byte_index, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, byte_index, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x8293cfu,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x8293cfu,
         "\xe2\x10\xa2\x00\x8a\x0a\xa8\x22\xda\x8c\x86\xc2\x20\xb7\x5d\xe2\x20\x9d\x88\x13\xeb\x9d\xe8"
         "\x13\x9e\x18\x14\x9e\xb8\x13\xe8\xec\x7a\x0a\xd0\xe0\xc2\x10\x60", 39u);
     if (!cart)
@@ -286,7 +286,7 @@ return_caller: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }
 
 #if defined(_MSC_VER)
@@ -328,10 +328,10 @@ static int Lufia2DecompRunMenuPrepareTextSpan(Interp816 *registers, CpuState *cp
     case 0x82942eu: width_neutral = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, false, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x8293f6u,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x8293f6u,
         "\xc2\x20\x29\xff\x00\x0a\xaa\xbf\x7e\xe5\x8e\x8d\x96\x05\xbf\xa0\xe5\x8e\x85\xf4\xe2\x20\xa9"
         "\x8e\x85\xf6\xa9\x10\x04\xf2\xa9\x40\x85\xf3\xa9\x12\x85\xfa\xa9\x02\x85\xfb\xa2\xc0\x80\x86"
         "\xf7\xa9\x7e\x85\xf9\xa9\x03\x8d\x65\x15\x60", 57u);
@@ -611,7 +611,7 @@ return_caller: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }
 
 #if defined(_MSC_VER)
@@ -646,10 +646,10 @@ static int Lufia2DecompRunMenuExperienceTotalsSpan(Interp816 *registers, CpuStat
     case 0x829448u: width_neutral = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, false, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x82942fu,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x82942fu,
         "\xbd\x62\x00\x38\xfd\x5f\x00\x85\x08\xbd\x63\x00\xfd\x60\x00"
         "\x85\x09\xbd\x64\x00\xfd\x61\x00\x85\x0a\x60", 26u);
     if (!cart)
@@ -790,7 +790,7 @@ return_caller: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }
 
 #if defined(_MSC_VER)
@@ -828,10 +828,10 @@ static int Lufia2DecompRunMenuEquipmentMemberSpan(Interp816 *registers, CpuState
     case 0x829983u: any_index = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, any_index && registers->xf, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, any_index && registers->xf, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x829971u,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x829971u,
         "\x5a\x08\xc2\x30\xa5\x22\x29\xff\x00\x0a\xa8\xb9\x80\x0a\x85\x2a\x28\x7a\x60", 19u);
     if (!cart)
         return 0;
@@ -975,7 +975,7 @@ return_caller: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }
 
 #if defined(_MSC_VER)
@@ -1005,10 +1005,10 @@ static int Lufia2DecompRunMenuHighlightPartySpan(Interp816 *registers, CpuState 
     case 0x82999au: width_neutral = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, false, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x829984u,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x829984u,
         "\xc2\x20\xad\xb3\x14\x0a\xaa\xbf\x76\xe5\x8e\xa2\x05\x0f\xa0\x02\x00\x20\xca\x80\xe2\x20\x60", 23u);
     if (!cart)
         return 0;
@@ -1121,7 +1121,7 @@ return_caller: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }
 
 #if defined(_MSC_VER)
@@ -1172,10 +1172,10 @@ static int Lufia2DecompRunMenuInitializePortraitsSpan(Interp816 *registers, CpuS
     case 0x8299b9u: byte_index = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, byte_index, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, byte_index, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x82999bu,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x82999bu,
         "\xa2\x1f\x00\x22\x14\x92\x82\xa2\x00\x00\xc2\x20\x8a\x0a\xa8\xb9\x80\x0a\xa8\xe2\x20\x20\xbe"
         "\x99\xe2\x10\xe8\xec\x7a\x0a\xc2\x10\xd0\xe8\x60", 35u);
     if (!cart)
@@ -1353,7 +1353,7 @@ return_caller: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }
 
 #if defined(_MSC_VER)
@@ -1399,10 +1399,10 @@ static int Lufia2DecompRunMenuInitializePortraitSpan(Interp816 *registers, CpuSt
     case 0x8299f2u: width_neutral = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, false, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x8299beu,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x8299beu,
         "\xa9\x01\x9d\xd8\x11\x9e\x48\x14\xb9\x0f\x00\x89\x04\xd0\x17\x89\x01\xd0\x17\xc2\x20\xb9\x25"
         "\x00\x4a\x4a\x4a\xd9\x11\x00\xe2\x20\x90\x0c\xa9\x02\x80\x0a\xa9\x04\x80\x06\xa9\x01\x80\x02"
         "\xa9\x00\x22\xf5\x8c\x86\x60", 53u);
@@ -1659,7 +1659,7 @@ return_caller: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }
 
 int Lufia2DecompRunMenuPortraitSpan(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,

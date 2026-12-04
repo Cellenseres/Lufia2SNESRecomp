@@ -1,6 +1,6 @@
 #include "menu_display_spans.h"
 
-#include "menu_span_support.h"
+#include "native_span_support.h"
 
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -29,10 +29,10 @@ static int Lufia2DecompRunMenuSequentialTileBlockSpan(Interp816 *registers, CpuS
     case 0x828344u: width_neutral = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, false, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x82831au,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x82831au,
         "\x48\x64\x56\x64\x58\x8a\xe2\x20\x85\x58\xeb\x85\x56\xc2\x20\xfa\x98\xa4\x56\xda\x9f\x00\x20"
         "\x7e\xe8\xe8\x1a\x88\xd0\xf6\xa8\x68\x18\x69\x40\x00\xaa\x98\xc6\x58\xd0\xe7\x60", 43u);
     if (!cart)
@@ -324,7 +324,7 @@ return_block: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }
 
 #if defined(_MSC_VER)
@@ -357,10 +357,10 @@ static int Lufia2DecompRunMenuCursorStyleSpan(Interp816 *registers, CpuState *cp
     case 0x82897cu: width_neutral = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, false, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x82895bu,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x82895bu,
         "\x8e\xa9\x14\xc2\x20\x29\xff\x00\x3a\x0a\xaa\xbf\x7d\x89\x82\xe2\x20\xae\xa9\x14\x9d\x48\x14"
         "\xa9\x01\x9d\xd8\x11\xeb\x22\xf5\x8c\x86\x60", 34u);
     if (!cart)
@@ -523,7 +523,7 @@ return_style: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }
 int Lufia2DecompRunMenuStyleBlockSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned step_budget, long *step_count, const uint64_t *deadline) {

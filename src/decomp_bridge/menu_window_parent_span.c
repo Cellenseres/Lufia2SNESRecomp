@@ -1,6 +1,6 @@
 #include "menu_display_spans.h"
 
-#include "menu_span_support.h"
+#include "native_span_support.h"
 
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -75,10 +75,10 @@ int Lufia2DecompRunMenuWindowParentSpan(Interp816 *registers, CpuState *cpu, uin
     case 0x8281e5u: width_neutral = true; break;
     default: break;
     }
-    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
+    if (!NativeSpanReady(registers, cpu, step_budget, false, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x82810eu,
+    const Cart *cart = NativeSpanRom(registers, pc, opcode, 0x82810eu,
         "\x85\x54\x64\x56\x64\x58\x8a\xe2\x20\x85\x58\xeb\x85\x56\xc2\x20\x8b\xe2\x20\xa9\x82\x48\xab"
         "\xc2\x20\xa5\x54\x18\x69\x42\x00\x85\x63\xa5\x58\x3a\x3a\x85\x5a\xa4\x56\x88\x88\xa9\x0f\x08"
         "\xa6\x63\x9f\x00\x20\x7e\xe8\xe8\x88\xd0\xf7\xa5\x63\x18\x69\x40\x00\x85\x63\xc6\x5a\xd0\xe2"
@@ -1283,5 +1283,5 @@ return_window: {
     goto finished;
 }
 finished:
-    return CompleteMenuSpan(&span, step_count);
+    return CompleteNativeSpan(&span, step_count);
 }

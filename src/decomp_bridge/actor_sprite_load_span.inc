@@ -901,19 +901,19 @@ static int Lufia2DecompRunInventorySpriteSpan(Interp816 *registers, CpuState *cp
                 step_budget, step_count);
         if (pc >= 0x81e63au && pc <= 0x81e73au)
             return Lufia2DecompRunBattlePartyStatusSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if ((pc >= 0x819af7u && pc <= 0x819b55u) || (pc >= 0x819d1fu && pc <= 0x819dc8u))
             return Lufia2DecompRunBattleTargetMotionSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if (pc >= 0x819bbeu && pc <= 0x819ccbu)
             return Lufia2DecompRunBattleTargetStateSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if ((pc >= 0x819b56u && pc <= 0x819bbdu) || (pc >= 0x819cccu && pc <= 0x819d1eu))
             return Lufia2DecompRunBattleEffectCallersSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if ((pc >= 0x819dc9u && pc <= 0x819df5u) || (pc >= 0x819e13u && pc <= 0x81a039u))
             return Lufia2DecompRunBattleEffectPopupSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         return Lufia2DecompRunBattleSpriteControlSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
             step_budget, step_count);
     }
