@@ -1,3 +1,5 @@
+#include "field_graphics_span_support.h"
+
 #if defined(_MSC_VER)
 __declspec(noinline)
 #elif defined(__GNUC__)

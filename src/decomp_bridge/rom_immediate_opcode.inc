@@ -286,13 +286,6 @@ bool Lufia2DecompIsWramByte(uint32_t address) {
         ((bank & 0x7fu) < 0x40u && (address & 0xffffu) < 0x2000u);
 }
 
-static bool Lufia2DecompIsLoRomDataByte(const Cart *cart, uint32_t address) {
-    const unsigned bank = address >> 16;
-    const unsigned offset = address & 0x7fffu;
-    return bank >= 0x80u && bank <= 0xbfu && (address & 0x8000u) != 0u &&
-        (bank & 0x7fu) * 0x8000u + offset < cart->romSize;
-}
-
 static uint32_t Lufia2DecompMemoryOperandAddress(const Interp816 *registers,
     unsigned operand, bool direct_page, bool long_address, unsigned index) {
     if (direct_page)

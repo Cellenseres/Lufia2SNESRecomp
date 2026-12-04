@@ -1,8 +1,4 @@
-static bool FieldMetatileReadableWord(const Cart *cart, uint32_t address) {
-    const uint32_t next = (address + 1u) & 0xffffffu;
-    return (Lufia2DecompIsWramByte(address) || Lufia2DecompIsLoRomDataByte(cart, address)) &&
-        (Lufia2DecompIsWramByte(next) || Lufia2DecompIsLoRomDataByte(cart, next));
-}
+#include "field_graphics_span_support.h"
 
 static int RunFieldMetatileSelect(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                     uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {

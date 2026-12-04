@@ -879,13 +879,13 @@ static int Lufia2DecompRunInventorySpriteSpan(Interp816 *registers, CpuState *cp
     if ((pc >> 16) == 0x80u) {
         if (pc >= 0x80ed9cu && pc <= 0x80ef8du)
             return Lufia2DecompRunFieldAttributesSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if ((pc >= 0x808b09u && pc <= 0x808ba6u) || (pc >= 0x808bb2u && pc <= 0x808bc9u))
             return Lufia2DecompRunMenuNameSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
                 step_budget, step_count);
         if ((pc >= 0x80e844u && pc <= 0x80e897u) || (pc >= 0x80f6aau && pc <= 0x80f6c5u))
             return Lufia2DecompRunFieldEventSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if (pc == 0x808bb1u)
             return Lufia2DecompRunGaugeReturnSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
                 step_budget, step_count);
@@ -922,10 +922,10 @@ static int Lufia2DecompRunInventorySpriteSpan(Interp816 *registers, CpuState *cp
             step_budget, step_count);
     if (pc >= 0x83aeedu && pc <= 0x83af53u)
         return Lufia2DecompRunFieldEventSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-            step_budget, step_count);
+            step_budget, step_count, &s_lle_master_deadline);
     if ((pc >= 0x83a295u && pc <= 0x83a29au) || (pc >= 0x83a2a2u && pc <= 0x83a318u))
         return Lufia2DecompRunFieldSortVisibleSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-            step_budget, step_count);
+            step_budget, step_count, &s_lle_master_deadline);
     if ((pc >> 16) == 0x86u) {
         if (pc >= 0x868f6fu && pc <= 0x868ff5u)
             return Lufia2DecompRunMenuImageSetSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
@@ -935,16 +935,16 @@ static int Lufia2DecompRunInventorySpriteSpan(Interp816 *registers, CpuState *cp
     }
     if ((pc >= 0x83b062u && pc <= 0x83b15du) || (pc >= 0x8eba81u && pc <= 0x8ebae6u))
         return Lufia2DecompRunFieldRestoreSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-            step_budget, step_count);
+            step_budget, step_count, &s_lle_master_deadline);
     if (pc >= 0x83b007u && pc <= 0x83b061u)
         return Lufia2DecompRunFieldFixedGraphicsSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
             step_budget, step_count);
     if (pc >= 0x83a321u && pc <= 0x83a489u)
         return Lufia2DecompRunFieldOamParentSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-            step_budget, step_count);
+            step_budget, step_count, &s_lle_master_deadline);
     if ((pc >= 0x83a534u && pc <= 0x83a588u) || (pc >= 0x83a591u && pc <= 0x83a668u))
         return Lufia2DecompRunFieldOamSquareSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-            step_budget, step_count);
+            step_budget, step_count, &s_lle_master_deadline);
     if (pc >= 0x83a4a2u && pc <= 0x83a685u)
         return Lufia2DecompRunFieldOamPairSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
             step_budget, step_count);

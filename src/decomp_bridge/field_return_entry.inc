@@ -15216,10 +15216,10 @@ static int RunDirectReloadRedrawSpan(Interp816 *registers, CpuState *cpu, uint32
             dynamic_epoch, write_epoch, room, steps);
     if (site >= 0x80f734u && site < 0x80f81cu)
         return Lufia2DecompRunFieldLocate(registers, cpu, site, opcode,
-            dynamic_epoch, write_epoch, room, steps);
+            dynamic_epoch, write_epoch, room, steps, &s_lle_master_deadline);
     if (site >= 0x80f6aau && site < 0x80f6c6u)
-        return Lufia2DecompRunFieldCellIndexSpan(registers, cpu, site, opcode,
-            dynamic_epoch, write_epoch, room, steps);
+        return Lufia2DecompRunFieldEventSpan(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, room, steps, &s_lle_master_deadline);
     if (site >= 0x80f6c6u && site < 0x80f6dfu)
         return Lufia2DecompRunFieldRowBufferSetup(registers, cpu, site, opcode,
             dynamic_epoch, write_epoch, room, steps);
@@ -15351,7 +15351,7 @@ static int RunDirectReloadTilemapSpan(Interp816 *registers, CpuState *cpu, uint3
         }
     }
     return Lufia2DecompRunFieldAttributesSpan(registers, cpu, site, opcode,
-        dynamic_epoch, write_epoch, room, steps);
+        dynamic_epoch, write_epoch, room, steps, &s_lle_master_deadline);
 }
 
 static bool ReloadOamShapeCallMatches(Interp816 *registers, uint32_t site, uint8_t opcode) {
@@ -15570,6 +15570,12 @@ static bool ResumeDirectMapReloadGraphics(CpuState *cpu, uint32_t *pc, long *ste
     return ResumeDirectMapGraphicsIndex(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
+static int RunDirectFieldRestoreSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned step_budget, long *step_count) {
+    return Lufia2DecompRunFieldRestoreSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
+        step_budget, step_count, &s_lle_master_deadline);
+}
+
 static bool ResumeDirectMapReloadClears(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc != 0x83863eu || cpu->S != 0x1ff8u || !cpu->ram ||
@@ -15580,7 +15586,7 @@ static bool ResumeDirectMapReloadClears(CpuState *cpu, uint32_t *pc, long *steps
         uint8_t frame_size;
         DirectAccountedSpan span;
     } calls[] = {
-        {0x83863eu, 0x8eba81u, 0x8ebae6u, 3u, Lufia2DecompRunFieldRestoreSpan},
+        {0x83863eu, 0x8eba81u, 0x8ebae6u, 3u, RunDirectFieldRestoreSpan},
         {0x838642u, 0x83ab61u, 0x83ab7bu, 2u, Lufia2DecompRunWorkMemorySpan},
     };
     for (unsigned index = 0u; index < sizeof calls / sizeof calls[0]; ++index) {
