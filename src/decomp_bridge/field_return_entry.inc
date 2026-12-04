@@ -17130,24 +17130,28 @@ static bool ResumeDirectPlayerCellFollowup(CpuState *cpu, uint32_t *pc, long *st
 static bool ResumeDirectFieldStatusRequest(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const bool setup = *pc == 0x838103u;
-    if ((!setup && *pc != 0x838113u) || cpu->S != 0x1ffdu || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+    const bool hp = *pc == 0x838113u;
+    const bool mp = *pc == 0x83811du;
+    if ((!setup && !hp && !mp) || cpu->S != 0x1ffdu || cpu->PB != 0x83u || cpu->DB != 0x83u ||
         !cpu->ram || !cpu->m_flag || cpu->x_flag != setup || cpu->D || cpu->_flag_D ||
         cpu->ram[0x1ffeu] != 0x91u || cpu->ram[0x1fffu] != 0x80u)
         return false;
     if (setup && RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
             0x838103u, 0x83812du))
         return true;
-    if (*pc == 0x838113u && !cpu->x_flag && cpu->S == 0x1ffdu) {
-        const DirectFieldCallFlow recovery = RunDirectFieldCall(cpu, pc, 0x83812eu, 2u,
+    while ((*pc == 0x838113u || *pc == 0x83811du) && !cpu->x_flag && cpu->S == 0x1ffdu) {
+        const uint32_t return_site = *pc + 3u;
+        const uint32_t target = *pc == 0x838113u ? 0x83812eu : 0x838160u;
+        const DirectFieldCallFlow recovery = RunDirectFieldCall(cpu, pc, target, 2u,
             steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
         if (recovery == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
-        if (recovery != DIRECT_FIELD_CALL_NEXT || *pc != 0x838116u ||
+        if (recovery != DIRECT_FIELD_CALL_NEXT || *pc != return_site ||
             cpu->S != 0x1ffdu || cpu->DB != 0x83u)
             return false;
         cpu->PB = 0x83u;
         if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
-                write_epoch, dynamic_epoch, result, 0x838116u, 0x83812du))
+                write_epoch, dynamic_epoch, result, return_site, 0x83812du))
             return true;
     }
     if (*pc != 0x83812du || cpu->S != 0x1ffdu || !cpu->m_flag || !cpu->x_flag ||
@@ -18113,7 +18117,7 @@ static bool IsDirectFieldFadeWaitCaller(const CpuState *cpu) {
 static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS)
-    if (*pc == 0x838113u) {
+    if (*pc == 0x838113u || *pc == 0x83811du) {
         const long cap = interp_step_cap();
         if (ResumeDirectFieldStatusRequest(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
