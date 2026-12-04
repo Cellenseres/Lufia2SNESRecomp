@@ -48,6 +48,7 @@ static inline bool Lufia2SpanProgressChanged(uint64_t read_epoch, uint64_t write
         write_epoch != *lufia2_native_span_timing.write_epoch;
 }
 
+void Lufia2SpanFlushApu(CpuState *cpu);
 void Lufia2SpanAccountInstruction(CpuState *cpu, unsigned cycles);
 void Lufia2SpanSyncProgress(CpuState *cpu, uint64_t *dynamic_epoch, uint64_t *write_epoch);
 void Lufia2SpanNearReturn(Interp816 *registers, CpuState *cpu, uint32_t pc);

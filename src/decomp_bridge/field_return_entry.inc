@@ -3425,7 +3425,7 @@ static int RunDirectBattlePartyGridFill(Interp816 *registers, CpuState *cpu, uin
     (void)write_epoch;
     /* Match the scheduler's step count after a port fill. */
     *tail_steps = 2;
-    return RunWramPortFill(registers, cpu, pc, opcode, probe_first);
+    return Lufia2RunWramPortFill(registers, cpu, pc, opcode, probe_first);
 }
 
 static int RunDirectBattlePartyGridDrawCall(Interp816 *registers, uint32_t site, uint8_t opcode) {

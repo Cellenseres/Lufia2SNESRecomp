@@ -1,4 +1,64 @@
-static int Lufia2DecompRunSpritePiecePosition(Interp816 *registers, CpuState *cpu,
+#include "sprite_piece_spans.h"
+
+#include "native_span_support.h"
+
+int Lufia2DecompRunSpritePieceOffsets(Interp816 *registers, CpuState *cpu,
+                                           uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch) {
+    if (pc != 0x868c3bu || opcode != 0xc2u || registers->e || !registers->mf ||
+        registers->xf || registers->dp || registers->waiting || registers->stopped ||
+        registers->irqWanted || registers->nmiWanted || !cpu->ram ||
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 21u)
+        return 0;
+
+    unsigned rom_offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 10u, &rom_offset);
+    if (!cart || memcmp(cart->rom + rom_offset + 1u, "\x20\xb7\x5d\x85\x58\xc8\xc8\xe2\x20", 9u))
+        return 0;
+
+    const uint32_t pointer = cpu->ram[0x5du] |
+        ((uint32_t)cpu->ram[0x5eu] << 8) | ((uint32_t)cpu->ram[0x5fu] << 16);
+    const uint32_t expected_low = (pointer + registers->y) & 0xffffffu;
+    const uint32_t expected_high = (expected_low + 1u) & 0xffffffu;
+    if ((!Lufia2DecompIsWramByte(expected_low) && !Lufia2DecompIsLoRomDataByte(cart, expected_low)) ||
+        (!Lufia2DecompIsWramByte(expected_high) && !Lufia2DecompIsLoRomDataByte(cart, expected_high)))
+        return 0;
+
+    Lufia2SpanFetch(registers, pc, 2u, false);
+    registers->mf = false;
+    Lufia2SpanAccountInstruction(cpu, 3u);
+
+    Lufia2SpanFetch(registers, pc + 2u, 2u, true);
+    uint32_t source = Lufia2DecompReadData(registers, 0x5du, 0x5eu, true);
+    source |= (uint32_t)registers->read(registers->mem, 0x5fu) << 16;
+    const uint32_t low = (source + registers->y) & 0xffffffu;
+    const uint16_t offsets = Lufia2DecompReadData(registers, low, (low + 1u) & 0xffffffu, true);
+    Lufia2DecompApplyOperand(registers, 0xa9u, offsets, false);
+    Lufia2SpanAccountInstruction(cpu, 7u);
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
+        Lufia2SpanFlushApu(cpu);
+
+    Lufia2SpanFetch(registers, pc + 4u, 2u, true);
+    Lufia2DecompWriteData(registers, 0x58u, 0x59u, offsets, true);
+    Lufia2SpanAccountInstruction(cpu, 4u);
+    Lufia2SpanFlushApu(cpu);
+
+    for (unsigned offset = 6u; offset < 8u; ++offset) {
+        Lufia2SpanFetch(registers, pc + offset, 1u, true);
+        ++registers->y;
+        registers->z = registers->y == 0;
+        registers->n = (registers->y & 0x8000u) != 0;
+        Lufia2SpanAccountInstruction(cpu, 2u);
+    }
+
+    Lufia2SpanFetch(registers, pc + 8u, 2u, true);
+    registers->mf = true;
+    registers->cyclesUsed = 3u;
+    registers->pc = (uint16_t)(pc + 10u);
+    Lufia2SpanAccountInstruction(cpu, 3u);
+    return 21;
+}
+
+int Lufia2DecompRunSpritePiecePosition(Interp816 *registers, CpuState *cpu,
                                             uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch,
                                             uint64_t write_epoch, long *tail_steps) {
     if (pc != 0x868c45u || opcode != 0x5au || registers->e || !registers->mf ||
@@ -6,7 +66,7 @@ static int Lufia2DecompRunSpritePiecePosition(Interp816 *registers, CpuState *cp
         registers->irqWanted || registers->nmiWanted || !cpu->ram ||
         registers->sp < 0x1f02u || registers->sp > 0x1fffu || registers->x >= 48u ||
         !Lufia2DecompIsWramByte(((uint32_t)registers->db << 16) | 0x1417u) ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 54u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 54u)
         return 0;
 
     const unsigned oam_index = cpu->ram[0x5au] | ((unsigned)cpu->ram[0x5bu] << 8);
@@ -85,7 +145,7 @@ static int Lufia2DecompRunSpritePiecePosition(Interp816 *registers, CpuState *cp
     registers->pc = (uint16_t)(pc + 27u);
     registers->cyclesUsed = 5u;
     Lufia2SpanAccountInstruction(cpu, 5u);
-    *tail_steps = dynamic_epoch != s_interp_dynamic_progress_epoch ? 0 : 1;
+    *tail_steps = Lufia2SpanReadProgressChanged(dynamic_epoch) ? 0 : 1;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     return cycles + 9u;
 }

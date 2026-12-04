@@ -7,6 +7,10 @@ const NativeSpanTiming lufia2_native_span_timing = {
     .write_epoch = &g_interp_bridge_write_epoch,
 };
 
+void Lufia2SpanFlushApu(CpuState *cpu) {
+    bridge_apu_flush(cpu);
+}
+
 void Lufia2SpanEnableWordWrites(Interp816 *registers) {
     registers->write_word = bridge_bus_write_word;
 }
