@@ -153,6 +153,8 @@ function(lufia2_add_decomp_bridge target snesrecomp_root)
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_hud_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_interaction_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/card_table_hooks.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/card_table_outcome.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/card_table_outcome_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/text_hooks.c")
     set(_bridge_sources
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/player_update_bridge.c"

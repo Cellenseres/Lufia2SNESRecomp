@@ -336,13 +336,6 @@ typedef struct TableSearchClock {
 } TableSearchClock;
 static const uint32_t table_search_entries[]={0x84e6c8u,0x84e74fu,0x84e773u,0x84e7efu};
 static const uint32_t table_search_ends[]={0x84e74eu,0x84e772u,0x84e7cfu,0x84e816u};
-static uint16_t TableSearchDirectWord(const CpuState *cpu, unsigned at) {
-    return cpu->ram[at] | (uint16_t)cpu->ram[at + 1u] << 8;
-}
-static uint16_t TableSearchBankWord(const CpuState *cpu, uint16_t at) {
-    const unsigned bank = cpu->DB == 0x7fu ? 0x10000u : 0u;
-    return cpu->ram[bank + at] | (uint16_t)cpu->ram[bank + (uint16_t)(at + 1u)] << 8;
-}
 static bool TableSearchAppendOpcode(TableSearchClock *clock, FixedSpanOpcode op) {
     if (clock->span.count == TABLE_SEARCH_CAPACITY) return false;
     clock->timing[clock->span.count++] = op;
@@ -375,7 +368,7 @@ static bool TableSearchBranch(TableSearchClock *clock, unsigned index, bool take
 
 
 static bool SearchSourceReady(const CpuState *cpu) {
-    const uint16_t source=TableSearchDirectWord(cpu,8u);
+    const uint16_t source=Lufia2CardTableReadLowWramWord(cpu,8u);
     return source==0u || source==58u || source==116u;
 }
 
@@ -389,7 +382,7 @@ static bool SearchSymbol(const CpuState *cpu,uint16_t y,uint16_t *symbol) {
 
 static bool PlanSearchPreferredEnd(TableSearchClock *clock) {
     LR(E745,E747,0u,0u);
-    const bool ordinary=(TableSearchDirectWord(clock->call.cpu,0x0eu)&8u)==0u;
+    const bool ordinary=(Lufia2CardTableReadLowWramWord(clock->call.cpu,0x0eu)&8u)==0u;
     LB(E74A,ordinary);
     if (!ordinary) { LR(E74C,E74C,0u,0u); }
     return true;
@@ -401,15 +394,15 @@ static bool PlanSearchPreferred(TableSearchClock *clock,uint16_t pc) {
     if (pc==0xe745u) return PlanSearchPreferredEnd(clock);
     if (pc==0xe6d5u) { LR(E6D5,E6D5,0u,0u); return PlanSearchPreferredEnd(clock); }
     if (pc!=0xe6cbu) return false;
-    const uint16_t mode=TableSearchBankWord(cpu,0x716eu);
+    const uint16_t mode=Lufia2CardTableReadBankedWramWord(cpu,0x716eu);
     LR(E6CB,E6CD,0u,0u); LB(E6D0,mode!=0u);
     if (!mode) { LC(E6D2); }
-    const uint16_t cursor=TableSearchDirectWord(cpu,0u);
-    const unsigned count=TableSearchBankWord(cpu,0x7184u);
+    const uint16_t cursor=Lufia2CardTableReadLowWramWord(cpu,0u);
+    const unsigned count=Lufia2CardTableReadBankedWramWord(cpu,0x7184u);
     if (cursor>25u || count<1u || count>3u || !SearchSourceReady(cpu)) return false;
     LR(E6D7,E6DD,count,0u); LB(E6E0,count==1u);
     if (count!=1u) { LR(E6E2,E6E2,count,0u); }
-    uint16_t y=(uint16_t)((cursor+1u+(count!=1u))*2u+TableSearchDirectWord(cpu,8u));
+    uint16_t y=(uint16_t)((cursor+1u+(count!=1u))*2u+Lufia2CardTableReadLowWramWord(cpu,8u));
     LR(E6E3,E6EB,count,y); LB(E6EE,(mode&0xff00u)==0u);
     if (mode&0xff00u) {
         LR(E6F0,E6F6,count,y);
@@ -422,8 +415,8 @@ static bool PlanSearchPreferred(TableSearchClock *clock,uint16_t pc) {
     LR(E6FD,E700,count,y); LB(E703,count==1u);
     unsigned remaining=count==1u?1u:3u;
     if (count!=1u) { LR(E705,E705,remaining,y); }
-    const uint16_t mask=TableSearchDirectWord(cpu,0x0eu);
-    const uint16_t desired=TableSearchBankWord(cpu,0x716cu);
+    const uint16_t mask=Lufia2CardTableReadLowWramWord(cpu,0x0eu);
+    const uint16_t desired=Lufia2CardTableReadBankedWramWord(cpu,0x716cu);
     do {
         LR(E708,E70E,remaining,y);
         uint16_t symbol; if (!SearchSymbol(cpu,y,&symbol)) return false;
@@ -459,16 +452,16 @@ static bool PlanSearchSingle(TableSearchClock *clock,uint16_t pc) {
     if (pc==0xe770u) { LR(E770,E770,0u,0u); return true; }
     if (pc==0xe752u) {
         LR(E752,E752,0u,0u);
-        const bool disabled=TableSearchBankWord(cpu,0x716eu)==0u;
+        const bool disabled=Lufia2CardTableReadBankedWramWord(cpu,0x716eu)==0u;
         LB(E755,disabled);
         if (!disabled) { LR(E757,E75A,0u,0u); LC(E75C); }
     } else if (pc==0xe75fu) {
         LR(E75F,E75F,0u,0u);
-        const bool found=TableSearchDirectWord(cpu,0x0bu)==0u;
+        const bool found=Lufia2CardTableReadLowWramWord(cpu,0x0bu)==0u;
         LB(E761,found);
         if (found) { LR(E770,E770,0u,0u); return true; }
         LR(E763,E766,0u,0u);
-        const bool low_mode=(TableSearchBankWord(cpu,0x716eu)&0xff00u)==0u;
+        const bool low_mode=(Lufia2CardTableReadBankedWramWord(cpu,0x716eu)&0xff00u)==0u;
         LB(E769,low_mode);
         if (low_mode) { LR(E770,E770,0u,0u); return true; }
     } else return false;
@@ -480,23 +473,23 @@ static bool PlanSearchDouble(TableSearchClock *clock,uint16_t pc) {
     if (pc==0xe773u) { LC(E773); }
     if (pc==0xe776u) {
         LR(E776,E776,0u,0u);
-        const bool disabled=TableSearchBankWord(cpu,0x716eu)==0u;
+        const bool disabled=Lufia2CardTableReadBankedWramWord(cpu,0x716eu)==0u;
         LB(E779,disabled);
         if (disabled) { LC(E792); }
         LR(E77B,E77E,0u,0u); LC(E780);
     }
     if (pc==0xe783u) {
         LR(E783,E786,0u,0u);
-        const bool low_mode=(TableSearchBankWord(cpu,0x716eu)&0xff00u)==0u;
+        const bool low_mode=(Lufia2CardTableReadBankedWramWord(cpu,0x716eu)&0xff00u)==0u;
         LB(E789,low_mode);
         if (low_mode) {
             LR(E7D0,E7D3,0u,0u);
             for (unsigned row=0u;row<5u;++row) {
                 const unsigned x=row*2u;
-                const bool pair=TableSearchBankWord(cpu,(uint16_t)(0x7146u+x))==2u;
+                const bool pair=Lufia2CardTableReadBankedWramWord(cpu,(uint16_t)(0x7146u+x))==2u;
                 LR(E7D6,E7D9,x,5u-row); LB(E7DC,!pair);
                 if (pair) {
-                    const bool unit=TableSearchBankWord(cpu,(uint16_t)(0x7162u+x))==1u;
+                    const bool unit=Lufia2CardTableReadBankedWramWord(cpu,(uint16_t)(0x7162u+x))==1u;
                     LR(E7DE,E7E1,x,5u-row); LB(E7E4,!unit);
                     if (unit) { LR(E7E6,E7E6,x,5u-row); }
                 }
@@ -505,14 +498,14 @@ static bool PlanSearchDouble(TableSearchClock *clock,uint16_t pc) {
             LR(E7ED,E7ED,0u,0u); LR(E7CD,E7CD,0u,0u); return true;
         }
         LR(E78B,E78B,0u,0u);
-        const bool found=TableSearchDirectWord(cpu,0x0bu)==0u;
+        const bool found=Lufia2CardTableReadLowWramWord(cpu,0x0bu)==0u;
         LB(E78D,found);
         if (found) { LR(E7CD,E7CD,0u,0u); return true; }
         LC(E78F);
     }
     if (pc==0xe792u) { LC(E792); }
     if (pc==0xe795u) {
-        const unsigned column=TableSearchBankWord(cpu,0x713cu);
+        const unsigned column=Lufia2CardTableReadBankedWramWord(cpu,0x713cu);
         if (column>2u) return false;
         LR(E795,E7A5,column*2u,0u); LC(E7A7);
     }
@@ -521,13 +514,13 @@ static bool PlanSearchDouble(TableSearchClock *clock,uint16_t pc) {
     LR(E7AA,E7AD,0u,0u);
     for (unsigned row=0u;row<5u;++row) {
         const unsigned x=row*2u;
-        const bool pair=TableSearchBankWord(cpu,(uint16_t)(0x7146u+x))==2u;
+        const bool pair=Lufia2CardTableReadBankedWramWord(cpu,(uint16_t)(0x7146u+x))==2u;
         LR(E7B0,E7B3,x,5u-row); LB(E7B6,pair);
         if (pair) {
-            const uint16_t cursor=TableSearchDirectWord(cpu,0u);
+            const uint16_t cursor=Lufia2CardTableReadLowWramWord(cpu,0u);
             if (cursor>4u || cursor&1u) return false;
             LR(E7C2,E7C9,cursor,0u);
-            const bool another=TableSearchDirectWord(cpu,4u)!=1u;
+            const bool another=Lufia2CardTableReadLowWramWord(cpu,4u)!=1u;
             LB(E7CB,another);
             if (another) { LC(E7A7); }
             LR(E7CD,E7CD,0u,0u); return true;
@@ -541,7 +534,7 @@ static bool PlanSearchSeventh(TableSearchClock *clock,uint16_t pc) {
     const CpuState *cpu=clock->call.cpu;
     if (pc==0xe7efu) { LR(E7EF,E7F1,0u,0u); LC(E7F3); }
     if (pc!=0xe7f6u || cpu->A>25u || !SearchSourceReady(cpu)) return false;
-    uint16_t y=(uint16_t)((cpu->A+2u)*2u+TableSearchDirectWord(cpu,8u));
+    uint16_t y=(uint16_t)((cpu->A+2u)*2u+Lufia2CardTableReadLowWramWord(cpu,8u));
     LR(E7F6,E7FD,0u,y);
     for (unsigned left=3u;left>0u;--left) {
         LR(E800,E806,left,y); uint16_t symbol; if (!SearchSymbol(cpu,y,&symbol)) return false;

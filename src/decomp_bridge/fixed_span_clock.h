@@ -3,15 +3,9 @@
 
 #include <assert.h>
 #include "cpu_state.h"
+#include "fixed_span_opcode.h"
 #include "frame_returns.h"
 #include "nmi_resume.h"
-
-typedef struct FixedSpanOpcode {
-    uint16_t pc;
-    uint8_t fetched;
-    uint8_t cycles;
-    uint8_t data_bytes;
-} FixedSpanOpcode;
 
 typedef struct FixedSpanClock {
     CpuState *cpu;

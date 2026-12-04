@@ -754,13 +754,6 @@ typedef struct TableRoundClock {
 } TableRoundClock;
 static const uint32_t table_round_entries[]={0x849f1au,0x84dc60u,0x84dc87u,0x84de6eu};
 static const uint32_t table_round_ends[]={0x849fffu,0x84dc86u,0x84dd29u,0x84deb8u};
-static uint16_t TableRoundDirectWord(const CpuState *cpu, unsigned at) {
-    return cpu->ram[at] | (uint16_t)cpu->ram[at + 1u] << 8;
-}
-static uint16_t TableRoundBankWord(const CpuState *cpu, uint16_t at) {
-    const unsigned bank = cpu->DB == 0x7fu ? 0x10000u : 0u;
-    return cpu->ram[bank + at] | (uint16_t)cpu->ram[bank + (uint16_t)(at + 1u)] << 8;
-}
 static bool TableRoundAppendOpcode(TableRoundClock *clock, FixedSpanOpcode op) {
     if (clock->span.count == TABLE_ROUND_CAPACITY) return false;
     clock->timing[clock->span.count++] = op;
@@ -850,8 +843,8 @@ static bool PlanRoundNumber(TableRoundClock *clock, uint16_t pc) {
     switch (pc) {
     case 0xdc60u:
         LR(DC60,DC63,0u,0u);
-        LB(DC66,(TableRoundBankWord(clock->call.cpu,0x7170u)&8u)==0u);
-        if (!(TableRoundBankWord(clock->call.cpu,0x7170u)&8u)) return true;
+        LB(DC66,(Lufia2CardTableReadBankedWramWord(clock->call.cpu,0x7170u)&8u)==0u);
+        if (!(Lufia2CardTableReadBankedWramWord(clock->call.cpu,0x7170u)&8u)) return true;
         LR(DC68,DC71,0u,0u); LC(DC74);
     case 0xdc77u: LR(DC77,DC80,0u,0u); LC(DC83);
     case 0xdc86u: return true;
@@ -867,18 +860,18 @@ static bool PlanRoundColumn(TableRoundClock *clock, uint16_t pc) {
     const unsigned command = cpu->A;
     LR(DE74,DE74,0u,0u); LB(DE77,command!=1u);
     if (command == 1u) {
-        LR(DE79,DE79,0u,0u); LB(DE7C,TableRoundBankWord(cpu,0x7128u)==0u);
-        if (TableRoundBankWord(cpu,0x7128u)) { LR(DE7E,DE81,0u,0u); LR(DEB5,DEB5,0u,0u); return true; }
+        LR(DE79,DE79,0u,0u); LB(DE7C,Lufia2CardTableReadBankedWramWord(cpu,0x7128u)==0u);
+        if (Lufia2CardTableReadBankedWramWord(cpu,0x7128u)) { LR(DE7E,DE81,0u,0u); LR(DEB5,DEB5,0u,0u); return true; }
     } else {
         LR(DE83,DE83,0u,0u); LB(DE86,command!=4u);
         if (command == 4u) {
-            LR(DE88,DE88,0u,0u); LB(DE8B,TableRoundBankWord(cpu,0x7126u)==0u);
-            if (TableRoundBankWord(cpu,0x7126u)) { LR(DE8D,DE90,0u,0u); LR(DEB5,DEB5,0u,0u); return true; }
+            LR(DE88,DE88,0u,0u); LB(DE8B,Lufia2CardTableReadBankedWramWord(cpu,0x7126u)==0u);
+            if (Lufia2CardTableReadBankedWramWord(cpu,0x7126u)) { LR(DE8D,DE90,0u,0u); LR(DEB5,DEB5,0u,0u); return true; }
         } else {
             LR(DE92,DE92,0u,0u); LB(DE95,command!=3u);
             if (command == 3u) {
-                LR(DE97,DE97,0u,0u); LB(DE9A,TableRoundBankWord(cpu,0x7124u)==0u);
-                if (TableRoundBankWord(cpu,0x7124u)) { LR(DE9C,DE9F,0u,0u); LR(DEB5,DEB5,0u,0u); return true; }
+                LR(DE97,DE97,0u,0u); LB(DE9A,Lufia2CardTableReadBankedWramWord(cpu,0x7124u)==0u);
+                if (Lufia2CardTableReadBankedWramWord(cpu,0x7124u)) { LR(DE9C,DE9F,0u,0u); LR(DEB5,DEB5,0u,0u); return true; }
             } else {
                 LR(DEA1,DEA1,0u,0u); LB(DEA4,command!=6u);
                 if (command != 6u) { LC(DE6E); }
@@ -887,7 +880,7 @@ static bool PlanRoundColumn(TableRoundClock *clock, uint16_t pc) {
     }
     LR(DEA6,DEA6,0u,0u);
     for (unsigned slot=0u;slot<3u;++slot) {
-        const bool active=TableRoundBankWord(cpu,(uint16_t)(0x7124u+slot*2u))!=0u;
+        const bool active=Lufia2CardTableReadBankedWramWord(cpu,(uint16_t)(0x7124u+slot*2u))!=0u;
         LR(DEA9,DEA9,slot*2u,0u); LB(DEAC,active);
         if (active) { LR(DEB2,DEB5,slot*2u,0u); return true; }
         LR(DEAE,DEB0,slot*2u,0u);
@@ -896,7 +889,7 @@ static bool PlanRoundColumn(TableRoundClock *clock, uint16_t pc) {
 }
 
 static bool PlanRoundPassEnd(TableRoundClock *clock) {
-    const unsigned passes=TableRoundDirectWord(clock->call.cpu,0x30u);
+    const unsigned passes=Lufia2CardTableReadLowWramWord(clock->call.cpu,0x30u);
     if (!passes || passes>2u) return false;
     LR(DE05,DE0A,0u,0u); LB(DE0C,passes!=1u);
     if (passes!=1u) { LC(DDA8); }
@@ -906,7 +899,7 @@ static bool PlanRoundPassEnd(TableRoundClock *clock) {
 static bool PlanRoundOrdinaryScan(TableRoundClock *clock,uint16_t x,uint16_t y) {
     if (!x || x>12u) return false;
     do {
-        const bool marked=(TableRoundBankWord(clock->call.cpu,(uint16_t)(0x7006u+y))&8u)!=0u;
+        const bool marked=(Lufia2CardTableReadBankedWramWord(clock->call.cpu,(uint16_t)(0x7006u+y))&8u)!=0u;
         LR(DD10,DD13,x,y); LB(DD16,marked);
         if (marked) { LC(DD1F); }
         LR(DD18,DD1C,x,y); --x;y=(uint16_t)(y-2u); LB(DD1D,x!=0u);
@@ -917,63 +910,63 @@ static bool PlanRoundOrdinaryScan(TableRoundClock *clock,uint16_t x,uint16_t y) 
 static bool PlanRoundOrdinaryDraw(TableRoundClock *clock) {
     const CpuState *cpu=clock->call.cpu;
     if (cpu->A>127u) return false;
-    const uint16_t y=(uint16_t)((cpu->A+1u)*2u+TableRoundDirectWord(cpu,8u));
-    LR(DCE1,DCEC,0u,y); LB(DCEF,TableRoundDirectWord(cpu,0x0eu)==7u);
-    if (TableRoundDirectWord(cpu,0x0eu)==7u) return PlanRoundOrdinaryScan(clock,12u,y);
+    const uint16_t y=(uint16_t)((cpu->A+1u)*2u+Lufia2CardTableReadLowWramWord(cpu,8u));
+    LR(DCE1,DCEC,0u,y); LB(DCEF,Lufia2CardTableReadLowWramWord(cpu,0x0eu)==7u);
+    if (Lufia2CardTableReadLowWramWord(cpu,0x0eu)==7u) return PlanRoundOrdinaryScan(clock,12u,y);
     LR(DCF1,DCF1,0u,0u); LC(DCF4);
 }
 
 static bool PlanRoundSpecialStart(TableRoundClock *clock) {
     const CpuState *cpu=clock->call.cpu;
-    LR(DD2A,DD2A,0u,0u); LB(DD2D,TableRoundBankWord(cpu,0x7178u)!=1u);
-    if (TableRoundBankWord(cpu,0x7178u)==1u) { LR(DD2F,DD35,0u,0u); LC(DD38); }
-    LR(DD5E,DD5E,0u,0u); LB(DD61,TableRoundBankWord(cpu,0x7176u)!=1u);
-    if (TableRoundBankWord(cpu,0x7176u)==1u) { LR(DD63,DD8E,0u,0u); return true; }
+    LR(DD2A,DD2A,0u,0u); LB(DD2D,Lufia2CardTableReadBankedWramWord(cpu,0x7178u)!=1u);
+    if (Lufia2CardTableReadBankedWramWord(cpu,0x7178u)==1u) { LR(DD2F,DD35,0u,0u); LC(DD38); }
+    LR(DD5E,DD5E,0u,0u); LB(DD61,Lufia2CardTableReadBankedWramWord(cpu,0x7176u)!=1u);
+    if (Lufia2CardTableReadBankedWramWord(cpu,0x7176u)==1u) { LR(DD63,DD8E,0u,0u); return true; }
     LC(DD90);
 }
 
 static bool PlanRoundOrdinaryStart(TableRoundClock *clock) {
     const CpuState *cpu=clock->call.cpu;
-    LR(DC92,DC95,0u,0u); LB(DC98,TableRoundBankWord(cpu,0x7176u)!=1u);
-    if (TableRoundBankWord(cpu,0x7176u)!=1u) { LR(DCD4,DCD7,0u,0u); LC(DCD9); }
-    LR(DC9A,DC9A,0u,0u); LB(DC9D,TableRoundBankWord(cpu,0x717cu)!=1u);
-    if (TableRoundBankWord(cpu,0x717cu)!=1u) { LR(DCAD,DCB9,0u,0u); LC(DCBC); }
+    LR(DC92,DC95,0u,0u); LB(DC98,Lufia2CardTableReadBankedWramWord(cpu,0x7176u)!=1u);
+    if (Lufia2CardTableReadBankedWramWord(cpu,0x7176u)!=1u) { LR(DCD4,DCD7,0u,0u); LC(DCD9); }
+    LR(DC9A,DC9A,0u,0u); LB(DC9D,Lufia2CardTableReadBankedWramWord(cpu,0x717cu)!=1u);
+    if (Lufia2CardTableReadBankedWramWord(cpu,0x717cu)!=1u) { LR(DCAD,DCB9,0u,0u); LC(DCBC); }
     LR(DC9F,DCAB,0u,0u); LR(DCCD,DCD7,0u,0u); LC(DCD9);
 }
 
 static bool PlanRoundMatchSearch(TableRoundClock *clock) {
     const CpuState *cpu=clock->call.cpu;
-    const unsigned count=TableRoundBankWord(cpu,0x7184u),attempts=TableRoundDirectWord(cpu,0x1cu);
+    const unsigned count=Lufia2CardTableReadBankedWramWord(cpu,0x7184u),attempts=Lufia2CardTableReadLowWramWord(cpu,0x1cu);
     if (!count || count>7u || !attempts || attempts>7u) return false;
     uint16_t x=0u,y=(uint16_t)(count*2u-1u);
     LR(DDC9,DDD0,0u,0u);
     do {
-        const bool match=TableRoundBankWord(cpu,(uint16_t)(0x7146u+x))==TableRoundDirectWord(cpu,0x2au);
+        const bool match=Lufia2CardTableReadBankedWramWord(cpu,(uint16_t)(0x7146u+x))==Lufia2CardTableReadLowWramWord(cpu,0x2au);
         LR(DDD3,DDD6,x,y); LB(DDD8,!match);
         if (match) {
-            const bool enough=(int16_t)(TableRoundBankWord(cpu,(uint16_t)(0x7162u+x))-3u)>=0;
+            const bool enough=(int16_t)(Lufia2CardTableReadBankedWramWord(cpu,(uint16_t)(0x7162u+x))-3u)>=0;
             LR(DDDA,DDE0,x,y); LB(DDE3,enough);
             if (enough) return PlanRoundPassEnd(clock);
         }
         LR(DDE5,DDE7,x,y); x=(uint16_t)(x+2u);--y; LB(DDE8,y!=0u);
     } while (y);
-    LR(DDEA,DDF1,TableRoundDirectWord(cpu,0u),0u); LB(DDF3,attempts!=1u);
+    LR(DDEA,DDF1,Lufia2CardTableReadLowWramWord(cpu,0u),0u); LB(DDF3,attempts!=1u);
     if (attempts!=1u) { LC(DDC6); }
     LC(DDF5);
 }
 
 static bool PlanRoundFinalMatch(TableRoundClock *clock,bool exact) {
     const CpuState *cpu=clock->call.cpu;
-    const unsigned count=TableRoundBankWord(cpu,0x7184u);
+    const unsigned count=Lufia2CardTableReadBankedWramWord(cpu,0x7184u);
     if (!count || count>7u) return false;
     uint16_t x=0u,y=(uint16_t)(count*2u-1u);
     if (exact) { LR(DE16,DE1D,0u,0u); } else { LR(DE43,DE4A,0u,0u); }
     do {
-        const bool type=TableRoundBankWord(cpu,(uint16_t)(0x7146u+x))==2u;
+        const bool type=Lufia2CardTableReadBankedWramWord(cpu,(uint16_t)(0x7146u+x))==2u;
         if (exact) { LR(DE20,DE23,x,y); LB(DE26,!type); }
         else { LR(DE4D,DE50,x,y); LB(DE53,!type); }
         if (type) {
-            const unsigned value=TableRoundBankWord(cpu,(uint16_t)(0x7162u+x));
+            const unsigned value=Lufia2CardTableReadBankedWramWord(cpu,(uint16_t)(0x7162u+x));
             const bool match=exact?value==8u:(int16_t)(value-3u)<0;
             if (exact) { LR(DE28,DE2B,x,y); LB(DE2E,!match); }
             else { LR(DE55,DE58,x,y); LB(DE5B,!match); }
@@ -995,8 +988,8 @@ static bool PlanRoundAdvance(TableRoundClock *clock,uint16_t pc) {
     const CpuState *cpu=clock->call.cpu;
     switch (pc) {
     case 0xdc87u:
-        LR(DC87,DC8A,0u,0u); LB(DC8D,(TableRoundBankWord(cpu,0x7170u)&8u)==0u);
-        if (TableRoundBankWord(cpu,0x7170u)&8u) { LR(DC8F,DC8F,0u,0u); return PlanRoundSpecialStart(clock); }
+        LR(DC87,DC8A,0u,0u); LB(DC8D,(Lufia2CardTableReadBankedWramWord(cpu,0x7170u)&8u)==0u);
+        if (Lufia2CardTableReadBankedWramWord(cpu,0x7170u)&8u) { LR(DC8F,DC8F,0u,0u); return PlanRoundSpecialStart(clock); }
         return PlanRoundOrdinaryStart(clock);
     case 0xdcc0u: LR(DCC0,DCCA,0u,0u); LR(DCCD,DCD7,0u,0u); LC(DCD9);
     case 0xdcdcu: LR(DCDC,DCDC,0u,0u); LC(DCDE);
@@ -1004,14 +997,14 @@ static bool PlanRoundAdvance(TableRoundClock *clock,uint16_t pc) {
     case 0xdcf8u:
         LR(DCF8,DCF8,0u,0u); LB(DCFB,cpu->A!=0u);
         if (cpu->A) return PlanRoundOrdinaryScan(clock,cpu->X,cpu->Y);
-        LR(DCFD,DD00,cpu->X,cpu->Y); LB(DD03,(TableRoundBankWord(cpu,(uint16_t)(0x7006u+cpu->Y))&8u)==0u);
-        if (TableRoundBankWord(cpu,(uint16_t)(0x7006u+cpu->Y))&8u) {
-            LR(DD05,DD07,0u,0u); LB(DD0A,TableRoundDirectWord(cpu,2u)==6u);
-            if (TableRoundDirectWord(cpu,2u)!=6u) { LR(DD0C,DD0E,0u,0u); }
+        LR(DCFD,DD00,cpu->X,cpu->Y); LB(DD03,(Lufia2CardTableReadBankedWramWord(cpu,(uint16_t)(0x7006u+cpu->Y))&8u)==0u);
+        if (Lufia2CardTableReadBankedWramWord(cpu,(uint16_t)(0x7006u+cpu->Y))&8u) {
+            LR(DD05,DD07,0u,0u); LB(DD0A,Lufia2CardTableReadLowWramWord(cpu,2u)==6u);
+            if (Lufia2CardTableReadLowWramWord(cpu,2u)!=6u) { LR(DD0C,DD0E,0u,0u); }
         }
         LC(DD1F);
     case 0xdd22u: {
-        const unsigned passes=TableRoundDirectWord(cpu,0x30u);
+        const unsigned passes=Lufia2CardTableReadLowWramWord(cpu,0x30u);
         if (!passes || passes>3u) return false;
         LR(DD22,DD22,0u,0u); LB(DD24,passes!=1u);
         if (passes!=1u) { LC(DCD9); }

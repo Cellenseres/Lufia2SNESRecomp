@@ -3,6 +3,7 @@
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
 #include <string.h>
 #include "bridge_call_frame.h"
+#include "card_table_wram.h"
 #include "common_cpu_infra.h"
 #include "cpu_state_adapter.h"
 #include "fixed_span_clock.h"
@@ -1873,13 +1874,6 @@ static const uint32_t table_motion_ends[] = {
     0x84ea4au,0x84eaa4u,0x84eb35u,0x84edcau,0x84edf9u,
     0x84f09bu,0x84f0d3u,0x84f104u,0x84f12eu
 };
-static uint16_t MotionDirectWord(const CpuState *cpu, unsigned at) {
-    return cpu->ram[at] | (uint16_t)cpu->ram[at + 1u] << 8;
-}
-static uint16_t MotionBankWord(const CpuState *cpu, uint16_t at) {
-    const unsigned bank = cpu->DB == 0x7fu ? 0x10000u : 0u;
-    return cpu->ram[bank + at] | (uint16_t)cpu->ram[bank + (uint16_t)(at + 1u)] << 8;
-}
 static bool MotionOpcode(TableMotionClock *clock, FixedSpanOpcode op) {
     if (clock->span.count == TABLE_MOTION_CAPACITY) return false;
     clock->timing[clock->span.count++] = op;
@@ -1912,7 +1906,7 @@ static bool MotionBranch(TableMotionClock *clock, unsigned index, bool taken) {
 
 static bool PlanMovingColumns(TableMotionClock *clock, uint16_t pc) {
     const CpuState *cpu = clock->call.cpu;
-    unsigned column = pc == 0xe9e3u ? 0u : MotionDirectWord(cpu, 0x11u);
+    unsigned column = pc == 0xe9e3u ? 0u : Lufia2CardTableReadLowWramWord(cpu, 0x11u);
     if (column >= 3u || (pc != 0xe9e3u && (pc != 0xea15u || cpu->X != column * 2u))) return false;
     if (pc == 0xe9e3u) { MR(E9E3,E9E9,0u,0u); }
     for (; column < 3u; ++column) {
@@ -1921,17 +1915,17 @@ static bool PlanMovingColumns(TableMotionClock *clock, uint16_t pc) {
         if (pc == 0xea15u) { MR(EA15,EA1B,x,0u); }
         else {
             MR(E9EB,E9EE,x,0u);
-            const uint16_t step = MotionBankWord(cpu, (uint16_t)(0x7124u + x));
+            const uint16_t step = Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7124u + x));
             moving = step != 0u;
             MB(E9F1,!moving);
             if (moving) {
                 MR(E9F3,E9FB,x,0u);
-                const uint16_t position = (uint16_t)(step + MotionBankWord(cpu, (uint16_t)(0x712au + x)));
+                const uint16_t position = (uint16_t)(step + Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x712au + x)));
                 const bool below = ((uint16_t)(position - 0x1c00u) & 0x8000u) != 0u;
                 MB(E9FE,below);
                 if (!below) {
                     MR(EA00,EA04,x,0u);
-                    const uint16_t speed = (uint16_t)(MotionBankWord(cpu, (uint16_t)(0x7000u + x)) - 1u);
+                    const uint16_t speed = (uint16_t)(Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7000u + x)) - 1u);
                     const bool keep = ((uint16_t)(speed - 5u) & 0x8000u) == 0u;
                     MB(EA07,keep);
                     if (!keep) { MR(EA09,EA09,x,0u); }
@@ -1965,7 +1959,7 @@ static bool PlanRefreshColumns(TableMotionClock *clock, uint16_t pc) {
     default: return false;
     }
     for (; column < 3u; ++column) {
-        const bool moving = MotionBankWord(cpu, (uint16_t)(0x712au + column * 2u)) != 0u;
+        const bool moving = Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x712au + column * 2u)) != 0u;
         switch (column) {
         case 0u:
             MR(EA56,EA56,0u,0u); MB(EA59,moving);
@@ -1986,13 +1980,13 @@ static bool PlanRefreshColumns(TableMotionClock *clock, uint16_t pc) {
 }
 static bool PlanDrawColumn(TableMotionClock *clock, uint16_t pc) {
     const CpuState *cpu = clock->call.cpu;
-    const uint16_t pointer = MotionDirectWord(cpu, 8u);
+    const uint16_t pointer = Lufia2CardTableReadLowWramWord(cpu, 8u);
     if (pc != 0xeaa5u || cpu->X > 0x120u || cpu->Y < 4u || cpu->Y > 60u ||
         cpu->ram[0xau] != 0x7eu || (pointer != 0x7006u && pointer != 0x7040u && pointer != 0x707au)) return false;
     MR(EAA5,EAB2,0u,0u);
     for (unsigned row = 0u; row < 6u; ++row) {
         const uint16_t source = (uint16_t)(cpu->Y - 4u + row * 2u);
-        uint16_t symbol = MotionDirectWord(cpu, pointer + source);
+        uint16_t symbol = Lufia2CardTableReadLowWramWord(cpu, pointer + source);
         MR(EAB4,EAB8,0u,source);
         MB(EABB,source != 48u);
         if (source == 48u) { MR(EABD,EAC0,0u,source); symbol = 9u; }
@@ -2028,7 +2022,7 @@ static bool PlanRestoreLines(TableMotionClock *clock, uint16_t pc) {
     unsigned x = 0u;
     if (pc == 0xedcbu) {
         MR(EDCB,EDCB,0u,0u);
-        const bool ordinary = MotionBankWord(cpu, 0x71b0u) == 0u;
+        const bool ordinary = Lufia2CardTableReadBankedWramWord(cpu, 0x71b0u) == 0u;
         MB(EDCE,ordinary);
         if (ordinary) { MR(EDD5,EDD5,0u,0u); }
         else { MR(EDD0,EDD3,0u,0u); }
@@ -2046,21 +2040,21 @@ static bool PlanPanelAttributes(TableMotionClock *clock, uint16_t pc) {
     const CpuState *cpu = clock->call.cpu;
     if (pc != 0xf034u) return false;
     MR(F034,F037,0u,0u);
-    const bool disabled = MotionBankWord(cpu, 0x71b0u) == 0u;
+    const bool disabled = Lufia2CardTableReadBankedWramWord(cpu, 0x71b0u) == 0u;
     MB(F03A,disabled);
     if (!disabled) {
         MR(F03C,F03C,0u,0u);
-        const bool waiting = MotionBankWord(cpu, 0x71b8u) != 1u;
+        const bool waiting = Lufia2CardTableReadBankedWramWord(cpu, 0x71b8u) != 1u;
         MB(F03F,waiting);
         if (!waiting) {
             MR(F041,F04A,0u,0u);
-            const uint16_t flags = MotionBankWord(cpu, 0x71bcu);
+            const uint16_t flags = Lufia2CardTableReadBankedWramWord(cpu, 0x71bcu);
             MB(F04D,flags == 0u);
             if (flags) {
                 MR(F04F,F052,0u,0u); MB(F055,(flags & 8u) != 0u);
                 if (!(flags & 8u)) {
                     MR(F057,F05A,0u,0u);
-                    const bool different = MotionBankWord(cpu, 0x71bau) != 0x400u;
+                    const bool different = Lufia2CardTableReadBankedWramWord(cpu, 0x71bau) != 0x400u;
                     MB(F05D,different);
                     if (!different) { MR(F05F,F05F,0u,0u); }
                 }
@@ -2085,12 +2079,12 @@ static bool PlanActiveLines(TableMotionClock *clock, uint16_t pc) {
     unsigned remaining = 5u, x = 0u;
     if (pc == 0xf09cu) {
         MR(F09C,F09C,0u,0u);
-        const bool waiting = MotionBankWord(cpu, 0x7192u) != 1u;
+        const bool waiting = Lufia2CardTableReadBankedWramWord(cpu, 0x7192u) != 1u;
         MB(F09F,waiting);
         if (waiting) return true;
         MR(F0A1,F0A4,0u,0u);
     } else if (pc == 0xf0c9u) {
-        remaining = MotionDirectWord(cpu, cpu->S + 1u);
+        remaining = Lufia2CardTableReadLowWramWord(cpu, cpu->S + 1u);
         if (!remaining || remaining > 5u || cpu->X > 20u || (cpu->X & 3u)) return false;
         MR(F0C9,F0CA,0u,0u); MB(F0CB,remaining != 1u);
         --remaining;
@@ -2098,7 +2092,7 @@ static bool PlanActiveLines(TableMotionClock *clock, uint16_t pc) {
     } else return false;
     while (remaining) {
         MR(F0A7,F0BC,x,x / 2u);
-        const bool inactive = MotionBankWord(cpu, (uint16_t)(0x7188u + x / 2u)) == 0u;
+        const bool inactive = Lufia2CardTableReadBankedWramWord(cpu, (uint16_t)(0x7188u + x / 2u)) == 0u;
         MB(F0BF,inactive);
         if (!inactive) { MR(F0C1,F0C4,0u,0u); MC(F0C6); }
         MR(F0C9,F0CA,0u,0u); MB(F0CB,remaining != 1u);
@@ -2112,11 +2106,11 @@ static bool PlanAccentAttributes(TableMotionClock *clock, uint16_t pc) {
     if (pc == 0xf0feu) { MR(F0FE,F101,0u,0u); return true; }
     if (pc != 0xf0d4u) return false;
     MR(F0D4,F0D4,0u,0u);
-    const bool waiting = MotionBankWord(cpu, 0x71b4u) != 1u;
+    const bool waiting = Lufia2CardTableReadBankedWramWord(cpu, 0x71b4u) != 1u;
     MB(F0D7,waiting);
     if (waiting) return true;
     MR(F0D9,F0DF,0u,0u);
-    const bool same = MotionBankWord(cpu, 0x71b2u) == 0x1800u;
+    const bool same = Lufia2CardTableReadBankedWramWord(cpu, 0x71b2u) == 0x1800u;
     MB(F0E2,same);
     if (!same) { MR(F0E4,F0E4,0u,0u); }
     MR(F0E7,F0F9,0u,0u);
@@ -2124,8 +2118,8 @@ static bool PlanAccentAttributes(TableMotionClock *clock, uint16_t pc) {
 }
 static bool PlanTileAttributes(TableMotionClock *clock, uint16_t pc) {
     const CpuState *cpu = clock->call.cpu;
-    const unsigned width = MotionDirectWord(cpu,0u), rows = MotionDirectWord(cpu,6u);
-    const unsigned origin = MotionDirectWord(cpu,2u);
+    const unsigned width = Lufia2CardTableReadLowWramWord(cpu,0u), rows = Lufia2CardTableReadLowWramWord(cpu,6u);
+    const unsigned origin = Lufia2CardTableReadLowWramWord(cpu,2u);
     if (pc != 0xf105u || !width || width > 16u || !rows || rows > 8u ||
         origin + (rows - 1u) * 0x40u + width * 2u > 0x2000u) return false;
     MR(F105,F10A,0u,0u);
@@ -2291,9 +2285,9 @@ static bool ColumnSpanBranch(ColumnSpanClock *clock, unsigned index, bool taken)
 static bool ColumnSpanDrawRow(ColumnSpanClock *clock, unsigned row,
     unsigned remaining) {
     const CpuState *cpu = clock->span.cpu;
-    const uint16_t pointer = MotionDirectWord(cpu, 8u);
-    const uint16_t source = (uint16_t)(MotionDirectWord(cpu, 0x24u) + row * 2u);
-    uint16_t symbol = MotionDirectWord(cpu, pointer + source);
+    const uint16_t pointer = Lufia2CardTableReadLowWramWord(cpu, 8u);
+    const uint16_t source = (uint16_t)(Lufia2CardTableReadLowWramWord(cpu, 0x24u) + row * 2u);
+    uint16_t symbol = Lufia2CardTableReadLowWramWord(cpu, pointer + source);
     if (!ColumnSpanRange(clock, MOTION_PC_EAB4, MOTION_PC_EAB8, 0u, source) ||
         !ColumnSpanBranch(clock, MOTION_PC_EABB, source != 48u))
         return false;
@@ -2315,7 +2309,7 @@ static bool ColumnSpanDrawRow(ColumnSpanClock *clock, unsigned row,
     if (symbol > 255u)
         return false;
     const uint16_t tile = (uint16_t)(symbol << 3);
-    const uint16_t output = (uint16_t)(MotionDirectWord(cpu, 0x26u) + row * 16u);
+    const uint16_t output = (uint16_t)(Lufia2CardTableReadLowWramWord(cpu, 0x26u) + row * 16u);
     if (!ColumnSpanRange(clock, MOTION_PC_EACB, MOTION_PC_EB2E, tile, output) ||
         !ColumnSpanBranch(clock, MOTION_PC_EB30, row + 1u == remaining))
         return false;
@@ -2345,11 +2339,11 @@ static bool PrepareColumnSpan(ColumnSpanClock *clock, CpuState *cpu, uint32_t pc
         return false;
     unsigned remaining;
     if (drawing) {
-        const uint16_t pointer = MotionDirectWord(cpu, 8u);
-        remaining = MotionDirectWord(cpu, 0x28u);
-        const uint16_t source = MotionDirectWord(cpu, 0x24u);
+        const uint16_t pointer = Lufia2CardTableReadLowWramWord(cpu, 8u);
+        remaining = Lufia2CardTableReadLowWramWord(cpu, 0x28u);
+        const uint16_t source = Lufia2CardTableReadLowWramWord(cpu, 0x24u);
         if (!remaining || remaining > 6u || source > 66u || (source & 1u) ||
-            cpu->ram[10u] != 0x7eu || MotionDirectWord(cpu, 0x26u) > 0x180u ||
+            cpu->ram[10u] != 0x7eu || Lufia2CardTableReadLowWramWord(cpu, 0x26u) > 0x180u ||
             (pointer != 0x7006u && pointer != 0x7040u && pointer != 0x707au))
             return false;
     } else {
