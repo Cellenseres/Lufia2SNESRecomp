@@ -1,3 +1,7 @@
+#include "menu_branch_spans.h"
+
+#include "native_span_support.h"
+
 static bool MenuBranchCanReadWords(const Cart *cart, const CpuState *cpu, uint16_t index) {
     const uint32_t pointer = cpu->ram[0x5du] |
         ((uint32_t)cpu->ram[0x5eu] << 8) | ((uint32_t)cpu->ram[0x5fu] << 16);
@@ -23,7 +27,7 @@ static int MenuBranchOperands(Interp816 *registers, CpuState *cpu, uint32_t pc, 
     if (pc != 0x808c9eu || opcode != 0xc2u || registers->e || registers->xf ||
         registers->dp || registers->db != 0x7eu || !cpu->ram ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 55u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 55u)
         return 0;
 
     unsigned rom_offset;
@@ -85,7 +89,7 @@ static int MenuBranchOperands(Interp816 *registers, CpuState *cpu, uint32_t pc, 
     const uint8_t format = registers->read(registers->mem, 0x7e057bu);
     Lufia2DecompApplyOperand(registers, 0xa9u, format, true);
     Lufia2SpanAccountInstruction(cpu, 4u);
-    const bool progress = dynamic_epoch != s_interp_dynamic_progress_epoch;
+    const bool progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 23u, 2u, true);
@@ -105,7 +109,7 @@ static int MenuBranchIndex(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
     if (pc != 0x808cb9u || opcode != 0xc2u || registers->e || registers->dp ||
         registers->db != 0x7eu || registers->waiting || registers->stopped ||
         registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 27u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 27u)
         return 0;
 
     unsigned offset;
@@ -160,7 +164,7 @@ static int MenuBranchOffset(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
     if (pc != 0x808cc6u || opcode != 0xb7u || registers->e || registers->mf || registers->xf ||
         registers->dp || registers->db != 0x7eu || registers->waiting || registers->stopped ||
         registers->irqWanted || registers->nmiWanted || !cpu->ram ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 54u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 54u)
         return 0;
 
     unsigned rom_offset;
@@ -242,7 +246,7 @@ static int MenuBranchReturn(Interp816 *registers, CpuState *cpu, int cycles, boo
         return cycles;
 
     Lufia2SpanNearReturn(registers, cpu, 0x808cfbu);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         *tail_steps = 0;
     else
         *tail_steps += *tail_steps < 0 ? -1 : 1;
@@ -256,7 +260,7 @@ static int MenuBranchFinish(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
     if ((!mask_words && pc != 0x808cddu) || opcode != 0xadu ||
         registers->e || !registers->mf || registers->dp || registers->db != 0x7eu ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < (mask_words ? 14u : 28u))
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < (mask_words ? 14u : 28u))
         return 0;
 
     unsigned offset;
@@ -268,14 +272,14 @@ static int MenuBranchFinish(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
         return 0;
 
     const bool can_return = mask_words && room >= 6 && registers->sp >= 0x1f00u &&
-        registers->sp <= 0x1ffdu && BufferSpanCycleBudget(cpu, s_lle_master_deadline) >= 20u &&
+        registers->sp <= 0x1ffdu && BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) >= 20u &&
         offset + length < cart->romSize && cart->rom[offset + length] == 0x60u;
 
     Lufia2SpanFetch(registers, pc, 3u, false);
     const uint8_t format = registers->read(registers->mem, 0x7e057bu);
     Lufia2DecompApplyOperand(registers, 0xa9u, format, true);
     Lufia2SpanAccountInstruction(cpu, 4u);
-    const bool progress = dynamic_epoch != s_interp_dynamic_progress_epoch;
+    const bool progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 3u, 2u, true);
@@ -344,7 +348,7 @@ static int MenuBranchFinish(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
     return 28;
 }
 
-static int Lufia2DecompRunMenuBranch(Interp816 *registers, CpuState *cpu,
+int Lufia2DecompRunMenuBranch(Interp816 *registers, CpuState *cpu,
                                       uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch,
                                       uint64_t write_epoch, long room, long *tail_steps) {
     switch (pc) {
@@ -375,7 +379,7 @@ static int RunMenuComparisonFlow(Interp816 *registers, CpuState *cpu, uint32_t p
     if ((!advance && pc != 0x808c1cu) || opcode != (advance ? 0xc8u : 0xadu) ||
         registers->e || registers->xf || !registers->mf || registers->db != 0x7eu ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < (advance ? 8u : 9u))
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < (advance ? 8u : 9u))
         return 0;
 
     unsigned offset;
@@ -404,7 +408,7 @@ static int RunMenuComparisonFlow(Interp816 *registers, CpuState *cpu, uint32_t p
     const uint8_t format = registers->read(registers->mem, 0x7e057bu);
     Lufia2DecompApplyOperand(registers, 0xa9u, format, true);
     Lufia2SpanAccountInstruction(cpu, 4u);
-    const bool progress = dynamic_epoch != s_interp_dynamic_progress_epoch;
+    const bool progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 3u, 2u, true);
@@ -427,7 +431,7 @@ static int RunMenuCompareWords(Interp816 *registers, CpuState *cpu, uint32_t pc,
     if ((!equality && !bit_test && !less && pc != 0x808c51u) || opcode != 0xc2u ||
         registers->e || registers->dp || registers->db != 0x7eu ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < (bit_test ? 17u : 20u))
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < (bit_test ? 17u : 20u))
         return 0;
 
     unsigned offset;
@@ -448,7 +452,7 @@ static int RunMenuCompareWords(Interp816 *registers, CpuState *cpu, uint32_t pc,
     const uint16_t left = Lufia2DecompReadData(registers, 0x54u, 0x55u, true);
     Lufia2DecompApplyOperand(registers, 0xa9u, left, false);
     Lufia2SpanAccountInstruction(cpu, 4u);
-    const bool left_progress = dynamic_epoch != s_interp_dynamic_progress_epoch;
+    const bool left_progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 4u, 2u, true);
@@ -459,7 +463,7 @@ static int RunMenuCompareWords(Interp816 *registers, CpuState *cpu, uint32_t pc,
     }
     Lufia2DecompApplyOperand(registers, bit_test ? 0x89u : 0xc9u, right, false);
     Lufia2SpanAccountInstruction(cpu, 4u);
-    const bool right_progress = dynamic_epoch != s_interp_dynamic_progress_epoch;
+    const bool right_progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 6u, 2u, true);
@@ -491,7 +495,7 @@ static int RunMenuBranchNumberSetup(Interp816 *registers, CpuState *cpu, uint32_
     if ((!branch && pc != 0x808c6cu) || opcode != (branch ? 0xc2u : 0x9cu) ||
         registers->e || registers->xf || !registers->mf || registers->dp || registers->db != 0x7eu ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < (branch ? 24u : 19u))
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < (branch ? 24u : 19u))
         return 0;
 
     unsigned offset;
@@ -507,7 +511,7 @@ static int RunMenuBranchNumberSetup(Interp816 *registers, CpuState *cpu, uint32_
             Lufia2SpanFetch(registers, pc + byte * 3u, 3u, byte != 0u);
             registers->write(registers->mem, 0x7e0570u + byte, 0);
             Lufia2SpanAccountInstruction(cpu, 4u);
-            if (write_epoch != g_interp_bridge_write_epoch || dynamic_epoch != s_interp_dynamic_progress_epoch)
+            if (write_epoch != *lufia2_native_span_timing.write_epoch || Lufia2SpanReadProgressChanged(dynamic_epoch))
                 last_progress = byte + 1u;
             Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
         }
@@ -516,7 +520,7 @@ static int RunMenuBranchNumberSetup(Interp816 *registers, CpuState *cpu, uint32_
         const uint8_t format = registers->read(registers->mem, 0x7e057bu);
         Lufia2DecompApplyOperand(registers, 0xa9u, format, true);
         Lufia2SpanAccountInstruction(cpu, 4u);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+        if (Lufia2SpanReadProgressChanged(dynamic_epoch))
             last_progress = 4u;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -547,14 +551,14 @@ static int RunMenuBranchNumberSetup(Interp816 *registers, CpuState *cpu, uint32_
     const uint16_t destination = MenuBranchReadStringWord(registers);
     Lufia2DecompApplyOperand(registers, 0xa9u, destination, false);
     Lufia2SpanAccountInstruction(cpu, 7u);
-    const bool read_progress = dynamic_epoch != s_interp_dynamic_progress_epoch;
+    const bool read_progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 4u, 2u, true);
     Lufia2DecompWriteData(registers, 0x5du, 0x5eu, destination, true);
     Lufia2SpanAccountInstruction(cpu, 4u);
-    const bool write_progress = write_epoch != g_interp_bridge_write_epoch ||
-        dynamic_epoch != s_interp_dynamic_progress_epoch;
+    const bool write_progress = write_epoch != *lufia2_native_span_timing.write_epoch ||
+        Lufia2SpanReadProgressChanged(dynamic_epoch);
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 6u, 2u, true);
@@ -571,7 +575,7 @@ static int RunMenuBranchNumberSetup(Interp816 *registers, CpuState *cpu, uint32_
     return 24;
 }
 
-static int Lufia2DecompRunMenuComparison(Interp816 *registers, CpuState *cpu,
+int Lufia2DecompRunMenuComparison(Interp816 *registers, CpuState *cpu,
                                         uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch,
                                         uint64_t write_epoch, long room, long *tail_steps) {
     if (pc == 0x808c5eu || pc == 0x808c6cu)

@@ -1,4 +1,8 @@
-static int RunMenuButtonMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+#include "menu_branch_spans.h"
+
+#include "native_span_support.h"
+
+int RunMenuButtonMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                 uint64_t dynamic_epoch, uint64_t write_epoch, long room, long *tail_steps, bool probe_first) {
     const uint32_t first = 0x828b51u;
     const uint32_t end = 0x828c35u;
@@ -18,7 +22,7 @@ static int RunMenuButtonMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, 
                                     0x20u, 0x10u, 0x08u, 0x04u, 0x02u, 0x01u};
     const unsigned first_button = (pc - first) / 19u;
     unsigned count = 12u - first_button;
-    const uint64_t timing = BufferSpanCycleBudget(cpu, s_lle_master_deadline) / 27u;
+    const uint64_t timing = BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) / 27u;
     if (count > room / 9)
         count = (unsigned)(room / 9);
     if (count > timing)
@@ -49,7 +53,7 @@ static int RunMenuButtonMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, 
             const uint8_t buttons = registers->read(registers->mem, (uint16_t)(latch - 4u * test));
             Lufia2DecompApplyOperand(registers, 0x29u, buttons, true);
             Lufia2SpanAccountInstruction(cpu, 3u);
-            if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+            if (Lufia2SpanReadProgressChanged(dynamic_epoch))
                 progress = executed + 2;
             Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -66,7 +70,7 @@ static int RunMenuButtonMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, 
             Lufia2SpanFetch(registers, site + 12u, 2u, true);
             Lufia2DecompModifyWram(registers, 0x14u, latch, latch + 1u, false);
             Lufia2SpanAccountInstruction(cpu, 5u);
-            if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+            if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
                 progress = executed + 1;
             Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -81,7 +85,7 @@ static int RunMenuButtonMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, 
             Lufia2SpanAccountInstruction(cpu, 6u);
             executed += 3;
             cycles += 13u;
-            if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+            if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
                 progress = executed;
             Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
         }
@@ -92,7 +96,7 @@ static int RunMenuButtonMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, 
     return cycles;
 }
 
-static int RunMenuButtonBoundary(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+int RunMenuButtonBoundary(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                    uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
     const bool reset = pc == 0x828b4bu;
     const uint32_t bank = (uint32_t)registers->db << 16;
@@ -100,7 +104,7 @@ static int RunMenuButtonBoundary(Interp816 *registers, CpuState *cpu, uint32_t p
         registers->e || !registers->mf || !Lufia2DecompIsWramByte(bank | 0x14acu) ||
         (!reset && (registers->sp < 0x1f00u || registers->sp > 0x1ffcu)) ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < (reset ? 8u : 21u))
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < (reset ? 8u : 21u))
         return 0;
 
     unsigned offset;
@@ -117,7 +121,7 @@ static int RunMenuButtonBoundary(Interp816 *registers, CpuState *cpu, uint32_t p
             Lufia2SpanFetch(registers, pc + 3u * byte, 3u, byte != 0u);
             registers->write(registers->mem, bank | (0x14abu + byte), 0u);
             Lufia2SpanAccountInstruction(cpu, 4u);
-            if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+            if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
                 progress = byte + 1u;
             Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
         }
@@ -135,7 +139,7 @@ static int RunMenuButtonBoundary(Interp816 *registers, CpuState *cpu, uint32_t p
         const uint8_t pressed = registers->read(registers->mem, bank | (0x14abu + byte));
         Lufia2DecompApplyOperand(registers, 0xa9u, pressed, true);
         Lufia2SpanAccountInstruction(cpu, 4u);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+        if (Lufia2SpanReadProgressChanged(dynamic_epoch))
             progress = executed + 1;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -161,14 +165,14 @@ static int RunMenuButtonBoundary(Interp816 *registers, CpuState *cpu, uint32_t p
     registers->cyclesUsed = 6u;
     Lufia2SpanAccountInstruction(cpu, 6u);
     executed += 2;
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = executed;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     *tail_steps = progress ? executed - progress : 1 - executed;
     return cycles + 8u;
 }
 
-static int Lufia2DecompRunMenuButtons(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+int Lufia2DecompRunMenuButtons(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                       uint64_t dynamic_epoch, uint64_t write_epoch, long room, long *tail_steps) {
     if (pc == 0x828b4bu || pc == 0x828c35u) {
         if (room < (pc == 0x828b4bu ? 2 : 6))

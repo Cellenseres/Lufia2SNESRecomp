@@ -1,4 +1,8 @@
-static int Lufia2DecompRunMenuStringRead(Interp816 *registers, CpuState *cpu,
+#include "menu_branch_spans.h"
+
+#include "native_span_support.h"
+
+int Lufia2DecompRunMenuStringRead(Interp816 *registers, CpuState *cpu,
                               uint32_t pc, uint8_t opcode,
                               uint64_t dynamic_epoch, long *tail_steps) {
     const bool reload_cursor = pc == 0x8088aau;
@@ -6,7 +10,7 @@ static int Lufia2DecompRunMenuStringRead(Interp816 *registers, CpuState *cpu,
         (reload_cursor && registers->db != 0x7eu) || registers->e || !registers->mf ||
         registers->xf || registers->dp || registers->waiting || registers->stopped ||
         registers->irqWanted || registers->nmiWanted || !cpu->ram ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < (reload_cursor ? 18u : 13u))
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < (reload_cursor ? 18u : 13u))
         return 0;
 
     unsigned offset;
@@ -29,10 +33,10 @@ static int Lufia2DecompRunMenuStringRead(Interp816 *registers, CpuState *cpu,
         const uint16_t cursor = Lufia2DecompReadData(registers, 0x7e0575u, 0x7e0576u, true);
         Lufia2DecompApplyOperand(registers, 0xa2u, cursor, false);
         Lufia2SpanAccountInstruction(cpu, 5u);
-        cursor_progress = dynamic_epoch != s_interp_dynamic_progress_epoch;
+        cursor_progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
         if (cursor_progress) {
-            dynamic_epoch = s_interp_dynamic_progress_epoch;
-            bridge_apu_flush(cpu);
+            dynamic_epoch = *lufia2_native_span_timing.read_epoch;
+            Lufia2SpanFlushApu(cpu);
         }
         pc += 3u;
     }
@@ -42,9 +46,9 @@ static int Lufia2DecompRunMenuStringRead(Interp816 *registers, CpuState *cpu,
     const uint8_t character = registers->read(registers->mem, (source + registers->y) & 0xffffffu);
     Lufia2DecompApplyOperand(registers, 0xa9u, character, true);
     Lufia2SpanAccountInstruction(cpu, 6u);
-    const bool read_progress = dynamic_epoch != s_interp_dynamic_progress_epoch;
+    const bool read_progress = Lufia2SpanReadProgressChanged(dynamic_epoch);
     if (read_progress)
-        bridge_apu_flush(cpu);
+        Lufia2SpanFlushApu(cpu);
 
     Lufia2SpanFetch(registers, pc + 2u, 1u, true);
     ++registers->y;
