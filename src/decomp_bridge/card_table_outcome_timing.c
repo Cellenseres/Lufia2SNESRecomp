@@ -1,7 +1,7 @@
 #include "card_table_outcome_timing.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_OUTCOMES)
-const TableOutcomeOpcode lufia2_card_table_outcome_opcodes[] = {
+const CardTableIndexedOpcode lufia2_card_table_outcome_opcodes[] = {
     {{0xa60cu, 4u, 8u, 3u}, 0x0000u, 0u, 0, 0},
     {{0xa610u, 1u, 6u, 0u}, 0x0000u, 0u, 0, 0},
     {{0xdeb9u, 3u, 6u, 2u}, 0x0000u, 0u, 0, 0},

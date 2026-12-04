@@ -3,6 +3,7 @@
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_OUTCOMES)
 #include "bridge_call_frame.h"
 #include "card_table_outcome_timing.h"
+#include "card_table_span.h"
 #include "wram_words.h"
 #include "common_cpu_infra.h"
 #include "cpu_state_adapter.h"
@@ -91,20 +92,6 @@ static void TableTilemapWrite(void *context, uint32_t address, uint8_t value) {
     FixedSpanWrite(&clock->span, address, value);
 }
 
-static bool CardTableTimingWindowSupported(const CpuState *cpu, uint32_t entry, uint64_t budget) {
-    if (cpu->coprocessor_master_cycles != cpu->master_cycles ||
-        cpu->master_cycles > UINT64_MAX - budget || !g_snes->hdmaBeamOff || g_snes->vPos >= 262u ||
-        g_snes->hPos >= 1364u ||
-        !Lufia2BridgeTimedStepWindowSupported(cpu, entry, 0x1ff7u, true, 1363u, budget))
-        return false;
-    const unsigned lines = (g_snes->vPos < 225u ? 225u : 262u) - g_snes->vPos;
-    if ((uint64_t)lines * 1364u - g_snes->hPos <= budget)
-        return false;
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    return phase < 1364u && (!current || current == cpu->master_cycles);
-}
-
 static bool TableTilemapAdmitted(CpuState *cpu, const ActorBridgeFrame *frame) {
     const uint64_t budget = 188000u;
     if (!cpu->ram || !g_snes || !g_snes->dma || !g_snes->cart || !g_snes->cart->rom ||
@@ -113,7 +100,7 @@ static bool TableTilemapAdmitted(CpuState *cpu, const ActorBridgeFrame *frame) {
         cpu->host_return_valid != 2u || frame->hrv != 2u || cpu->S < 0x1f20u || cpu->S > 0x1ff7u ||
         (cpu->DB != 0x7eu && cpu->DB != 0x7fu))
         return false;
-    return CardTableTimingWindowSupported(cpu, 0x84f01au, budget);
+    return Lufia2CardTableTimingWindowSupported(cpu, 0x84f01au, budget);
 }
 
 static RecompReturn RestoreCardTableTilemap(CpuState *cpu) {
@@ -186,21 +173,14 @@ static bool TableOutcomeAppendOpcode(TableOutcomeClock *clock, FixedSpanOpcode o
     if (clock->span.count == TABLE_OUTCOME_CAPACITY)
         return false;
     clock->timing[clock->span.count++] = op;
-    clock->budget += op.fetched * cpu_region_speed(0x840000u | op.pc) + op.data_bytes * 12u +
-                     (op.cycles - op.fetched - op.data_bytes) * 6u;
+    clock->budget += Lufia2CardTableOpcodeBudget(op);
     return true;
 }
 static bool TableOutcomeRange(TableOutcomeClock *clock, unsigned first, unsigned last, uint16_t x,
                               uint16_t y) {
     for (unsigned index = first; index <= last; ++index) {
-        const TableOutcomeOpcode *record = lufia2_card_table_outcome_opcodes + index;
-        FixedSpanOpcode op = record->timing;
-        if (record->read_index) {
-            const uint16_t offset = record->read_index == 1u ? x : y;
-            op.cycles = (uint8_t)(op.cycles + ((record->read_base >> 8) !=
-                                               ((record->read_base + offset) >> 8)));
-        }
-        if (!TableOutcomeAppendOpcode(clock, op))
+        const CardTableIndexedOpcode *record = lufia2_card_table_outcome_opcodes + index;
+        if (!TableOutcomeAppendOpcode(clock, Lufia2CardTableIndexedTiming(record, x, y)))
             return false;
         x = (uint16_t)(x + record->advance_x);
         y = (uint16_t)(y + record->advance_y);
@@ -1448,10 +1428,6 @@ static bool PlanOutcomeMode(TableOutcomeClock *clock, uint16_t pc) {
 #undef LR
 #undef LB
 #undef LC
-static uint64_t TableOutcomeBudget(const TableOutcomeClock *clock) {
-    const uint32_t budget = clock->budget;
-    return budget + 40u * (budget / 1324u + 1u);
-}
 static bool TableOutcomeByteLanding(uint32_t pc) {
     switch (pc) {
     case 0x84e3ceu:
@@ -1472,12 +1448,7 @@ static bool PrepareTableOutcomeClock(TableOutcomeClock *clock, uint32_t pc) {
     clock->next = table_outcome_ends[clock->root];
     clock->returning = true;
     clock->budget = 64u;
-    if (!cpu->ram || !g_snes || !g_snes->dma || !g_snes->cart || !g_snes->cart->rom ||
-        g_snes->cart->type != CART_LOROM || g_snes->cart->romSize < 0x28000u || cpu->PB != 0x84u ||
-        pc >> 16 != 0x84u || cpu->emulation || cpu->D || cpu->_flag_D || cpu->m_flag > 1u ||
-        cpu->x_flag > 1u || clock->call.frame.hrv != 2u || cpu->host_return_valid < 2u ||
-        cpu->host_return_valid > 3u || cpu->S < 0x1f20u || cpu->S > 0x1ff7u ||
-        (cpu->DB != 0x7eu && cpu->DB != 0x7fu))
+    if (!Lufia2CardTableCallSupported(&clock->call, pc))
         return false;
     const bool entry = pc == table_outcome_entries[clock->root];
     if ((entry && cpu->host_return_valid != 2u) || cpu->x_flag ||
@@ -1520,8 +1491,8 @@ static bool PrepareTableOutcomeClock(TableOutcomeClock *clock, uint32_t pc) {
     }
     if (!planned)
         return false;
-    const uint64_t budget = TableOutcomeBudget(clock);
-    return CardTableTimingWindowSupported(cpu, table_outcome_entries[clock->root], budget);
+    const uint64_t budget = Lufia2CardTableBudgetWithRefresh(clock->budget);
+    return Lufia2CardTableTimingWindowSupported(cpu, table_outcome_entries[clock->root], budget);
 }
 static uint8_t TableOutcomeChild(void *context, Lufia2CpuState *state, uint32_t target,
                                  uint32_t site, uint8_t frame_size) {

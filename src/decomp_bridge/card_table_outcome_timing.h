@@ -1,15 +1,7 @@
 #ifndef LUFIA2_CARD_TABLE_OUTCOME_TIMING_H
 #define LUFIA2_CARD_TABLE_OUTCOME_TIMING_H
 
-#include "fixed_span_opcode.h"
-
-typedef struct TableOutcomeOpcode {
-    FixedSpanOpcode timing;
-    uint16_t read_base;
-    uint8_t read_index;
-    int8_t advance_x;
-    int8_t advance_y;
-} TableOutcomeOpcode;
+#include "card_table_indexed_timing.h"
 
 enum {
     OUTCOME_PC_A60C,
@@ -865,6 +857,6 @@ enum {
     OUTCOME_OPCODE_COUNT,
 };
 
-extern const TableOutcomeOpcode lufia2_card_table_outcome_opcodes[];
+extern const CardTableIndexedOpcode lufia2_card_table_outcome_opcodes[];
 
 #endif

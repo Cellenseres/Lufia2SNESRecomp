@@ -6,6 +6,10 @@
 #include "bridge_call_frame.h"
 #include "cpu_state_adapter.h"
 #include "actor_scene_hooks.h"
+#include "card_table_round.h"
+#include "card_table_search.h"
+#include "card_table_symbol.h"
+#include "card_table_line.h"
 #include "card_table_hooks.h"
 #include "card_table_outcome.h"
 #include "wram_words.h"
@@ -19432,13 +19436,9 @@ RecompReturn Lufia2DecompBridge_84F105(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_LINES)
-#include "table_line_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84E194(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_LINES)
-    return ActorBridgeTableLine(cpu, 0u);
+    return Lufia2TimedCardTableLine(cpu, LUFIA2_CARD_TABLE_CHOOSE_LINES);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84e194u);
@@ -19447,7 +19447,7 @@ RecompReturn Lufia2DecompBridge_84E194(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84E2A8(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_LINES)
-    return ActorBridgeTableLine(cpu, 1u);
+    return Lufia2TimedCardTableLine(cpu, LUFIA2_CARD_TABLE_SPEND_CREDIT);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84e2a8u);
@@ -19456,7 +19456,7 @@ RecompReturn Lufia2DecompBridge_84E2A8(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84E30F(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_LINES)
-    return ActorBridgeTableLine(cpu, 2u);
+    return Lufia2TimedCardTableLine(cpu, LUFIA2_CARD_TABLE_MARK_EXTRA_LINES);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84e30fu);
@@ -19465,7 +19465,7 @@ RecompReturn Lufia2DecompBridge_84E30F(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84EB36(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_LINES)
-    return ActorBridgeTableLine(cpu, 3u);
+    return Lufia2TimedCardTableLine(cpu, LUFIA2_CARD_TABLE_DRAW_NUMBER);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84eb36u);
@@ -19474,7 +19474,7 @@ RecompReturn Lufia2DecompBridge_84EB36(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84EBC0(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_LINES)
-    return ActorBridgeTableLine(cpu, 4u);
+    return Lufia2TimedCardTableLine(cpu, LUFIA2_CARD_TABLE_DIVIDE_NUMBER);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84ebc0u);
@@ -19483,7 +19483,7 @@ RecompReturn Lufia2DecompBridge_84EBC0(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84EBDB(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_LINES)
-    return ActorBridgeTableLine(cpu, 5u);
+    return Lufia2TimedCardTableLine(cpu, LUFIA2_CARD_TABLE_ANIMATE_NUMBERS);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84ebdbu);
@@ -19492,7 +19492,7 @@ RecompReturn Lufia2DecompBridge_84EBDB(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84EC18(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_LINES)
-    return ActorBridgeTableLine(cpu, 6u);
+    return Lufia2TimedCardTableLine(cpu, LUFIA2_CARD_TABLE_ADVANCE_NUMBER_SPRITES);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84ec18u);
@@ -19501,21 +19501,16 @@ RecompReturn Lufia2DecompBridge_84EC18(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84DC55(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_LINES)
-    return ActorBridgeTableLine(cpu, 7u);
+    return Lufia2TimedCardTableLine(cpu, LUFIA2_CARD_TABLE_READ_COMMAND);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84dc55u);
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_ROUNDS)
-#include "lufia2/menu_command.h"
-#include "table_round_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_849F1A(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_ROUNDS)
-    return ActorBridgeTableRound(cpu, 0u);
+    return Lufia2TimedCardTableRound(cpu, LUFIA2_CARD_TABLE_CONSUME_COMMAND);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x849f1au);
@@ -19524,7 +19519,7 @@ RecompReturn Lufia2DecompBridge_849F1A(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84DC60(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_ROUNDS)
-    return ActorBridgeTableRound(cpu, 1u);
+    return Lufia2TimedCardTableRound(cpu, LUFIA2_CARD_TABLE_REFRESH_ROUND_NUMBER);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84dc60u);
@@ -19533,7 +19528,7 @@ RecompReturn Lufia2DecompBridge_84DC60(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84DC87(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_ROUNDS)
-    return ActorBridgeTableRound(cpu, 2u);
+    return Lufia2TimedCardTableRound(cpu, LUFIA2_CARD_TABLE_ADVANCE_ROUND);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84dc87u);
@@ -19542,20 +19537,16 @@ RecompReturn Lufia2DecompBridge_84DC87(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84DE6E(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_ROUNDS)
-    return ActorBridgeTableRound(cpu, 3u);
+    return Lufia2TimedCardTableRound(cpu, LUFIA2_CARD_TABLE_CHOOSE_ROUND_COLUMN);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84de6eu);
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SYMBOLS)
-#include "table_symbol_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84E5B5(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SYMBOLS)
- return ActorBridgeTableSymbol(cpu,0u);
+ return Lufia2TimedCardTableSymbol(cpu, LUFIA2_CARD_TABLE_STOP_COLUMN);
 #else
  const ActorBridgeFrame frame=ActorBridgeEnter(cpu); return ActorBridgeFallback(cpu,&frame,0x84e5b5u);
 #endif
@@ -19563,7 +19554,7 @@ RecompReturn Lufia2DecompBridge_84E5B5(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84E640(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SYMBOLS)
- return ActorBridgeTableSymbol(cpu,1u);
+ return Lufia2TimedCardTableSymbol(cpu, LUFIA2_CARD_TABLE_PREPARE_COLUMN_SYMBOLS);
 #else
  const ActorBridgeFrame frame=ActorBridgeEnter(cpu); return ActorBridgeFallback(cpu,&frame,0x84e640u);
 #endif
@@ -19571,7 +19562,7 @@ RecompReturn Lufia2DecompBridge_84E640(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84E673(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SYMBOLS)
- return ActorBridgeTableSymbol(cpu,2u);
+ return Lufia2TimedCardTableSymbol(cpu, LUFIA2_CARD_TABLE_FIND_MATCHING_SYMBOL);
 #else
  const ActorBridgeFrame frame=ActorBridgeEnter(cpu); return ActorBridgeFallback(cpu,&frame,0x84e673u);
 #endif
@@ -19579,7 +19570,7 @@ RecompReturn Lufia2DecompBridge_84E673(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84E817(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SYMBOLS)
- return ActorBridgeTableSymbol(cpu,3u);
+ return Lufia2TimedCardTableSymbol(cpu, LUFIA2_CARD_TABLE_REMEMBER_ROUND_SYMBOL);
 #else
  const ActorBridgeFrame frame=ActorBridgeEnter(cpu); return ActorBridgeFallback(cpu,&frame,0x84e817u);
 #endif
@@ -19587,7 +19578,7 @@ RecompReturn Lufia2DecompBridge_84E817(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84E829(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SYMBOLS)
- return ActorBridgeTableSymbol(cpu,4u);
+ return Lufia2TimedCardTableSymbol(cpu, LUFIA2_CARD_TABLE_BUILD_COLUMN_MATCHES);
 #else
  const ActorBridgeFrame frame=ActorBridgeEnter(cpu); return ActorBridgeFallback(cpu,&frame,0x84e829u);
 #endif
@@ -19595,7 +19586,7 @@ RecompReturn Lufia2DecompBridge_84E829(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84E906(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SYMBOLS)
- return ActorBridgeTableSymbol(cpu,5u);
+ return Lufia2TimedCardTableSymbol(cpu, LUFIA2_CARD_TABLE_READ_MATCH_COLUMN);
 #else
  const ActorBridgeFrame frame=ActorBridgeEnter(cpu); return ActorBridgeFallback(cpu,&frame,0x84e906u);
 #endif
@@ -19603,7 +19594,7 @@ RecompReturn Lufia2DecompBridge_84E906(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84E91B(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SYMBOLS)
- return ActorBridgeTableSymbol(cpu,6u);
+ return Lufia2TimedCardTableSymbol(cpu, LUFIA2_CARD_TABLE_APPEND_MATCH_SYMBOL);
 #else
  const ActorBridgeFrame frame=ActorBridgeEnter(cpu); return ActorBridgeFallback(cpu,&frame,0x84e91bu);
 #endif
@@ -19611,19 +19602,15 @@ RecompReturn Lufia2DecompBridge_84E91B(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84E92A(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SYMBOLS)
- return ActorBridgeTableSymbol(cpu,7u);
+ return Lufia2TimedCardTableSymbol(cpu, LUFIA2_CARD_TABLE_START_COLUMNS);
 #else
  const ActorBridgeFrame frame=ActorBridgeEnter(cpu); return ActorBridgeFallback(cpu,&frame,0x84e92au);
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SEARCH)
-#include "table_search_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84E6C8(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SEARCH)
- return ActorBridgeTableSearch(cpu,0u);
+ return Lufia2TimedCardTableSearch(cpu, LUFIA2_CARD_TABLE_CHOOSE_PREFERRED_SYMBOL);
 #else
  const ActorBridgeFrame frame=ActorBridgeEnter(cpu); return ActorBridgeFallback(cpu,&frame,0x84e6c8u);
 #endif
@@ -19631,7 +19618,7 @@ RecompReturn Lufia2DecompBridge_84E6C8(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84E74F(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SEARCH)
- return ActorBridgeTableSearch(cpu,1u);
+ return Lufia2TimedCardTableSearch(cpu, LUFIA2_CARD_TABLE_CHOOSE_SINGLE_MATCH);
 #else
  const ActorBridgeFrame frame=ActorBridgeEnter(cpu); return ActorBridgeFallback(cpu,&frame,0x84e74fu);
 #endif
@@ -19639,7 +19626,7 @@ RecompReturn Lufia2DecompBridge_84E74F(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84E773(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SEARCH)
- return ActorBridgeTableSearch(cpu,2u);
+ return Lufia2TimedCardTableSearch(cpu, LUFIA2_CARD_TABLE_CHOOSE_DOUBLE_MATCH);
 #else
  const ActorBridgeFrame frame=ActorBridgeEnter(cpu); return ActorBridgeFallback(cpu,&frame,0x84e773u);
 #endif
@@ -19647,7 +19634,7 @@ RecompReturn Lufia2DecompBridge_84E773(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84E7EF(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SEARCH)
- return ActorBridgeTableSearch(cpu,3u);
+ return Lufia2TimedCardTableSearch(cpu, LUFIA2_CARD_TABLE_SCAN_SEVENTH_SYMBOL);
 #else
  const ActorBridgeFrame frame=ActorBridgeEnter(cpu); return ActorBridgeFallback(cpu,&frame,0x84e7efu);
 #endif
