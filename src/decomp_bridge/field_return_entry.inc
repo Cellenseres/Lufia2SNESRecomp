@@ -5546,6 +5546,8 @@ static bool ResumeDirectShopQuantityLimit(CpuState *cpu, uint32_t *pc, long *ste
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
 static bool ResumeDirectNameEntryLayerReturn(CpuState *, uint32_t *, long *, long,
     uint64_t *, uint64_t *, int *);
+static bool ResumeDirectAlternateSaveLayerReturn(CpuState *, uint32_t *, long *, long,
+    uint64_t *, uint64_t *, int *);
 static bool ResumeDirectNameEntryFieldReturn(CpuState *, uint32_t *, long *, long,
     uint64_t *, uint64_t *, int *);
 #endif
@@ -5945,9 +5947,13 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
         return ResumeDirectPaletteCounterCaller(cpu, pc, steps, cap,
             write_epoch, dynamic_epoch, result);
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
-    if (*pc == 0x8283b4u)
+    if (*pc == 0x8283b4u) {
+        if (cpu->DB == 0x87u)
+            return ResumeDirectAlternateSaveLayerReturn(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result);
         return ResumeDirectNameEntryLayerReturn(cpu, pc, steps, cap,
             write_epoch, dynamic_epoch, result);
+    }
     if (*pc == 0x82e8c6u)
         return ResumeDirectNameEntryFieldReturn(cpu, pc, steps, cap,
             write_epoch, dynamic_epoch, result);
@@ -6242,6 +6248,99 @@ static bool RunDirectNameEntryCounterWait(CpuState *cpu, uint32_t *pc, long *ste
     if (*pc == 0x8293ccu)
         return RunDirectFrameWaitReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
+}
+
+static bool AlternateSaveLayerCaller(const CpuState *cpu, uint16_t stack) {
+    if (!cpu->ram || cpu->DB != 0x87u || stack < 0x1febu || stack > 0x1ff1u)
+        return false;
+    const uint8_t *saved = cpu->ram + stack + 1u;
+    const uint16_t caller = saved[0] | (uint16_t)saved[1] << 8;
+    const uint16_t parent = saved[2] | (uint16_t)saved[3] << 8;
+    if (stack == 0x1febu)
+        return caller == 0xf013u && parent == 0xeb42u;
+    if (stack == 0x1fedu)
+        return (caller == 0xeb8fu && parent == 0xe994u) ||
+               (caller == 0xecf0u && parent == 0xe96au);
+    if (stack == 0x1fefu)
+        return caller == 0xe98eu && parent == 0xe8bfu;
+    return stack == 0x1ff1u && caller == 0xe8c2u && parent == 0xe7a3u;
+}
+
+static bool ResumeDirectAlternateSaveLayerReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x8283b4u || !AlternateSaveLayerCaller(cpu, cpu->S) ||
+        cpu->PB != 0x82u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+
+    while (!FinishDirectWait(cpu, *pc, *steps, cap, result)) {
+        const uint32_t site = *pc;
+#if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+        if (site >= 0x8293c2u && site <= 0x8293cau) {
+            if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                    site <= 0x8293c4u ? Lufia2DecompMenuWaitSaveHookOwned : MenuWorldWaitHookOwned))
+                continue;
+            return false;
+        }
+#endif
+        uint32_t target = 0u;
+        uint8_t frame_size = 2u;
+        switch (site) {
+        case 0x82e8c0u: target = 0x82838fu; break;
+        case 0x82e8c3u: target = 0x8293c2u; break;
+        case 0x82e95fu: case 0x82f024u: target = 0x82e917u; break;
+        case 0x82e962u: target = 0x82f139u; break;
+        case 0x82e965u: target = 0x828704u; break;
+        case 0x82e968u: target = 0x82ecc7u; break;
+        case 0x82e98fu: target = 0x82f660u; break;
+        case 0x82e992u: target = 0x82eaf4u; break;
+        case 0x82eaf4u: target = 0x82f20au; break;
+        case 0x82eaf7u: target = 0x82e998u; break;
+        case 0x82eafau: target = 0x82f481u; break;
+        case 0x82eafdu: target = 0x82eef7u; break;
+        case 0x82eb03u: target = 0x82ef25u; break;
+        case 0x82eb08u: target = 0x828b08u; break;
+        case 0x82f017u: target = 0x829214u; frame_size = 3u; break;
+        case 0x82f01eu: target = 0x82922du; frame_size = 3u; break;
+        default: break;
+        }
+        if (target) {
+            const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, frame_size,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+            if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (child == DIRECT_FIELD_CALL_NEXT)
+                continue;
+            if (child != DIRECT_FIELD_CALL_HANDOFF)
+                return false;
+            if (*pc == 0x8293c2u || *pc == 0x8293c8u || *pc == 0x8293cau || *pc == 0x82eaf4u)
+                continue;
+#if defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
+            if (*pc == 0x868b48u)
+                return RunDirectMenuWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+#endif
+            return false;
+        }
+        const bool returning = site == 0x8283b4u || site == 0x82e997u ||
+            site == 0x82eb90u || site == 0x82ecf2u || site == 0x82f026u;
+        const bool setup = site == 0x82e95du || site == 0x82e96bu || site == 0x82e995u ||
+            site == 0x82eb00u || site == 0x82eb06u || site == 0x82ecf1u ||
+            site == 0x82f014u || site == 0x82f01bu || site == 0x82f022u;
+        if ((!returning && !setup) ||
+            (returning && (cpu->S > 0x1ffdu || interp_owner_crossed(cpu->S + 2u))) ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            (returning && opcode != 0x60u) ||
+            (setup && opcode != 0xa2u && opcode != 0xa9u && opcode != 0x38u &&
+             opcode != 0x80u && opcode != 0xb0u))
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+    }
+    return true;
 }
 
 static bool ResumeDirectNameEntryLayerReturn(CpuState *cpu, uint32_t *pc, long *steps,
@@ -8043,6 +8142,14 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     const bool save_upload_wait = (*pc == 0x8293c8u || *pc == 0x8293cau) &&
         SaveSelectionUploadCaller(cpu, cpu->S + 4u) && cpu->m_flag &&
         (cpu->ram[cpu->S + 1u] & 0x20u) && !interp_owner_crossed(cpu->S + 4u);
+#if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
+    const bool alternate_save_layer_wait = (*pc == 0x8293c8u || *pc == 0x8293cau) &&
+        AlternateSaveLayerCaller(cpu, cpu->S + 4u) && cpu->ram[cpu->S + 3u] == 0xb3u &&
+        cpu->ram[cpu->S + 4u] == 0x83u && cpu->m_flag &&
+        (cpu->ram[cpu->S + 1u] & 0x20u) && !interp_owner_crossed(cpu->S + 4u);
+#else
+    const bool alternate_save_layer_wait = false;
+#endif
     const bool select_graphics_wait = (*pc == 0x8293c8u || *pc == 0x8293cau) &&
         cpu->ram && cpu->S == 0x1fe5u && cpu->DB == 0x87u && cpu->m_flag &&
         (cpu->ram[0x1fe6u] & 0x20u) && cpu->ram[0x1fe8u] == 0x67u &&
@@ -8068,7 +8175,7 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     case 0x8293c8u: case 0x8293cau: case 0x8293ccu: case 0x8293cdu: case 0x8293ceu:
         if (!cpu->ram || cpu->D || cpu->x_flag)
             return false;
-        if (!nested_menu_counter && !select_graphics_wait && !save_upload_wait && !(cpu->DB == 0x87u && cpu->S >= 0x1fedu && cpu->S <= 0x1fefu &&
+        if (!nested_menu_counter && !select_graphics_wait && !alternate_save_layer_wait && !save_upload_wait && !(cpu->DB == 0x87u && cpu->S >= 0x1fedu && cpu->S <= 0x1fefu &&
               (cpu->ram[0x1ff0u] == 0x67u || cpu->ram[0x1ff0u] == 0xa3u) &&
               cpu->ram[0x1ff1u] == 0x80u) &&
             !(cpu->DB == 0x83u && cpu->S == 0x1feeu && cpu->ram[0x1ff1u] == 0x67u &&
