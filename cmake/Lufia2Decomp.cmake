@@ -180,6 +180,8 @@ function(lufia2_add_decomp_bridge target snesrecomp_root)
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/game_result.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/game_result_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/minigame_timed_span.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/board_group_timing.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_operation_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/poker_stake_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/poker_stake.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/poker_animation_timing.c"

@@ -1,3 +1,16 @@
+#include "scene_operation_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SCENE_OPERATION)
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "lufia2/text_scene.h"
+#include "native_opcode_window.h"
+#include "runtime_timing.h"
+#include "snes/snes.h"
+
+extern Snes *g_snes;
+
 typedef struct SceneOperationPhase {
     uint16_t pc;
     uint16_t branch;
@@ -527,26 +540,21 @@ static bool SceneOperationWindowSupported(const SceneOperationClock *clock) {
         budget += op->fetched * cpu_region_speed(clock->span.bank | op->pc) +
             op->data_bytes * 8u + (op->cycles - op->fetched - op->data_bytes) * 6u;
     }
-    budget += 40u * (budget / 1324u + 1u);
+    budget = Lufia2RuntimeBudgetWithRefresh(budget);
     if (cpu->coprocessor_master_cycles != cpu->master_cycles ||
         cpu->master_cycles > UINT64_MAX - budget ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, 0x80ba39u, 0x1ffcu, false, 1363u, budget) ||
+        !Lufia2BridgeTimedStepWindowSupported(cpu, 0x80ba39u, 0x1ffcu, false,
+                                              LUFIA2_SCANLINE_CLOCKS - 1u, budget) ||
         !g_snes->hdmaBeamOff || g_snes->vPos >= 262u)
         return false;
     const unsigned lines = (g_snes->vPos < 225u ? 225u : 262u) - g_snes->vPos;
-    if (lines * 1364u - g_snes->hPos <= budget)
-        return false;
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    return phase < 1364u && (!current || current == cpu->master_cycles);
+    return lines * LUFIA2_SCANLINE_CLOCKS - g_snes->hPos > budget &&
+        Lufia2RuntimeRefreshAligned(cpu);
 }
 
 static bool PrepareSceneOperationClock(SceneOperationClock *clock, uint32_t pc) {
     const CpuState *cpu = clock->call.cpu;
-    clock->span = (FixedSpanClock){0};
-    clock->span.cpu = clock->call.cpu;
-    clock->span.bank = 0x800000u;
-    clock->span.timing = clock->timing;
+    clock->span = (FixedSpanClock){.cpu = clock->call.cpu, .bank = 0x800000u, .timing = clock->timing};
     clock->next = 0u;
     if ((pc & 0xff0000u) != 0x800000u || !cpu->ram || !g_snes ||
         !g_snes->cart || !g_snes->cart->rom || g_snes->cart->romSize < 0x10000u ||
@@ -563,9 +571,9 @@ static uint8_t SceneOperationChild(void *context, Lufia2CpuState *state,
     uint32_t target, uint32_t site, uint8_t frame_size) {
     SceneOperationClock *clock = context;
     assert(clock->span.index == clock->span.count && !clock->span.remaining);
-    if (!ActorBridgePushedChild(&clock->call, state, target, site, frame_size))
+    if (!Lufia2BridgePushedChild(&clock->call, state, target, site, frame_size))
         return 0u;
-    const uint32_t landing = ActorBridgePushedReturnPc(site, frame_size);
+    const uint32_t landing = Lufia2BridgePushedReturnPc(site, frame_size);
     if (PrepareSceneOperationClock(clock, landing))
         return 1u;
     clock->call.unwound = (RecompReturn)((int)interp_tier_dispatch_tail(
@@ -574,21 +582,27 @@ static uint8_t SceneOperationChild(void *context, Lufia2CpuState *state,
     return 0u;
 }
 
-static RecompReturn ActorBridgeSceneOperation(CpuState *cpu) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
+bool Lufia2TimedSceneOperationReady(CpuState *cpu, uint32_t entry) {
+    SceneOperationClock clock = {.call.cpu = cpu};
+    return PrepareSceneOperationClock(&clock, entry);
+}
+
+RecompReturn Lufia2TimedSceneOperation(CpuState *cpu) {
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
     SceneOperationClock clock = {0};
     clock.call = (ActorPushedCall){cpu, frame, RECOMP_RETURN_NORMAL};
     if (!PrepareSceneOperationClock(&clock, 0x80ba39u))
-        return ActorBridgeFallback(cpu, &frame, 0x80ba39u);
+        return Lufia2BridgeFallback(cpu, &frame, 0x80ba39u);
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2TextRunSceneOperation(&memory, &state,
         SceneOperationChild, &clock);
     if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
         return (RecompReturn)((int)clock.call.unwound - 1);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     BeginFixedSpanOpcode(&clock.span);
     assert(clock.span.index == clock.span.count && !clock.span.remaining && clock.next == result.pc);
     return interp_tier_dispatch_tail(cpu, result.pc, result.pc, frame.entry_s, frame.hrv);
 }
+#endif

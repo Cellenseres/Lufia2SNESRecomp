@@ -3,7 +3,8 @@
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && \
     (defined(LUFIA2_HAVE_NATIVE_POKER_STAKE) || defined(LUFIA2_HAVE_NATIVE_POKER_ANIMATION) || \
      defined(LUFIA2_HAVE_NATIVE_POKER_RUN) || defined(LUFIA2_HAVE_NATIVE_POKER_PLAYER) || \
-     defined(LUFIA2_HAVE_NATIVE_CARD_OPENING) || defined(LUFIA2_HAVE_NATIVE_ROUND_SELECTION))
+     defined(LUFIA2_HAVE_NATIVE_CARD_OPENING) || defined(LUFIA2_HAVE_NATIVE_ROUND_SELECTION) || \
+     defined(LUFIA2_HAVE_NATIVE_BOARD_GROUP))
 #include "cpu_state_adapter.h"
 #include "menu_span_timing.h"
 

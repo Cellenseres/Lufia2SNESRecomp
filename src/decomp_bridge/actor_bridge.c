@@ -3,7 +3,9 @@
 #include <stdint.h>
 
 #include "cpu_state.h"
+#include "board_group_timing.h"
 #include "bridge_call_frame.h"
+#include "scene_operation_timing.h"
 #include "cpu_state_adapter.h"
 #include "actor_scene_hooks.h"
 #include "card_table_round.h"
@@ -19024,13 +19026,9 @@ RecompReturn Lufia2DecompBridge_84D1EF(CpuState *cpu) {
 }
 
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_BOARD_GROUP)
-#include "board_group_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84D016(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_BOARD_GROUP)
-    return ActorBridgeBoardGroup(cpu, 0x84d016u, Lufia2BoardGameMoveSelectedGroup);
+    return Lufia2TimedBoardGroup(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84d016u);
@@ -19103,13 +19101,9 @@ RecompReturn Lufia2DecompBridge_808035(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SCENE_OPERATION)
-#include "scene_operation_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_80BA39(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SCENE_OPERATION)
-    return ActorBridgeSceneOperation(cpu);
+    return Lufia2TimedSceneOperation(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x80ba39u);
@@ -19145,11 +19139,8 @@ bool Lufia2DecompOwnedEntryReady(CpuState *cpu, uint32_t entry) {
     case 0x808035u:
         return Lufia2DecompBootEntryReady(cpu, entry);
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SCENE_OPERATION)
-    case 0x80ba39u: {
-        SceneOperationClock clock = {0}; clock.call.cpu = cpu;
-        return cpu->host_return_valid <= 3u && cpu->host_return_valid != 1u &&
-            PrepareSceneOperationClock(&clock, entry);
-    }
+    case 0x80ba39u:
+        return Lufia2TimedSceneOperationReady(cpu, entry);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CONTINUATION_ENTRIES)
     case 0x83e10fu:
