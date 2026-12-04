@@ -5546,7 +5546,7 @@ static bool ResumeDirectShopQuantityLimit(CpuState *cpu, uint32_t *pc, long *ste
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
 static bool ResumeDirectNameEntryLayerReturn(CpuState *, uint32_t *, long *, long,
     uint64_t *, uint64_t *, int *);
-static bool ResumeDirectAlternateSaveLayerReturn(CpuState *, uint32_t *, long *, long,
+static bool ResumeDirectSaveLayerReturn(CpuState *, uint32_t *, long *, long,
     uint64_t *, uint64_t *, int *);
 static bool ResumeDirectNameEntryFieldReturn(CpuState *, uint32_t *, long *, long,
     uint64_t *, uint64_t *, int *);
@@ -6000,11 +6000,8 @@ static bool ResumeDirectMenuCounterCaller(CpuState *cpu, uint32_t *pc, long *ste
     if (*pc == 0x8283b4u && EquipmentLayerCaller(cpu, cpu->S))
         return ResumeDirectEquipmentLayerReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     if (*pc == 0x8283b4u) {
-        if (cpu->DB == 0x87u)
-            return ResumeDirectAlternateSaveLayerReturn(cpu, pc, steps, cap,
-                write_epoch, dynamic_epoch, result);
-        return ResumeDirectNameEntryLayerReturn(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, result);
+        return ResumeDirectSaveLayerReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result) ||
+               ResumeDirectNameEntryLayerReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     }
     if (*pc == 0x82e8c6u)
         return ResumeDirectNameEntryFieldReturn(cpu, pc, steps, cap,
@@ -6302,12 +6299,19 @@ static bool RunDirectNameEntryCounterWait(CpuState *cpu, uint32_t *pc, long *ste
     return FinishDirectWait(cpu, *pc, *steps, cap, result);
 }
 
-static bool AlternateSaveLayerCaller(const CpuState *cpu, uint16_t stack) {
-    if (!cpu->ram || cpu->DB != 0x87u || stack < 0x1febu || stack > 0x1ff1u)
+static bool SaveLayerCaller(const CpuState *cpu, uint16_t stack) {
+    if (!cpu->ram || stack < 0x1febu || stack > 0x1ff6u)
         return false;
     const uint8_t *saved = cpu->ram + stack + 1u;
     const uint16_t caller = saved[0] | (uint16_t)saved[1] << 8;
     const uint16_t parent = saved[2] | (uint16_t)saved[3] << 8;
+    if (cpu->DB == 0x83u) {
+        const uint16_t root = saved[4] | (uint16_t)saved[5] << 8;
+        return (stack == 0x1ff6u && caller == 0xe94cu && parent == 0xe8bfu && root == 0xe775u) ||
+               (stack == 0x1ff4u && caller == 0xea0eu && parent == 0xe95bu && root == 0xe8bfu);
+    }
+    if (cpu->DB != 0x87u)
+        return false;
     if (stack == 0x1febu)
         return caller == 0xf013u && parent == 0xeb42u;
     if (stack == 0x1fedu)
@@ -6318,9 +6322,9 @@ static bool AlternateSaveLayerCaller(const CpuState *cpu, uint16_t stack) {
     return stack == 0x1ff1u && caller == 0xe8c2u && parent == 0xe7a3u;
 }
 
-static bool ResumeDirectAlternateSaveLayerReturn(CpuState *cpu, uint32_t *pc, long *steps,
+static bool ResumeDirectSaveLayerReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (*pc != 0x8283b4u || !AlternateSaveLayerCaller(cpu, cpu->S) ||
+    if (*pc != 0x8283b4u || !SaveLayerCaller(cpu, cpu->S) ||
         cpu->PB != 0x82u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
 
@@ -6339,6 +6343,17 @@ static bool ResumeDirectAlternateSaveLayerReturn(CpuState *cpu, uint32_t *pc, lo
         switch (site) {
         case 0x82e8c0u: target = 0x82838fu; break;
         case 0x82e8c3u: target = 0x8293c2u; break;
+        case 0x82e94du: target = 0x82f481u; break;
+        case 0x82e950u: target = 0x82eef7u; break;
+        case 0x82e956u: target = 0x82ef25u; break;
+        case 0x82e959u: target = 0x82e9d5u; break;
+        case 0x82ea11u: target = 0x829971u; break;
+        case 0x82ebf7u: target = 0x82f0a2u; break;
+        case 0x82ebfau: target = 0x82f0f6u; break;
+        case 0x82ebfdu: target = 0x82f117u; break;
+        case 0x82ec02u: target = 0x8293f6u; break;
+        case 0x82ec05u: target = 0x828704u; break;
+        case 0x82ec0au: target = 0x828b08u; break;
         case 0x82e95fu: case 0x82f024u: target = 0x82e917u; break;
         case 0x82e962u: target = 0x82f139u; break;
         case 0x82e965u: target = 0x828704u; break;
@@ -6372,9 +6387,13 @@ static bool ResumeDirectAlternateSaveLayerReturn(CpuState *cpu, uint32_t *pc, lo
 #endif
             return false;
         }
-        const bool returning = site == 0x8283b4u || site == 0x82e997u ||
+        const bool returning = site == 0x8283b4u || site == 0x82e95cu || site == 0x82e997u ||
             site == 0x82eb90u || site == 0x82ecf2u || site == 0x82f026u;
-        const bool setup = site == 0x82e95du || site == 0x82e96bu || site == 0x82e995u ||
+        const bool title_setup = site == 0x82e953u || site == 0x82ea0fu ||
+            (site >= 0x82ea14u && site <= 0x82ea1au) ||
+            (site >= 0x82ebf2u && site < 0x82ebf7u) ||
+            site == 0x82ec00u || site == 0x82ec08u;
+        const bool setup = title_setup || site == 0x82e95du || site == 0x82e96bu || site == 0x82e995u ||
             site == 0x82eb00u || site == 0x82eb06u || site == 0x82ecf1u ||
             site == 0x82f014u || site == 0x82f01bu || site == 0x82f022u;
         if ((!returning && !setup) ||
@@ -6386,7 +6405,9 @@ static bool ResumeDirectAlternateSaveLayerReturn(CpuState *cpu, uint32_t *pc, lo
         uint8_t opcode;
         if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
             (returning && opcode != 0x60u) ||
-            (setup && opcode != 0xa2u && opcode != 0xa9u && opcode != 0x38u &&
+            (setup && !(title_setup && (opcode == 0x64u || opcode == 0xadu ||
+                opcode == 0x8du || opcode == 0xaeu ||
+                (site == 0x82ea1au && (opcode == 0x4cu || opcode == 0x82u)))) && opcode != 0xa2u && opcode != 0xa9u && opcode != 0x38u &&
              opcode != 0x80u && opcode != 0xb0u))
             return false;
         RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
@@ -8195,12 +8216,12 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
         SaveSelectionUploadCaller(cpu, cpu->S + 4u) && cpu->m_flag &&
         (cpu->ram[cpu->S + 1u] & 0x20u) && !interp_owner_crossed(cpu->S + 4u);
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
-    const bool alternate_save_layer_wait = (*pc == 0x8293c8u || *pc == 0x8293cau) &&
-        AlternateSaveLayerCaller(cpu, cpu->S + 4u) && cpu->ram[cpu->S + 3u] == 0xb3u &&
+    const bool save_layer_wait = (*pc == 0x8293c8u || *pc == 0x8293cau) &&
+        SaveLayerCaller(cpu, cpu->S + 4u) && cpu->ram[cpu->S + 3u] == 0xb3u &&
         cpu->ram[cpu->S + 4u] == 0x83u && cpu->m_flag &&
         (cpu->ram[cpu->S + 1u] & 0x20u) && !interp_owner_crossed(cpu->S + 4u);
 #else
-    const bool alternate_save_layer_wait = false;
+    const bool save_layer_wait = false;
 #endif
     const bool equipment_layer_wait = (*pc == 0x8293c8u || *pc == 0x8293cau) &&
         EquipmentLayerCaller(cpu, cpu->S + 4u) && cpu->m_flag &&
@@ -8232,7 +8253,7 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     case 0x8293c8u: case 0x8293cau: case 0x8293ccu: case 0x8293cdu: case 0x8293ceu:
         if (!cpu->ram || cpu->D || cpu->x_flag)
             return false;
-        if (!nested_menu_counter && !select_graphics_wait && !equipment_layer_wait && !alternate_save_layer_wait && !save_upload_wait && !(cpu->DB == 0x87u && cpu->S >= 0x1fedu && cpu->S <= 0x1fefu &&
+        if (!nested_menu_counter && !select_graphics_wait && !equipment_layer_wait && !save_layer_wait && !save_upload_wait && !(cpu->DB == 0x87u && cpu->S >= 0x1fedu && cpu->S <= 0x1fefu &&
               (cpu->ram[0x1ff0u] == 0x67u || cpu->ram[0x1ff0u] == 0xa3u) &&
               cpu->ram[0x1ff1u] == 0x80u) &&
             !(cpu->DB == 0x83u && cpu->S == 0x1feeu && cpu->ram[0x1ff1u] == 0x67u &&
