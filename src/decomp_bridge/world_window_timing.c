@@ -49,24 +49,9 @@ static bool WorldWindowRegistersSupported(const CpuState *cpu) {
 
 static bool WorldWindowTimingSupported(const WorldWindowClock *clock) {
     const CpuState *cpu = clock->call.cpu;
-    if (!WorldWindowRegistersSupported(cpu) ||
-        cpu->coprocessor_master_cycles != cpu->master_cycles)
-        return false;
-    unsigned budget = clock->returning
-        ? cpu_region_speed(clock->next) + 2u * 8u + 3u * 6u : 0u;
-    budget = Lufia2FixedSpanBudgetWithRefresh(&clock->span, budget);
-    if (!budget || cpu->master_cycles > UINT64_MAX - budget ||
-        !Lufia2BridgeTimedStepWindowSupported(cpu, 0x860000u, 0x1ffcu, true, LUFIA2_SCANLINE_CLOCKS - 1u, budget))
-        return false;
-    if (g_snes->vPos < 225u) {
-        if (!g_snes->hdmaBeamOff ||
-            (225u - g_snes->vPos) * LUFIA2_SCANLINE_CLOCKS - g_snes->hPos <= budget)
-            return false;
-    } else if (g_snes->vPos >= 262u ||
-               (262u - g_snes->vPos) * LUFIA2_SCANLINE_CLOCKS - g_snes->hPos <= budget) {
-        return false;
-    }
-    return Lufia2RuntimeRefreshAligned(cpu);
+    return WorldWindowRegistersSupported(cpu) &&
+        cpu->coprocessor_master_cycles == cpu->master_cycles &&
+        Lufia2FixedSpanFitsBeforeBlankEdge(&clock->span, clock->returning ? clock->next : 0u);
 }
 
 static bool PrepareWorldWindowClock(WorldWindowClock *clock, uint32_t pc) {

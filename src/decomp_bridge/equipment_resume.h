@@ -19,6 +19,8 @@ static inline uint32_t Lufia2EquipmentContinuationOwner(uint32_t landing) {
     }
 }
 
+RecompReturn Lufia2TimedEquipmentChoice(CpuState *cpu);
+RecompReturn Lufia2TimedEquipmentScrollDown(CpuState *cpu);
 uint32_t Lufia2DecompEquipmentResumeReturn(CpuState *cpu, uint32_t landing);
 RecompReturn Lufia2DecompEquipmentResume(CpuState *cpu, uint32_t landing);
 

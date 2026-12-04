@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include "cpu_state.h"
+#include "board_border_timing.h"
 #include "board_group_timing.h"
 #include "member_change_timing.h"
 #include "dissolve_pixel_timing.h"
@@ -18316,25 +18317,9 @@ RecompReturn Lufia2DecompBridge_82B6EF(CpuState *cpu) {
     return ActorBridgeFallback(cpu, &frame, 0x82b6efu);
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-#include "equipment_call_clock.inc"
-#else
-uint32_t Lufia2DecompEquipmentResumeReturn(CpuState *cpu, uint32_t landing) {
-    (void)cpu;
-    (void)landing;
-    return 0u;
-}
-
-RecompReturn Lufia2DecompEquipmentResume(CpuState *cpu, uint32_t landing) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    return ActorBridgeFallback(cpu, &frame, landing);
-}
-#endif
-
 RecompReturn Lufia2DecompBridge_82B907(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedEquipmentCall(cpu, 0x82b907u,
-        Lufia2MenuChooseEquipmentItem);
+    return Lufia2TimedEquipmentChoice(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82b907u);
@@ -18343,8 +18328,7 @@ RecompReturn Lufia2DecompBridge_82B907(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82BD02(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedEquipmentCall(cpu, 0x82bd02u,
-        Lufia2MenuScrollEquipmentDown);
+    return Lufia2TimedEquipmentScrollDown(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82bd02u);
@@ -18378,13 +18362,9 @@ RecompReturn Lufia2DecompBridge_84ADF3(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-#include "board_border_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84CEE4(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedBoardBorder(cpu, 0x84cee4u, Lufia2BoardGameDrawSelectionBorder);
+    return Lufia2TimedBoardDrawBorder(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84cee4u);
@@ -18393,7 +18373,7 @@ RecompReturn Lufia2DecompBridge_84CEE4(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84CF91(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedBoardBorder(cpu, 0x84cf91u, Lufia2BoardGameClearSelectionBorder);
+    return Lufia2TimedBoardClearBorder(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84cf91u);
@@ -18402,7 +18382,7 @@ RecompReturn Lufia2DecompBridge_84CF91(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84CBCD(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedBoardBorder(cpu, 0x84cbcdu, Lufia2BoardGameAdvanceFrame);
+    return Lufia2TimedBoardAdvanceFrame(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84cbcdu);

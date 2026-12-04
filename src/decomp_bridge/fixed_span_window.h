@@ -29,4 +29,18 @@ static inline bool Lufia2FixedSpanFitsOutsideHdma(const FixedSpanClock *span, un
     return lines * LUFIA2_SCANLINE_CLOCKS - g_snes->hPos > budget && Lufia2RuntimeRefreshAligned(cpu);
 }
 
+static inline bool Lufia2FixedSpanFitsBeforeBlankEdge(const FixedSpanClock *span, uint32_t return_pc) {
+    const CpuState *cpu = span->cpu;
+    const unsigned return_master = return_pc ? cpu_region_speed(return_pc) + 2u * 8u + 3u * 6u : 0u;
+    const unsigned budget = Lufia2FixedSpanBudgetWithRefresh(span, return_master);
+    if (!budget || cpu->master_cycles > UINT64_MAX - budget ||
+        !Lufia2BridgeTimedStepWindowSupported(cpu, span->bank, 0x1ffcu, true,
+            LUFIA2_SCANLINE_CLOCKS - 1u, budget))
+        return false;
+    if (g_snes->vPos >= 262u || (g_snes->vPos < 225u && !g_snes->hdmaBeamOff))
+        return false;
+    const unsigned lines = (g_snes->vPos < 225u ? 225u : 262u) - g_snes->vPos;
+    return lines * LUFIA2_SCANLINE_CLOCKS - g_snes->hPos > budget && Lufia2RuntimeRefreshAligned(cpu);
+}
+
 #endif
