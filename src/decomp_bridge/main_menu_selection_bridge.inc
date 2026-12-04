@@ -13,7 +13,7 @@ static RecompReturn ActorBridgeMemberDispatch(CpuState *cpu,
         if ((result.pc == 0x82b2feu || result.pc == 0x82b370u) &&
             cpu->S == frame->entry_s && cpu_dispatch_has_entry(cpu, result.pc)) {
             cpu->host_return_valid = frame->hrv;
-            return ActorBridgeMemberScreen(cpu, result.pc);
+            return Lufia2TimedMemberScreen(cpu, result.pc);
         }
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)

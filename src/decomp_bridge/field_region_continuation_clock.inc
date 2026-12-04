@@ -26,7 +26,7 @@ bool Lufia2DecompFieldRegionCanResume(CpuState *cpu, uint32_t entry) {
         !g_snes->apu || (!rtl_apu_frame_timeline_active() &&
             (!rtl_apu_extended_frame_timing() || !g_snes->apu->portTimeValid)) ||
         !Lufia2DecompFrameReturnCpuReady() ||
-        !ActorBridgeSoundWindowSupported(cpu, entry, 0x1ffcu,
+        !Lufia2RuntimeTimingWindowSupported(cpu, entry, 0x1ffcu,
             FIELD_REGION_CONTINUATION_RESERVE) ||
         !Lufia2DecompFrameRangeAllows(0x838265u, 0x83829eu, Lufia2DecompFieldRegionHookOwned))
         return false;

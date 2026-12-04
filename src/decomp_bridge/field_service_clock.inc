@@ -78,7 +78,7 @@ typedef struct FieldTickClock {
 } FieldTickClock;
 
 static bool FieldTickTextHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
-    return pc == 0x809cb8u && TextStepHookOwned(pc, hook);
+    return pc == 0x809cb8u && Lufia2TextStepHookOwned(pc, hook);
 }
 
 static bool FieldTickClockSupported(const CpuState *cpu, unsigned reserve, uint32_t end) {

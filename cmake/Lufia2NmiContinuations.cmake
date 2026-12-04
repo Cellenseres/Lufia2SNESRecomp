@@ -7,6 +7,7 @@ function(lufia2_add_nmi_continuations target core_root)
         return()
     endif()
     get_target_property(_sources ${target} SOURCES)
+    get_target_property(_hook_sources ${target} LUFIA2_NATIVE_HOOK_SOURCES)
     string(REPLACE "\\" "/" _sources "${_sources}")
     if(NOT _sources MATCHES "(^|;)([^;]*/)?src/lufia2_runtime[.]c(;|$)")
         return()
@@ -197,6 +198,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_battle_input_steps_available(_battle_input_steps)
                 if(_battle_input_steps)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_hud_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_BATTLE_INPUT_STEPS=1>")
                 endif()
@@ -544,6 +546,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_battle_row_spans_available(_battle_row_spans)
                 if(_battle_row_spans AND _battle_status AND _menu_leaves)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_hud_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_BATTLE_ROW_SPANS=1>")
                 endif()
@@ -5952,7 +5955,7 @@ function(lufia2_add_nmi_continuations target core_root)
         else()
             list(APPEND _result "${_source}")
         endif()
-        if(_source MATCHES "(^|/)src/(decomp_bridge/(actor_bridge|battle_action_hooks|battle_target_hooks|battle_command_hooks|actor_scene_hooks|battle_effect_hooks|field_scene_hooks|menu_inventory_hooks|battle_turn_hooks|nmi_hooks|battle_graphics_hooks)|lufia2_runtime)[.]c$")
+        if(_source IN_LIST _hook_sources OR _source MATCHES "(^|/)src/lufia2_runtime[.]c$")
             foreach(_definition IN LISTS _definitions)
                 set_property(SOURCE "${_source}" APPEND PROPERTY COMPILE_DEFINITIONS
                     "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:${_definition}>")

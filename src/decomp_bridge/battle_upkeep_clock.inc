@@ -32,7 +32,7 @@ bool Lufia2DecompBattleUpkeepCanResume(CpuState *cpu, uint32_t entry) {
             cart_has_sa1(g_snes->cart), rtl_apu_extended_frame_timing() &&
             g_snes->apu->portTimeValid) ||
         !Lufia2DecompFrameReturnCpuReady() ||
-        !ActorBridgeSoundWindowSupported(cpu, entry, 0x1ffcu, reserve) ||
+        !Lufia2RuntimeTimingWindowSupported(cpu, entry, 0x1ffcu, reserve) ||
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
         !Lufia2DecompFrameRangeAllows(0x85ec81u, 0x85ec94u,
             Lufia2DecompFrameDecisionHookOwned))

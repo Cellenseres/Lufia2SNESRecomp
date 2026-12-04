@@ -18,4 +18,13 @@ void Lufia2SceneSlotResetHook(CpuState *cpu, uint32_t entry);
 bool Lufia2DecompSceneClaimStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 bool Lufia2DecompSceneSlotResetHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 
+void Lufia2PlayerStepHook(CpuState *cpu, uint32_t entry);
+RecompReturn Lufia2TimedFieldMap(CpuState *cpu, uint32_t entry);
+RecompReturn Lufia2TimedItemRegion(CpuState *cpu);
+void Lufia2VehicleTerrainHook(CpuState *cpu, uint32_t entry);
+RecompReturn Lufia2TimedVehicleTerrain(CpuState *cpu);
+bool Lufia2VehicleTerrainHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+void Lufia2EventTimerStepHook(CpuState *cpu, uint32_t entry);
+bool Lufia2EventTimerStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+
 #endif

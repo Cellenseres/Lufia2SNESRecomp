@@ -26,4 +26,8 @@ bool Lufia2SpriteOverlayHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 bool Lufia2SwirlRimHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 bool Lufia2SwirlHdmaHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 
+void Lufia2DissolveMaskHook(CpuState *cpu, uint32_t pc);
+RecompReturn Lufia2DissolveSetup(CpuState *cpu);
+RecompReturn Lufia2DissolveTransition(CpuState *cpu);
+
 #endif

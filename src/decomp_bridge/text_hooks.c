@@ -1,3 +1,34 @@
+#include "text_hooks.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
+#include <string.h>
+#include "common_cpu_infra.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "native_opcode_window.h"
+#include "snes/dma.h"
+#include "snes/snes.h"
+
+extern Snes *g_snes;
+
+static bool TextBanksMapLowRam(uint8_t bank) {
+    return bank < 0x40u || (bank >= 0x80u && bank < 0xc0u);
+}
+
+bool Lufia2TextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
+    return hook == Lufia2TextStepHook &&
+        (pc == 0x809cb8u || pc == 0x809cd9u || pc == 0x809d00u || pc == 0x809d35u ||
+         pc == 0x80bce4u || pc == 0x80bcf5u || pc == 0x80bd02u ||
+         pc == 0x80bd3cu || pc == 0x80bd08u);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
+
+#if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
 #include "lufia2/text_print_steps.h"
 
 _Static_assert(LUFIA2_TEXT_PRINT_MAX_OPCODES <= LUFIA2_TEXT_LOOP_MAX_OPCODES &&
@@ -311,23 +342,23 @@ static uint32_t TextStepFence(uint32_t entry) {
     }
 }
 
-static void ActorBridgeTextStep(CpuState *cpu, uint32_t entry) {
+void Lufia2TextStepHook(CpuState *cpu, uint32_t entry) {
     const unsigned reserve = 768u;
     const bool loop = TextLoopEntry(entry);
     const bool pushes = entry == 0x809cb8u || entry == 0x809cd9u;
-    if (!TextStepHookOwned(entry, ActorBridgeTextStep) || cpu != &g_cpu ||
+    if (!Lufia2TextStepHookOwned(entry, Lufia2TextStepHook) || cpu != &g_cpu ||
         !cpu->ram || cpu->PB != 0x80u || cpu->D || cpu->_flag_D || cpu->m_flag != 1u ||
         (cpu->x_flag && entry != 0x809cb8u) || (cpu->DB & 0x7fu) >= 0x40u ||
         (pushes && (cpu->S < 0x1f02u || cpu->S > 0x1fffu)) ||
         !Lufia2DecompFrameReturnCpuReady() ||
         cpu->coprocessor_master_cycles != cpu->master_cycles ||
         cpu->master_cycles > UINT64_MAX - reserve ||
-        !NativeOpcodeWindowTimingSupported(cpu, entry, reserve, 0x1ffdu, false) ||
+        !Lufia2BridgeOpcodeWindowTimingSupported(cpu, entry, reserve, 0x1ffdu, false) ||
         g_snes->dma->hdmaPendingInit ||
-        (!g_snes->hdmaBeamOff && ActorBridgeHdmaMayTransfer()))
+        (!g_snes->hdmaBeamOff && Lufia2BridgeHdmaMayTransfer()))
         return;
     const uint32_t fence = TextStepFence(entry);
-    if (!Lufia2DecompFrameRangeAllows(entry, fence, TextStepHookOwned))
+    if (!Lufia2DecompFrameRangeAllows(entry, fence, Lufia2TextStepHookOwned))
         return;
     uint64_t phase, charged;
     snes_refresh_state_get(&phase, &charged);
@@ -338,7 +369,7 @@ static void ActorBridgeTextStep(CpuState *cpu, uint32_t entry) {
     const unsigned count = loop ? PlanTextLoopStep(cpu, entry, timing, &next)
                                 : PlanTextPrintStep(cpu, entry, timing, &next);
     if (!count ||
-        Lufia2DecompFrameOwnedSpanBudget(entry, fence, ActorBridgeTextStep) < count)
+        Lufia2DecompFrameOwnedSpanBudget(entry, fence, Lufia2TextStepHook) < count)
         return;
     Lufia2DecompRomOpcodeSpan fetch;
     const unsigned fetched = fence - entry < 32u ? fence - entry : 32u;
@@ -350,7 +381,7 @@ static void ActorBridgeTextStep(CpuState *cpu, uint32_t entry) {
                                      .opcode_span = prepared ? &fetch : NULL}};
     const Lufia2Memory memory = {TextPrintRead, TextPrintWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const uint64_t start = cpu->master_cycles;
     const Lufia2ExecutionResult result = loop ? Lufia2TextEngineLoopStep(&memory, &state, entry)
                                               : Lufia2TextPrintStep(&memory, &state, entry);
@@ -358,13 +389,13 @@ static void ActorBridgeTextStep(CpuState *cpu, uint32_t entry) {
     assert(result.flow == LUFIA2_EXECUTION_BOUNDARY && result.pc == next);
     assert(clock.span.index == count && !clock.span.remaining);
     assert(cpu->master_cycles - start <= reserve);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     Lufia2DecompFrameReturnComplete(count, clock.span.progress_mask);
     interp_bridge_pre_opcode_redirect(result.pc);
 }
 
 bool Lufia2DecompTextStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
-    return TextStepHookOwned(pc, hook);
+    return Lufia2TextStepHookOwned(pc, hook);
 }
 
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
@@ -394,7 +425,7 @@ static bool FieldTextBodyReady(const CpuState *cpu) {
 bool Lufia2DecompDirectFieldTextReady(const CpuState *cpu, bool *body_ready) {
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
     if (cpu != &g_cpu || !cpu->ram || cpu->PB != 0x80u || cpu->emulation ||
-        cpu->D || cpu->_flag_D || cpu->m_flag != 1u || !ActorBridgeSystemBank(cpu->DB) ||
+        cpu->D || cpu->_flag_D || cpu->m_flag != 1u || !TextBanksMapLowRam(cpu->DB) ||
         !(cpu->ram[0x099bu] & 0x80u))
         return false;
     *body_ready = !(cpu->ram[0x099bu] & 0x0au) && FieldTextBodyReady(cpu);
@@ -405,3 +436,5 @@ bool Lufia2DecompDirectFieldTextReady(const CpuState *cpu, bool *body_ready) {
     return false;
 #endif
 }
+#endif
+#endif

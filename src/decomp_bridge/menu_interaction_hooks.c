@@ -1,3 +1,22 @@
+#include "menu_interaction_hooks.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
+#include <string.h>
+#include "bridge_call_frame.h"
+#include "common_cpu_infra.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "lufia2/card_table.h"
+#include "lufia2/decomp.h"
+#include "lufia2/special_menu.h"
+#include "native_opcode_window.h"
+#include "nmi_owner.h"
+#include "snes/dma.h"
+#include "snes/snes.h"
+
+extern Snes *g_snes;
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CURSOR_INPUT)
 extern uint64_t g_interp_bridge_write_epoch;
 
 typedef struct CursorInputOpcode {
@@ -642,7 +661,7 @@ static bool PrepareCursorInputClock(CursorInputClock *clock, CpuState *cpu,
         case 0x84a2acu: end = 0x84a2b1u; break;
         default: return false;
         }
-        opcode_budget = Lufia2DecompFrameSpanBudget(entry, end, ActorBridgeCursorInputPhase);
+        opcode_budget = Lufia2DecompFrameSpanBudget(entry, end, Lufia2CursorInputPhaseHook);
         if (!opcode_budget)
             return false;
     }
@@ -663,7 +682,7 @@ static bool PrepareCursorInputClock(CursorInputClock *clock, CpuState *cpu,
         return false;
     const uint64_t budget = clock->master_bound + 40u * (clock->master_bound / 1324u + 1u);
     if (cpu->master_cycles > UINT64_MAX - budget ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, entry, 0x1ff7u, true, 1363u, budget))
+        !Lufia2BridgeTimedStepWindowSupported(cpu, entry, 0x1ff7u, true, 1363u, budget))
         return false;
     const unsigned lines = (g_snes->vPos < 225u ? 225u : 262u) - g_snes->vPos;
     if ((uint64_t)lines * 1364u - g_snes->hPos <= budget)
@@ -689,16 +708,16 @@ static void CursorInputWrite(void *context, uint32_t address, uint8_t value) {
 static uint32_t RunCursorInputPhase(CursorInputClock *clock, uint32_t entry) {
     const Lufia2Memory memory = {CursorInputRead, CursorInputWrite, clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(clock->span.cpu, &state);
+    Lufia2BridgeLoadCpuState(clock->span.cpu, &state);
     const Lufia2ExecutionResult result = Lufia2SpecialMenuCursorPhase(&memory, &state, entry);
     assert(result.flow == LUFIA2_EXECUTION_BOUNDARY && result.pc == clock->next);
-    ActorBridgeStore(clock->span.cpu, &state);
+    Lufia2BridgeStoreCpuState(clock->span.cpu, &state);
     BeginFixedSpanOpcode(&clock->span);
     assert(clock->span.index == clock->span.count && !clock->span.remaining);
     return result.pc;
 }
 
-static void ActorBridgeCursorInputPhase(CpuState *cpu, uint32_t entry) {
+void Lufia2CursorInputPhaseHook(CpuState *cpu, uint32_t entry) {
     CursorInputClock clock;
     if (!PrepareCursorInputClock(&clock, cpu, entry))
         return;
@@ -707,11 +726,621 @@ static void ActorBridgeCursorInputPhase(CpuState *cpu, uint32_t entry) {
     interp_bridge_pre_opcode_redirect(next);
 }
 
-static RecompReturn ActorBridgeCursorInput(CpuState *cpu) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
+RecompReturn Lufia2TimedCursorInput(CpuState *cpu) {
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
     CursorInputClock clock;
     if (!PrepareCursorInputClock(&clock, cpu, 0x84a112u))
-        return ActorBridgeFallback(cpu, &frame, 0x84a112u);
+        return Lufia2BridgeFallback(cpu, &frame, 0x84a112u);
     const uint32_t next = RunCursorInputPhase(&clock, 0x84a112u);
     return interp_tier_dispatch_tail(cpu, next, next, frame.entry_s, frame.hrv);
 }
+#endif
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MEMBER_SCREENS)
+#include "lufia2/menu_member_screens.h"
+
+enum { MEMBER_SCREEN_TIMING_CAPACITY = 64u };
+
+typedef struct MemberScreenClock {
+    FixedSpanClock span;
+    FixedSpanOpcode timing[MEMBER_SCREEN_TIMING_CAPACITY];
+    uint64_t master_bound;
+    uint32_t next;
+} MemberScreenClock;
+
+typedef struct MemberTimingSegment {
+    uint16_t pc;
+    unsigned count;
+    const FixedSpanOpcode *timing;
+} MemberTimingSegment;
+
+static const FixedSpanOpcode member_timing_9e67[] = {
+    {0x9e67u, 3u, 4u, 1u},
+    {0x9e6au, 3u, 4u, 1u},
+    {0x9e6du, 3u, 3u, 0u},
+    {0x9e70u, 4u, 8u, 3u},
+};
+
+static const FixedSpanOpcode member_timing_9e74[] = {
+    {0x9e74u, 2u, 3u, 0u},
+    {0x9e76u, 3u, 3u, 0u},
+    {0x9e79u, 3u, 3u, 0u},
+    {0x9e7cu, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_9e7f[] = {
+    {0x9e7fu, 3u, 3u, 0u},
+    {0x9e82u, 3u, 3u, 0u},
+    {0x9e85u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_9e88[] = {
+    {0x9e88u, 2u, 3u, 0u},
+    {0x9e8au, 3u, 4u, 1u},
+    {0x9e8du, 2u, 3u, 1u},
+    {0x9e8fu, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_9e92[] = {
+    {0x9e92u, 2u, 2u, 0u},
+    {0x9e94u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_9e97[] = {
+    {0x9e97u, 3u, 3u, 0u},
+    {0x9e9au, 3u, 5u, 2u},
+    {0x9e9du, 3u, 4u, 1u},
+    {0x9ea0u, 3u, 6u, 1u},
+    {0x9ea3u, 3u, 4u, 1u},
+    {0x9ea6u, 3u, 6u, 1u},
+    {0x9ea9u, 3u, 4u, 1u},
+    {0x9eacu, 3u, 6u, 1u},
+    {0x9eafu, 3u, 4u, 1u},
+    {0x9eb2u, 3u, 6u, 1u},
+    {0x9eb5u, 3u, 4u, 1u},
+    {0x9eb8u, 3u, 6u, 1u},
+    {0x9ebbu, 3u, 4u, 1u},
+    {0x9ebeu, 3u, 6u, 1u},
+    {0x9ec1u, 3u, 4u, 1u},
+    {0x9ec4u, 3u, 6u, 1u},
+    {0x9ec7u, 2u, 2u, 0u},
+    {0x9ec9u, 3u, 6u, 1u},
+    {0x9eccu, 3u, 6u, 1u},
+    {0x9ecfu, 3u, 4u, 1u},
+    {0x9ed2u, 4u, 8u, 3u},
+};
+
+static const FixedSpanOpcode member_timing_9ed6[] = {
+    {0x9ed6u, 3u, 3u, 0u},
+    {0x9ed9u, 2u, 4u, 2u},
+    {0x9edbu, 3u, 3u, 0u},
+    {0x9edeu, 2u, 4u, 2u},
+    {0x9ee0u, 3u, 3u, 0u},
+    {0x9ee3u, 3u, 3u, 0u},
+    {0x9ee6u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_9ee9[] = {
+    {0x9ee9u, 2u, 2u, 0u},
+    {0x9eebu, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_9eee[] = {
+    {0x9eeeu, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b2fe[] = {
+    {0xb2feu, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b301[] = {
+    {0xb301u, 2u, 2u, 0u},
+    {0xb303u, 3u, 4u, 1u},
+    {0xb306u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b30b[] = {
+    {0xb30bu, 4u, 8u, 3u},
+};
+
+static const FixedSpanOpcode member_timing_b30f[] = {
+    {0xb30fu, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b312[] = {
+    {0xb312u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b315[] = {
+    {0xb315u, 2u, 3u, 0u},
+};
+
+static const FixedSpanOpcode member_timing_b317[] = {
+    {0xb317u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b31a[] = {
+    {0xb31au, 2u, 2u, 0u},
+};
+
+static const FixedSpanOpcode member_timing_b31e[] = {
+    {0xb31eu, 2u, 2u, 0u},
+};
+
+static const FixedSpanOpcode member_timing_b322[] = {
+    {0xb322u, 2u, 2u, 0u},
+};
+
+static const FixedSpanOpcode member_timing_b326[] = {
+    {0xb326u, 2u, 2u, 0u},
+};
+
+static const FixedSpanOpcode member_timing_b32a[] = {
+    {0xb32au, 2u, 2u, 0u},
+    {0xb32cu, 2u, 3u, 0u},
+};
+
+static const FixedSpanOpcode member_timing_b32e[] = {
+    {0xb32eu, 2u, 2u, 0u},
+    {0xb330u, 2u, 3u, 0u},
+};
+
+static const FixedSpanOpcode member_timing_b332[] = {
+    {0xb332u, 4u, 8u, 3u},
+};
+
+static const FixedSpanOpcode member_timing_b336[] = {
+    {0xb336u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b339[] = {
+    {0xb339u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b33d[] = {
+    {0xb33du, 2u, 2u, 0u},
+    {0xb33fu, 4u, 8u, 3u},
+};
+
+static const FixedSpanOpcode member_timing_b343[] = {
+    {0xb343u, 2u, 2u, 0u},
+    {0xb345u, 3u, 3u, 0u},
+    {0xb348u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b34b[] = {
+    {0xb34bu, 4u, 8u, 3u},
+};
+
+static const FixedSpanOpcode member_timing_b34f[] = {
+    {0xb34fu, 3u, 4u, 1u},
+};
+
+static const FixedSpanOpcode member_timing_b354[] = {
+    {0xb354u, 2u, 2u, 0u},
+    {0xb356u, 3u, 3u, 0u},
+    {0xb359u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b35c[] = {
+    {0xb35cu, 2u, 2u, 0u},
+    {0xb35eu, 2u, 2u, 0u},
+    {0xb360u, 1u, 2u, 0u},
+    {0xb361u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b35e[] = {
+    {0xb35eu, 2u, 2u, 0u},
+    {0xb360u, 1u, 2u, 0u},
+    {0xb361u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b364[] = {
+    {0xb364u, 2u, 2u, 0u},
+    {0xb366u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b369[] = {
+    {0xb369u, 2u, 2u, 0u},
+    {0xb36bu, 2u, 3u, 1u},
+    {0xb36du, 3u, 3u, 0u},
+};
+
+static const FixedSpanOpcode member_timing_b370[] = {
+    {0xb370u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b373[] = {
+    {0xb373u, 2u, 2u, 0u},
+    {0xb375u, 3u, 4u, 1u},
+    {0xb378u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b37d[] = {
+    {0xb37du, 2u, 3u, 0u},
+    {0xb37fu, 3u, 5u, 2u},
+    {0xb382u, 1u, 2u, 0u},
+    {0xb383u, 1u, 2u, 0u},
+    {0xb384u, 3u, 5u, 2u},
+    {0xb387u, 1u, 2u, 0u},
+    {0xb388u, 2u, 3u, 0u},
+    {0xb38au, 3u, 5u, 1u},
+    {0xb38du, 2u, 2u, 0u},
+};
+
+static const FixedSpanOpcode member_timing_b391[] = {
+    {0xb391u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b394[] = {
+    {0xb394u, 2u, 3u, 0u},
+};
+
+static const FixedSpanOpcode member_timing_b396[] = {
+    {0xb396u, 3u, 5u, 2u},
+    {0xb399u, 3u, 5u, 2u},
+    {0xb39cu, 4u, 5u, 1u},
+    {0xb3a0u, 3u, 4u, 1u},
+    {0xb3a3u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b3a6[] = {
+    {0xb3a6u, 3u, 6u, 2u},
+};
+
+static const FixedSpanOpcode member_timing_b3a9[] = {
+    {0xb3a9u, 3u, 6u, 2u},
+};
+
+static const MemberTimingSegment member_timing_segments[] = {
+    {0x9e67u, 4u, member_timing_9e67},
+    {0x9e74u, 4u, member_timing_9e74},
+    {0x9e7fu, 3u, member_timing_9e7f},
+    {0x9e88u, 4u, member_timing_9e88},
+    {0x9e92u, 2u, member_timing_9e92},
+    {0x9e97u, 21u, member_timing_9e97},
+    {0x9ed6u, 7u, member_timing_9ed6},
+    {0x9ee9u, 2u, member_timing_9ee9},
+    {0x9eeeu, 1u, member_timing_9eee},
+    {0xb2feu, 1u, member_timing_b2fe},
+    {0xb301u, 3u, member_timing_b301},
+    {0xb30bu, 1u, member_timing_b30b},
+    {0xb30fu, 1u, member_timing_b30f},
+    {0xb312u, 1u, member_timing_b312},
+    {0xb315u, 1u, member_timing_b315},
+    {0xb317u, 1u, member_timing_b317},
+    {0xb31au, 1u, member_timing_b31a},
+    {0xb31eu, 1u, member_timing_b31e},
+    {0xb322u, 1u, member_timing_b322},
+    {0xb326u, 1u, member_timing_b326},
+    {0xb32au, 2u, member_timing_b32a},
+    {0xb32eu, 2u, member_timing_b32e},
+    {0xb332u, 1u, member_timing_b332},
+    {0xb336u, 1u, member_timing_b336},
+    {0xb339u, 1u, member_timing_b339},
+    {0xb33du, 2u, member_timing_b33d},
+    {0xb343u, 3u, member_timing_b343},
+    {0xb34bu, 1u, member_timing_b34b},
+    {0xb34fu, 1u, member_timing_b34f},
+    {0xb354u, 3u, member_timing_b354},
+    {0xb35cu, 4u, member_timing_b35c},
+    {0xb35eu, 3u, member_timing_b35e},
+    {0xb364u, 2u, member_timing_b364},
+    {0xb369u, 3u, member_timing_b369},
+    {0xb370u, 1u, member_timing_b370},
+    {0xb373u, 3u, member_timing_b373},
+    {0xb37du, 9u, member_timing_b37d},
+    {0xb391u, 1u, member_timing_b391},
+    {0xb394u, 1u, member_timing_b394},
+    {0xb396u, 5u, member_timing_b396},
+    {0xb3a6u, 1u, member_timing_b3a6},
+    {0xb3a9u, 1u, member_timing_b3a9},
+};
+
+
+static bool MemberScreenOpcode(MemberScreenClock *clock, FixedSpanOpcode timing) {
+    if (clock->span.count == MEMBER_SCREEN_TIMING_CAPACITY)
+        return false;
+    clock->timing[clock->span.count++] = timing;
+    clock->master_bound += timing.fetched *
+        cpu_region_speed(0x820000u | timing.pc) + timing.data_bytes * 8u +
+        (timing.cycles - timing.fetched - timing.data_bytes) * 6u;
+    return true;
+}
+
+static bool MemberScreenSegment(MemberScreenClock *clock, uint16_t pc) {
+    unsigned first = 0u, end = sizeof member_timing_segments /
+        sizeof member_timing_segments[0];
+    while (first < end) {
+        const unsigned middle = first + (end - first) / 2u;
+        const MemberTimingSegment *segment = member_timing_segments + middle;
+        if (segment->pc < pc) first = middle + 1u;
+        else if (segment->pc > pc) end = middle;
+        else {
+            for (unsigned index = 0u; index < segment->count; ++index)
+                if (!MemberScreenOpcode(clock, segment->timing[index]))
+                    return false;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool MemberScreenBranch(MemberScreenClock *clock, uint16_t pc, bool taken) {
+    return MemberScreenOpcode(clock,
+        (FixedSpanOpcode){pc, 2u, taken ? 3u : 2u, 0u});
+}
+
+static unsigned MemberScreenRamBase(const CpuState *cpu) {
+    return cpu->DB == 0x7fu ? 0x10000u : 0u;
+}
+
+static unsigned MemberScreenSelected(const CpuState *cpu) {
+    const unsigned base = MemberScreenRamBase(cpu);
+    return cpu->ram[base + 0x14b3u] | (unsigned)cpu->ram[base + 0x14b4u] << 8;
+}
+
+static bool PlanSpellMemberChoice(MemberScreenClock *clock) {
+    const CpuState *cpu = clock->span.cpu;
+    if (!MemberScreenBranch(clock, 0xb37bu, cpu->_flag_C != 0u))
+        return false;
+    if (cpu->_flag_C) {
+        clock->next = 0x82b3acu;
+        return true;
+    }
+    const unsigned selected = MemberScreenSelected(cpu);
+    const unsigned base = MemberScreenRamBase(cpu);
+    if (selected >= 4u)
+        return false;
+    const unsigned address = 0x0a80u + selected * 2u;
+    const unsigned record = cpu->ram[base + address] |
+        (unsigned)cpu->ram[base + address + 1u] << 8;
+    if (record > 0x1ff0u)
+        return false;
+    const bool available = !(cpu->ram[base + record + 15u] & 4u);
+    if (!MemberScreenSegment(clock, 0xb37du) ||
+        !MemberScreenBranch(clock, 0xb38fu, available))
+        return false;
+    clock->next = available ? 0x82b3a6u : 0x82b394u;
+    return MemberScreenSegment(clock, available ? 0xb396u : 0xb391u);
+}
+
+static bool PlanStatusInput(MemberScreenClock *clock) {
+    const unsigned button = clock->span.cpu->A & 0xffu;
+    if (!MemberScreenSegment(clock, 0xb31au) ||
+        !MemberScreenBranch(clock, 0xb31cu, button == 2u))
+        return false;
+    if (button == 2u) {
+        clock->next = 0x82b343u;
+        return MemberScreenSegment(clock, 0xb33du);
+    }
+    if (!MemberScreenSegment(clock, 0xb31eu) ||
+        !MemberScreenBranch(clock, 0xb320u, button == 3u))
+        return false;
+    if (button == 3u) {
+        clock->next = 0x82b336u;
+        return MemberScreenSegment(clock, 0xb332u);
+    }
+    if (!MemberScreenSegment(clock, 0xb322u) ||
+        !MemberScreenBranch(clock, 0xb324u, button == 6u))
+        return false;
+    if (button != 6u && (!MemberScreenSegment(clock, 0xb326u) ||
+        !MemberScreenBranch(clock, 0xb328u, button == 7u)))
+        return false;
+    if (button == 6u || button == 7u) {
+        clock->next = 0x82b364u;
+        return MemberScreenSegment(clock, 0xb35eu);
+    }
+    clock->next = 0x82b31au;
+    return MemberScreenSegment(clock, 0xb32au) &&
+        MemberScreenSegment(clock, 0xb317u);
+}
+
+static bool PlanMemberScreen(MemberScreenClock *clock, uint16_t pc) {
+    const CpuState *cpu = clock->span.cpu;
+    if (pc >= 0xb2feu && cpu->m_flag != 1u)
+        return false;
+    if (pc == 0xb37bu)
+        return PlanSpellMemberChoice(clock);
+    if (pc == 0xb31au)
+        return PlanStatusInput(clock);
+    if (pc == 0xb309u) {
+        clock->next = cpu->_flag_C ? 0x82b33cu : 0x82b30fu;
+        return MemberScreenBranch(clock, pc, cpu->_flag_C != 0u) &&
+            (cpu->_flag_C || MemberScreenSegment(clock, 0xb30bu));
+    }
+    if (pc == 0xb34fu) {
+        const bool finished = cpu->ram[MemberScreenRamBase(cpu) + 0x14b3u] != 0u;
+        clock->next = finished ? 0x82b336u : 0x82b35cu;
+        return MemberScreenSegment(clock, pc) &&
+            MemberScreenBranch(clock, 0xb352u, finished) &&
+            MemberScreenSegment(clock, finished ? 0xb332u : 0xb354u);
+    }
+    if (pc == 0xb315u || pc == 0xb369u) {
+        clock->next = 0x82b31au;
+        return MemberScreenSegment(clock, pc) &&
+            MemberScreenSegment(clock, pc == 0xb315u ? 0xb32au : 0xb32eu) &&
+            MemberScreenSegment(clock, 0xb317u);
+    }
+    if (pc == 0xb394u) {
+        clock->next = 0x82b37bu;
+        return MemberScreenSegment(clock, pc) && MemberScreenSegment(clock, 0xb373u);
+    }
+    typedef struct MemberPhase { uint16_t pc, next; uint8_t byte_mode; } MemberPhase;
+    static const MemberPhase phases[] = {
+        {0x9e67u,0x9e74u,1u}, {0x9e74u,0x9e7fu,1u},
+        {0x9e7fu,0x9e88u,0u}, {0x9e88u,0x9e92u,0u},
+        {0x9e92u,0x9e97u,1u}, {0x9e97u,0x9ed6u,1u},
+        {0x9ed6u,0x9ee9u,1u}, {0x9ee9u,0x9eeeu,1u},
+        {0x9eeeu,0x9ef1u,1u}, {0x9ef1u,0x9ef1u,1u},
+        {0xb2feu,0xb301u,1u}, {0xb301u,0xb309u,1u},
+        {0xb30fu,0xb312u,1u}, {0xb312u,0xb315u,1u},
+        {0xb336u,0xb339u,1u}, {0xb339u,0xb33cu,1u},
+        {0xb33cu,0xb33cu,1u}, {0xb343u,0xb34bu,1u},
+        {0xb34bu,0xb34fu,1u}, {0xb35cu,0xb364u,1u},
+        {0xb364u,0xb369u,1u}, {0xb370u,0xb373u,1u},
+        {0xb373u,0xb37bu,1u}, {0xb3a6u,0xb3a9u,1u},
+        {0xb3a9u,0xb3acu,1u}, {0xb3acu,0xb3acu,1u}
+    };
+    unsigned first = 0u, end = sizeof phases / sizeof phases[0];
+    while (first < end) {
+        const unsigned middle = first + (end - first) / 2u;
+        const MemberPhase *phase = phases + middle;
+        if (phase->pc < pc) first = middle + 1u;
+        else if (phase->pc > pc) end = middle;
+        else {
+            if (cpu->m_flag != phase->byte_mode ||
+                (pc == 0x9e97u && MemberScreenSelected(cpu) >= 4u))
+                return false;
+            clock->next = 0x820000u | phase->next;
+            return pc == phase->next || MemberScreenSegment(clock, pc);
+        }
+    }
+    return false;
+}
+
+static bool PrepareMemberScreenClockMode(MemberScreenClock *clock, CpuState *cpu,
+                                          uint32_t entry, bool prefix) {
+    const bool status_builder = entry >= 0x829e67u && entry < 0x829ef2u;
+    if (!status_builder && (entry < 0x82b2feu || entry >= 0x82b3adu))
+        return false;
+    if (cpu->PB != 0x82u || cpu->D || cpu->_flag_D || cpu->x_flag ||
+        cpu->m_flag > 1u ||
+        (cpu->host_return_valid != 2u && cpu->host_return_valid != 3u &&
+         (!prefix || cpu->host_return_valid != 0u)) ||
+        (cpu->DB != 0x83u && cpu->DB != 0x7eu && cpu->DB != 0x7fu) ||
+        cpu->coprocessor_master_cycles != cpu->master_cycles ||
+        !Lufia2BridgeTimedStepWindowSupported(cpu, entry, 0x1ff7u, true, 1363u, 64u) ||
+        !g_snes->cart || g_snes->cart->type != CART_LOROM ||
+        !g_snes->cart->rom || g_snes->cart->romSize < 0x280000u ||
+        g_snes->vPos >= 262u)
+        return false;
+    clock->span = (FixedSpanClock){0};
+    clock->span.cpu = cpu;
+    clock->span.bank = 0x820000u;
+    clock->span.timing = clock->timing;
+    clock->master_bound = 0u;
+    if (!PlanMemberScreen(clock, (uint16_t)entry))
+        return false;
+    const bool returning = clock->next == 0x829ef1u ||
+        clock->next == 0x82b33cu || clock->next == 0x82b3acu;
+    const FixedSpanOpcode *last = clock->span.count ?
+        &clock->timing[clock->span.count - 1u] : NULL;
+    const bool child_call = last &&
+        ((last->fetched == 3u && last->cycles == 6u && last->data_bytes == 2u) ||
+         (last->fetched == 4u && last->cycles == 8u && last->data_bytes == 3u));
+    if (prefix && child_call) {
+        const FixedSpanOpcode *call = &clock->timing[--clock->span.count];
+        clock->master_bound -= call->fetched * cpu_region_speed(0x820000u | call->pc) +
+            call->data_bytes * 8u + (call->cycles - call->fetched - call->data_bytes) * 6u;
+        clock->next = 0x820000u | call->pc;
+    }
+    if (prefix && !clock->span.count)
+        return false;
+    for (unsigned index = 0u; index < clock->span.count; ++index) {
+        const FixedSpanOpcode *opcode = &clock->timing[index];
+        const uint32_t pc = 0x820000u | opcode->pc;
+        if (!Lufia2DecompFrameRangeQuiet(pc, pc + opcode->fetched) &&
+            (pc != entry || Lufia2DecompFrameSpanBudget(pc,
+                pc + opcode->fetched, Lufia2MemberScreenPhaseHook) < clock->span.count))
+            return false;
+    }
+    if (prefix && Lufia2DecompFrameSpanBudget(entry,
+            entry + clock->timing[0].fetched, Lufia2MemberScreenPhaseHook) < clock->span.count)
+        return false;
+    const uint64_t work = clock->master_bound + (!prefix && returning ? 64u : 0u);
+    const uint64_t bound = work + 40u * (work / 1324u + 1u);
+    if (cpu->master_cycles > UINT64_MAX - bound ||
+        !Lufia2BridgeTimedStepWindowSupported(cpu, entry, 0x1ff7u, true, 1363u, bound))
+        return false;
+    if (!g_snes->hdmaBeamOff && g_snes->vPos < 225u) {
+        const unsigned fence = g_snes->hPos < 1024u ? 1024u : 1364u;
+        if (bound >= fence - g_snes->hPos)
+            return false;
+    }
+    const unsigned lines = (g_snes->vPos < 225u ? 225u : 262u) - g_snes->vPos;
+    if ((uint64_t)lines * 1364u - g_snes->hPos <= bound)
+        return false;
+    uint64_t phase, current;
+    snes_refresh_state_get(&phase, &current);
+    return phase < 1364u && (!current || current == cpu->master_cycles);
+}
+
+static bool PrepareMemberScreenClock(MemberScreenClock *clock, CpuState *cpu,
+                                      uint32_t entry) {
+    return PrepareMemberScreenClockMode(clock, cpu, entry, false);
+}
+
+typedef struct MemberScreenCall {
+    ActorPushedCall call;
+    MemberScreenClock clock;
+} MemberScreenCall;
+
+static uint8_t MemberScreenBridgeChild(void *context, Lufia2CpuState *state,
+    uint32_t target, uint32_t site, uint8_t frame_size) {
+    MemberScreenCall *screen = context;
+    MemberScreenClock *clock = &screen->clock;
+    assert(clock->span.index == clock->span.count && !clock->span.remaining);
+    const uint32_t landing = Lufia2BridgePushedReturnPc(site, frame_size);
+    assert(landing == clock->next);
+    if (!Lufia2BridgePushedChild(&screen->call, state, target, site, frame_size))
+        return 0u;
+    if (PrepareMemberScreenClock(clock, screen->call.cpu, landing))
+        return 1u;
+    screen->call.unwound = (RecompReturn)((int)interp_tier_dispatch_tail(
+        screen->call.cpu, landing, landing, screen->call.frame.entry_s,
+        screen->call.frame.hrv) + 1);
+    return 0u;
+}
+
+RecompReturn Lufia2TimedMemberScreen(CpuState *cpu, uint32_t entry) {
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
+    MemberScreenCall screen;
+    screen.call = (ActorPushedCall){cpu, frame, RECOMP_RETURN_NORMAL};
+    if (cpu->host_return_valid != 2u ||
+        !PrepareMemberScreenClock(&screen.clock, cpu, entry))
+        return Lufia2BridgeFallback(cpu, &frame, entry);
+    const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite,
+        &screen.clock.span, NULL, NULL};
+    Lufia2CpuState state;
+    Lufia2BridgeLoadCpuState(cpu, &state);
+    Lufia2ExecutionResult result;
+    if (entry == 0x829e67u)
+        result = Lufia2MenuBuildMemberStatus(&memory, &state,
+            MemberScreenBridgeChild, &screen);
+    else if (entry == 0x82b2feu)
+        result = Lufia2MenuRunMemberStatus(&memory, &state,
+            MemberScreenBridgeChild, &screen);
+    else
+        result = Lufia2MenuChooseSpellMember(&memory, &state,
+            MemberScreenBridgeChild, &screen);
+    if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
+        return (RecompReturn)((int)screen.call.unwound - 1);
+    Lufia2BridgeStoreCpuState(cpu, &state);
+    BeginFixedSpanOpcode(&screen.clock.span);
+    assert(screen.clock.span.index == screen.clock.span.count &&
+        !screen.clock.span.remaining && result.pc == screen.clock.next);
+    if (result.flow != LUFIA2_EXECUTION_RETURNED)
+        return interp_tier_dispatch_tail(cpu, result.pc, result.pc,
+            frame.entry_s, frame.hrv);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
+}
+
+void Lufia2MemberScreenPhaseHook(CpuState *cpu, uint32_t entry) {
+    MemberScreenClock clock;
+    if (!PrepareMemberScreenClockMode(&clock, cpu, entry, true))
+        return;
+    const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
+    Lufia2CpuState state;
+    Lufia2BridgeLoadCpuState(cpu, &state);
+    const Lufia2ExecutionResult result =
+        Lufia2MenuRunMemberScreenPhase(&memory, &state, entry);
+    BeginFixedSpanOpcode(&clock.span);
+    assert(result.flow == LUFIA2_EXECUTION_BOUNDARY && result.pc == clock.next &&
+        clock.span.index == clock.span.count && !clock.span.remaining);
+    Lufia2BridgeStoreCpuState(cpu, &state);
+    Lufia2DecompFrameReturnComplete(clock.span.count, clock.span.progress_mask);
+    interp_bridge_pre_opcode_redirect(result.pc);
+}
+#endif
+#endif

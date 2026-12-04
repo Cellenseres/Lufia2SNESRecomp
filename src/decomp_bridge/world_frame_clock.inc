@@ -147,7 +147,7 @@ static bool WorldClockWindow(CpuState *cpu, uint32_t entry, unsigned budget) {
     if (!g_snes || !Lufia2DecompFrameReturnCpuReady())
         return false;
     if (!budget ||
-        !ActorBridgeSoundWindowSupported(cpu, entry, 0x1ffcu, budget) ||
+        !Lufia2RuntimeTimingWindowSupported(cpu, entry, 0x1ffcu, budget) ||
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
         !Lufia2DecompFrameRangeAllows(0x86925cu, 0x8692a1u,
             Lufia2DecompFrameDecisionHookOwned))

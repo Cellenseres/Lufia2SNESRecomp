@@ -137,8 +137,7 @@ function(lufia2_add_decomp_bridge target snesrecomp_root)
     if(NOT LUFIA2_ENABLE_DECOMP)
         return()
     endif()
-    set(_bridge_sources
-        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/player_update_bridge.c"
+    set(_hook_sources
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_action_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_target_hooks.c"
@@ -149,7 +148,16 @@ function(lufia2_add_decomp_bridge target snesrecomp_root)
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_turn_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_effect_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_hooks.c"
-        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c")
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/timed_runtime_hooks.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_hud_hooks.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_interaction_hooks.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/card_table_hooks.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/text_hooks.c")
+    set(_bridge_sources
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/player_update_bridge.c"
+        ${_hook_sources})
+    set_property(TARGET ${target} PROPERTY LUFIA2_NATIVE_HOOK_SOURCES ${_hook_sources})
     target_sources(${target} PRIVATE ${_bridge_sources})
     source_group("Decomp Bridge" FILES ${_bridge_sources})
     target_include_directories(${target} PRIVATE

@@ -1,4 +1,4 @@
-#include "battle_clock_common.inc"
+#include "battle_clock_common.h"
 
 static const FixedSpanOpcode second_stat_begin[] = {
     {0xc07cu, 1u, 3u, 1u}, {0xc07du, 2u, 3u, 0u},
