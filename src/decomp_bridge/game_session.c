@@ -5,11 +5,9 @@
 #include "cpu_state_adapter.h"
 #include "fixed_span_clock.h"
 #include "game_session_timing.h"
+#include "menu_span_timing.h"
 #include "lufia2/board_game.h"
 #include "lufia2/card_game.h"
-#include "native_opcode_window.h"
-#include "runtime_timing.h"
-#include "snes/snes.h"
 #include "wram_words.h"
 
 extern Snes *g_snes;
@@ -25,9 +23,8 @@ typedef struct GameSessionClock {
 } GameSessionClock;
 
 static bool GameSessionRegistersSupported(const CpuState *cpu) {
-    return cpu->ram && cpu->PB == 0x84u && !cpu->emulation && cpu->m_flag <= 1u && !cpu->x_flag &&
-           !cpu->D && !cpu->_flag_D && (cpu->DB == 0x7eu || cpu->DB == 0u || cpu->DB == 0x80u) &&
-           cpu->S >= 0x1f20u && cpu->S <= 0x1ffcu;
+    return Lufia2MenuSpanRegistersSupported(cpu) &&
+           (cpu->DB == 0x7eu || cpu->DB == 0u || cpu->DB == 0x80u);
 }
 
 static void GameSessionOpcode(GameSessionClock *clock, unsigned pc, unsigned fetched,
@@ -496,7 +493,7 @@ static bool AppendGameSessionPhase(GameSessionClock *clock, uint16_t pc,
                                    GameSessionProjection projection) {
     const CpuState *cpu = clock->call.cpu;
     for (;;) {
-        const GameSessionPhase *phase = Lufia2FindGameSessionPhase(pc);
+        const MenuPhaseTiming *phase = Lufia2FindGameSessionPhase(pc);
         if (!phase || clock->span.count + phase->opcode_count + 1u >= GAME_SESSION_CLOCK_CAPACITY)
             return false;
         const FixedSpanOpcode *opcodes = lufia2_game_session_opcodes + phase->first_opcode;
@@ -526,27 +523,8 @@ static bool AppendGameSessionPhase(GameSessionClock *clock, uint16_t pc,
 }
 
 static bool GameSessionWindowSupported(const GameSessionClock *clock) {
-    CpuState *cpu = clock->call.cpu;
-    if (!GameSessionRegistersSupported(cpu) || cpu->coprocessor_master_cycles != cpu->master_cycles)
-        return false;
-    unsigned budget = clock->returning ? cpu_region_speed(clock->next) + 2u * 8u + 3u * 6u : 0u;
-    for (unsigned i = 0u; i < clock->span.count; ++i) {
-        const FixedSpanOpcode *op = clock->timing + i;
-        budget += op->fetched * cpu_region_speed(0x840000u | op->pc) + op->data_bytes * 8u +
-                  (op->cycles - op->fetched - op->data_bytes) * 6u;
-    }
-    budget += 40u * (budget / 1324u + 1u);
-    if (!budget || cpu->master_cycles > UINT64_MAX - budget ||
-        !Lufia2BridgeTimedStepWindowSupported(cpu, 0x840000u, 0x1ffcu, true, 1363u, budget))
-        return false;
-    if (g_snes->vPos < 225u) {
-        const unsigned until_vblank = (225u - g_snes->vPos) * 1364u - g_snes->hPos;
-        if (!g_snes->hdmaBeamOff || until_vblank <= budget)
-            return false;
-    } else if (g_snes->vPos >= 262u || (262u - g_snes->vPos) * 1364u - g_snes->hPos <= budget) {
-        return false;
-    }
-    return Lufia2RuntimeRefreshAligned(cpu);
+    return GameSessionRegistersSupported(clock->call.cpu) &&
+           Lufia2MenuSpanWindowSupported(&clock->span, clock->returning ? clock->next : 0u);
 }
 
 static bool PrepareGameSessionClock(GameSessionClock *clock, uint32_t pc) {
@@ -561,7 +539,7 @@ static bool PrepareGameSessionClock(GameSessionClock *clock, uint32_t pc) {
         g_snes->cart->romSize < 0x140000u || (pc >> 16) != 0x84u ||
         !GameSessionRegistersSupported(cpu))
         return false;
-    const GameSessionPhase *phase = Lufia2FindGameSessionPhase((uint16_t)pc);
+    const MenuPhaseTiming *phase = Lufia2FindGameSessionPhase((uint16_t)pc);
     if (!phase ||
         (pc != 0x84c826u && pc != 0x84aaafu && pc != 0x84aab2u &&
          cpu->m_flag != phase->byte_mode) ||

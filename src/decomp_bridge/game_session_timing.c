@@ -1,8 +1,6 @@
 #include "game_session_timing.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_GAME_SESSIONS)
-#include <stddef.h>
-
 const FixedSpanOpcode lufia2_game_session_opcodes[] = {
     {0xa705u, 1u, 3u, 1u}, {0xa706u, 2u, 3u, 0u}, {0xa708u, 2u, 2u, 0u},
     {0xa70au, 3u, 4u, 1u}, {0xa70du, 3u, 6u, 2u},
@@ -354,7 +352,7 @@ const FixedSpanOpcode lufia2_game_session_opcodes[] = {
     {0xcaefu, 1u, 4u, 1u},
 };
 
-static const GameSessionPhase game_session_phases[] = {
+static const MenuPhaseTiming game_session_phases[] = {
     {0xa705u, 0x0000u, 0x0000u, 0u, 5u, 1u},
     {0xa710u, 0x0000u, 0x0000u, 5u, 8u, 1u},
     {0xa720u, 0x0000u, 0x0000u, 13u, 4u, 0u},
@@ -601,19 +599,8 @@ static const GameSessionPhase game_session_phases[] = {
 _Static_assert(sizeof lufia2_game_session_opcodes / sizeof lufia2_game_session_opcodes[0] <= UINT16_MAX,
                "Session opcode offsets must fit in uint16_t");
 
-const GameSessionPhase *Lufia2FindGameSessionPhase(uint16_t pc) {
-    size_t first = 0u;
-    size_t end = sizeof game_session_phases / sizeof game_session_phases[0];
-    while (first < end) {
-        const size_t middle = first + (end - first) / 2u;
-        const GameSessionPhase *candidate = &game_session_phases[middle];
-        if (pc == candidate->pc)
-            return candidate;
-        if (pc < candidate->pc)
-            end = middle;
-        else
-            first = middle + 1u;
-    }
-    return NULL;
+const MenuPhaseTiming *Lufia2FindGameSessionPhase(uint16_t pc) {
+    return Lufia2FindMenuPhaseTiming(game_session_phases,
+        sizeof game_session_phases / sizeof game_session_phases[0], pc);
 }
 #endif

@@ -25,6 +25,8 @@
 #include "menu_inventory_hooks.h"
 #include "field_scene_hooks.h"
 #include "game_session.h"
+#include "menu_span_timing.h"
+#include "stake_dialog.h"
 #include "battle_action_hooks.h"
 #include "battle_effect_hooks.h"
 #include "battle_target_hooks.h"
@@ -19006,13 +19008,9 @@ RecompReturn Lufia2DecompBridge_84D456(CpuState *cpu) {
 }
 
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_STAKE_DIALOGS)
-#include "stake_dialog_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84AC66(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_STAKE_DIALOGS)
-    return ActorBridgeStakeDialog(cpu, 0x84ac66u, Lufia2CardGameChooseStake);
+    return Lufia2TimedCardGameStake(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84ac66u);
@@ -19021,7 +19019,7 @@ RecompReturn Lufia2DecompBridge_84AC66(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84D1EF(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_STAKE_DIALOGS)
-    return ActorBridgeStakeDialog(cpu, 0x84d1efu, Lufia2BoardGameChooseStake);
+    return Lufia2TimedBoardGameStake(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84d1efu);

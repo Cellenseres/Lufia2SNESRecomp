@@ -20,40 +20,12 @@ static void CardScoreCall(CardScoreClock *clock, uint16_t pc) {
 }
 
 static bool CardScoreRegistersSupported(const CpuState *cpu) {
-    return cpu->ram && cpu->PB == 0x84u && !cpu->emulation && cpu->m_flag <= 1u &&
-        !cpu->x_flag && !cpu->D && !cpu->_flag_D && cpu->DB == 0x7eu &&
-        cpu->S >= 0x1f20u && cpu->S <= 0x1ffcu;
+    return Lufia2MenuSpanRegistersSupported(cpu) && cpu->DB == 0x7eu;
 }
 
 static bool CardScoreWindowSupported(const CardScoreClock *clock) {
-    CpuState *cpu = clock->call.cpu;
-    if (!CardScoreRegistersSupported(cpu) ||
-        cpu->coprocessor_master_cycles != cpu->master_cycles)
-        return false;
-    unsigned budget = clock->returning
-        ? cpu_region_speed(clock->next) + 2u * 8u + 3u * 6u : 0u;
-    for (unsigned i = 0u; i < clock->span.count; ++i) {
-        const FixedSpanOpcode *op = clock->timing + i;
-        budget += op->fetched * cpu_region_speed(0x840000u | op->pc) +
-            op->data_bytes * 8u + (op->cycles - op->fetched - op->data_bytes) * 6u;
-    }
-    budget += 40u * (budget / 1324u + 1u);
-    if (!budget || cpu->master_cycles > UINT64_MAX - budget ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, 0x840000u, 0x1ffcu, true,
-                                             1363u, budget))
-        return false;
-    if (g_snes->vPos < 225u) {
-        const unsigned until_vblank =
-            (225u - g_snes->vPos) * 1364u - g_snes->hPos;
-        if (!g_snes->hdmaBeamOff || until_vblank <= budget)
-            return false;
-    } else if (g_snes->vPos >= 262u ||
-               (262u - g_snes->vPos) * 1364u - g_snes->hPos <= budget) {
-        return false;
-    }
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    return phase < 1364u && (!current || current == cpu->master_cycles);
+    return CardScoreRegistersSupported(clock->call.cpu) &&
+           Lufia2MenuSpanWindowSupported(&clock->span, clock->returning ? clock->next : 0u);
 }
 
 static void CardScoreLabelRow(CardScoreClock *clock, uint16_t pc) {
