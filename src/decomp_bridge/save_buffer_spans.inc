@@ -1,3 +1,5 @@
+#define LUFIA2_HAVE_SAVE_BUFFER_SPANS 1
+
 #include "lufia2/save_buffers.h"
 #include "buffer_span_bus.h"
 
