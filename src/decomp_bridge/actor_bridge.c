@@ -13,6 +13,7 @@
 #include "card_table_hooks.h"
 #include "card_table_outcome.h"
 #include "poker_hooks.h"
+#include "cursor_payout.h"
 #include "fixed_span_arithmetic.h"
 #include "wram_words.h"
 #include "menu_interaction_hooks.h"
@@ -20143,13 +20144,9 @@ RecompReturn Lufia2DecompBridge_84F74E(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CURSOR_PAYOUT)
-#include "cursor_payout_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84A000(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CURSOR_PAYOUT)
-    return ActorBridgeCursorPayout(cpu, 0u);
+    return Lufia2TimedCursorPayout(cpu, LUFIA2_CURSOR_LOAD_DEFINITION);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84a000u);
@@ -20158,7 +20155,7 @@ RecompReturn Lufia2DecompBridge_84A000(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84A02A(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CURSOR_PAYOUT)
-    return ActorBridgeCursorPayout(cpu, 1u);
+    return Lufia2TimedCursorPayout(cpu, LUFIA2_CURSOR_PUSH);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84a02au);
@@ -20167,7 +20164,7 @@ RecompReturn Lufia2DecompBridge_84A02A(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84A0DA(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CURSOR_PAYOUT)
-    return ActorBridgeCursorPayout(cpu, 2u);
+    return Lufia2TimedCursorPayout(cpu, LUFIA2_CURSOR_POP);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84a0dau);
@@ -20176,7 +20173,7 @@ RecompReturn Lufia2DecompBridge_84A0DA(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84C7A6(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CURSOR_PAYOUT)
-    return ActorBridgeCursorPayout(cpu, 3u);
+    return Lufia2TimedCursorPayout(cpu, LUFIA2_CURSOR_PAY_AWARD);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84c7a6u);

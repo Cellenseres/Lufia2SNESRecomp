@@ -187,6 +187,8 @@ function(lufia2_add_decomp_bridge target snesrecomp_root)
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/poker_run_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/poker_player.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/poker_player_timing.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/cursor_payout.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/cursor_payout_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/poker_animation.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/main_menu_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/main_menu_clock.c"
