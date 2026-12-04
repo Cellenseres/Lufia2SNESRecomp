@@ -1,3 +1,5 @@
+#include "boundary_opcode.h"
+
 #include "native_scheduler.h"
 
 typedef struct BoundaryCpuPolicy {
@@ -21,13 +23,6 @@ static int ReadCompiledBoundaryOpcode(void *memory, uint32_t pc) {
     /* Preserve the physical fetch for timing and open-bus state. */
     (void)bridge_bus_read(memory, pc);
     return compiled ? opcode : -1;
-}
-
-/* Idle and interrupt states return before fetching an instruction. */
-static bool BoundarySkipsInstruction(const Interp816 *registers) {
-    const bool interrupt = registers->nmiWanted || (registers->irqWanted && !registers->i);
-    const bool idle = registers->stopped || (registers->waiting && !registers->irqWanted);
-    return interrupt || idle;
 }
 
 static int StepCompiledBoundary(Interp816 *registers) {
