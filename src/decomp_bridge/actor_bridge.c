@@ -3,8 +3,11 @@
 #include <stdint.h>
 
 #include "cpu_state.h"
+#include "bridge_call_frame.h"
 #include "cpu_state_adapter.h"
 #include "actor_scene_hooks.h"
+#include "battle_graphics_hooks.h"
+#include "nmi_hooks.h"
 #include "battle_turn_hooks.h"
 #include "menu_inventory_hooks.h"
 #include "field_scene_hooks.h"
@@ -86,11 +89,6 @@ extern Snes *g_snes;
 #endif
 #endif
 
-typedef struct ActorBridgeFrame {
-    uint16_t entry_s;
-    uint8_t hrv;
-    uint32_t host_return_pc24;
-} ActorBridgeFrame;
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
 static RecompReturn ActorBridgeTimedMenuDispatch(CpuState *cpu);
 #endif
@@ -277,6 +275,10 @@ static void ActorBridgeExecutionCheckpoint(
     state->program_bank = semantic_bank;
 }
 
+void Lufia2BridgeExecutionCheckpoint(void *context, Lufia2CpuState *state, uint32_t pc) {
+    ActorBridgeExecutionCheckpoint(context, state, pc);
+}
+
 static RecompReturn ActorBridgeResolveReturn(
     CpuState *cpu, const ActorBridgeFrame *frame, uint8_t frame_size,
     uint32_t source_pc24, uint16_t ret_s, uint32_t rpc24) {
@@ -290,6 +292,15 @@ static RecompReturn ActorBridgeResolveReturn(
         return RECOMP_RETURN_NORMAL;
     return cpu_dispatch_pc_from(
         cpu, rpc24, (uint16)(frame->entry_s + frame_size), source_pc24);
+}
+
+ActorBridgeFrame Lufia2BridgeEnterFrame(CpuState *cpu) {
+    return ActorBridgeEnter(cpu);
+}
+
+RecompReturn Lufia2BridgeResolveReturn(CpuState *cpu, const ActorBridgeFrame *frame,
+    uint8_t frame_size, uint32_t source_pc, uint16_t return_stack, uint32_t return_pc) {
+    return ActorBridgeResolveReturn(cpu, frame, frame_size, source_pc, return_stack, return_pc);
 }
 
 /* Generated RTS/RTL tail for a balanced routine. */
@@ -2833,281 +2844,6 @@ static void ActorBridgePlayTimeTick(
 }
 
 #if defined(LUFIA2_HAVE_NATIVE_NMI_CONTINUATIONS)
-static uint8_t ActorBridgeNmiRead(void *context, uint32_t address) {
-    return Lufia2DecompNmiReadByte((CpuState *)context, address);
-}
-
-static void ActorBridgeNmiWrite(void *context, uint32_t address, uint8_t value) {
-    Lufia2DecompNmiWriteByte((CpuState *)context, address, value);
-}
-
-static bool ActorBridgeNmiResumeSupported(const CpuState *cpu, uint32_t pc) {
-    if (!g_snes || !g_snes->inNmi || cpu->emulation || !cpu->ram)
-        return false;
-#if defined(LUFIA2_HAVE_NATIVE_NMI_ENTRY)
-    if (pc == 0x00862du || pc == 0x80862du)
-        return cpu->PB == pc >> 16 && cpu->m_flag <= 1u && cpu->x_flag <= 1u &&
-               cpu->S >= 0x1f08u && cpu->S <= 0x1ffbu;
-#endif
-    bool byte_mode;
-    bool restore = false;
-    switch (pc) {
-    case 0x808638u:
-        byte_mode = false;
-        break;
-    case 0x80864cu:
-    case 0x808653u:
-    case 0x80865au:
-#if defined(LUFIA2_HAVE_NATIVE_NMI_FINISH)
-    case 0x808664u:
-#endif
-        byte_mode = true;
-        break;
-#if defined(LUFIA2_HAVE_NATIVE_NMI_FINISH)
-    case 0x80869bu:
-        byte_mode = true;
-        restore = true;
-        break;
-#endif
-    default:
-        return false;
-    }
-    return cpu->PB == 0x80u && cpu->m_flag == (byte_mode && !restore) &&
-           cpu->x_flag == byte_mode && !cpu->_flag_D && !cpu->D && cpu->S >= 0x1f00u &&
-           cpu->S <= 0x1ff3u && (!byte_mode || cpu->DB == 0x80u);
-}
-
-static Lufia2NmiSchedule ActorBridgeNmiSchedule(const CpuState *cpu, uint32_t pc) {
-#if defined(LUFIA2_HAVE_NATIVE_NMI_ENTRY)
-    if (pc == 0x00862du || pc == 0x80862du)
-        return Lufia2NmiEntrySchedule();
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_FINISH)
-    if (pc == 0x808664u)
-        return Lufia2NmiClockSchedule(cpu->ram);
-    if (pc == 0x80869bu)
-        return Lufia2NmiRestoreSchedule(cpu->ram);
-#endif
-    return pc == 0x808638u ? Lufia2NmiPrepareSchedule(cpu->ram)
-                           : Lufia2NmiCallbacksSchedule(cpu->ram, pc);
-}
-
-static Lufia2ExecutionResult ActorBridgeNmiSlice(const Lufia2Memory *memory,
-                                                 Lufia2CpuState *cpu, uint32_t pc) {
-#if defined(LUFIA2_HAVE_NATIVE_NMI_ENTRY)
-    if (pc == 0x00862du || pc == 0x80862du)
-        return Lufia2NmiSaveInterruptFrame(memory, cpu);
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_FINISH)
-    if (pc == 0x808664u)
-        return Lufia2NmiDisplayAndClock(memory, cpu);
-    if (pc == 0x80869bu)
-        return Lufia2NmiRestoreInterruptFrame(memory, cpu);
-#endif
-    return Lufia2MainNmiResume(memory, cpu, pc, NULL, NULL);
-}
-
-#if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK)
-static bool RunNativeNmiRestore(CpuState *cpu);
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK)
-static bool RunNativeNmiCallbacks(CpuState *cpu, uint32_t entry);
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-static bool RunNativeNmiDisplay(CpuState *cpu);
-#endif
-
-static void ActorBridgeNmiResume(CpuState *cpu, uint32_t pc) {
-#if defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-    if (pc == 0x808664u) {
-        (void)RunNativeNmiDisplay(cpu);
-        return;
-    }
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK)
-    if (pc == 0x80864cu || pc == 0x808653u || pc == 0x80865au) {
-        (void)RunNativeNmiCallbacks(cpu, pc);
-        return;
-    }
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK)
-    if (pc == 0x80869bu && !cpu->x_flag) {
-        (void)RunNativeNmiRestore(cpu);
-        return;
-    }
-#endif
-    if (!ActorBridgeNmiResumeSupported(cpu, pc))
-        return;
-    const Lufia2NmiSchedule schedule = ActorBridgeNmiSchedule(cpu, pc);
-    const unsigned fetch_speed = cpu_region_speed(pc);
-    const Lufia2Memory memory = {ActorBridgeNmiRead, ActorBridgeNmiWrite, cpu,
-                                 ActorBridgeExecutionCheckpoint, cpu};
-    Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
-    const Lufia2ExecutionResult result = ActorBridgeNmiSlice(&memory, &state, pc);
-    if (result.flow != LUFIA2_EXECUTION_BOUNDARY || result.pc == pc)
-        return;
-    ActorBridgeStore(cpu, &state);
-    cpu->PB = state.program_bank;
-    for (unsigned i = 0; i < schedule.count; ++i) {
-        const Lufia2NmiCost cost = schedule.steps[i];
-        Lufia2DecompNmiAccountCycles(cpu, Lufia2NmiCpuCycles(cost),
-                                     Lufia2NmiMasterClocks(cost, fetch_speed));
-    }
-    interp_bridge_pre_opcode_redirect(result.pc);
-}
-
-#if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_WIDTH)
-bool Lufia2DecompNmiTickReady(const CpuState *cpu) {
-    return g_snes && g_snes->inNmi && cpu->ram && !cpu->emulation &&
-        cpu->PB == 0x80u && cpu->m_flag <= 1u && cpu->x_flag <= 1u &&
-        cpu->master_cycles <= UINT64_MAX - 64u;
-}
-
-static void ActorBridgeNmiPrepareFrameRestore(CpuState *cpu, uint32_t pc) {
-    if (pc != 0x808699u || !Lufia2DecompNmiTickReady(cpu) ||
-        !Lufia2DecompNmiHasInterruptOwner())
-        return;
-    Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
-    const Lufia2ExecutionResult result = Lufia2NmiPrepareFrameRestore(&state);
-    if (result.flow != LUFIA2_EXECUTION_BOUNDARY || result.pc != 0x80869bu)
-        return;
-    (void)Lufia2DecompNmiReadByte(cpu, 0x808699u);
-    (void)Lufia2DecompNmiReadByte(cpu, 0x80869au);
-    ActorBridgeStore(cpu, &state);
-    Lufia2DecompNmiAccountCycles(cpu, 3u,
-                                 2u * cpu_region_speed(0x808699u) + 6u);
-    Lufia2DecompFrameReturnComplete(1u, 0u);
-    interp_bridge_pre_opcode_redirect(result.pc);
-}
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-#if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_FRONTS)
-static uint32_t NmiScrollFrontHookEnd(uint32_t pc, InterpPreOpcodeHook hook);
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_NMI_TILEMAP_STEPS)
-static uint32_t NmiTilemapStepHookEnd(uint32_t pc, InterpPreOpcodeHook hook);
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_SCREEN_FADE_STEPS)
-static uint32_t ScreenFadeStepHookEnd(uint32_t pc, InterpPreOpcodeHook hook);
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_SCREEN_FADE_REQUEST)
-static uint32_t ScreenFadeRequestHookEnd(uint32_t pc, InterpPreOpcodeHook hook);
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_NMI_CALLBACKS)
-static uint32_t BattleNmiCallbackHookEnd(uint32_t pc, InterpPreOpcodeHook hook);
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_NMI_PAD_STEPS)
-static uint32_t NmiPadStepHookEnd(uint32_t pc, InterpPreOpcodeHook hook);
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_NMI_UPLOAD_CHECKS)
-static uint32_t NmiUploadCheckHookEnd(uint32_t pc, InterpPreOpcodeHook hook);
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_NMI_DMA_SETUP)
-static uint32_t NmiDmaSetupHookEnd(uint32_t pc, InterpPreOpcodeHook hook);
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_NMI_JOYPAD_GATE)
-static uint32_t NmiJoypadGateHookEnd(uint32_t pc, InterpPreOpcodeHook hook);
-#endif
-
-uint32_t Lufia2DecompNmiTimedHookEnd(uint32_t pc, InterpPreOpcodeHook hook) {
-#if defined(LUFIA2_HAVE_NATIVE_NMI_JOYPAD_GATE)
-    const uint32_t joypad_end = NmiJoypadGateHookEnd(pc, hook);
-    if (joypad_end)
-        return joypad_end;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_DMA_SETUP)
-    const uint32_t dma_end = NmiDmaSetupHookEnd(pc, hook);
-    if (dma_end)
-        return dma_end;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_UPLOAD_CHECKS)
-    const uint32_t upload_end = NmiUploadCheckHookEnd(pc, hook);
-    if (upload_end)
-        return upload_end;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_PAD_STEPS)
-    const uint32_t pad_end = NmiPadStepHookEnd(pc, hook);
-    if (pad_end)
-        return pad_end;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_NMI_CALLBACKS)
-    const uint32_t battle_end = BattleNmiCallbackHookEnd(pc, hook);
-    if (battle_end)
-        return battle_end;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_SCREEN_FADE_STEPS)
-    const uint32_t fade_step_end = ScreenFadeStepHookEnd(pc, hook);
-    if (fade_step_end)
-        return fade_step_end;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_SCREEN_FADE_REQUEST)
-    const uint32_t fade_end = ScreenFadeRequestHookEnd(pc, hook);
-    if (fade_end)
-        return fade_end;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_TILEMAP_STEPS)
-    const uint32_t tilemap_end = NmiTilemapStepHookEnd(pc, hook);
-    if (tilemap_end)
-        return tilemap_end;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_FRONTS)
-    const uint32_t scroll_end = NmiScrollFrontHookEnd(pc, hook);
-    if (scroll_end)
-        return scroll_end;
-#endif
-    if (hook != ActorBridgeNmiResume)
-        return 0u;
-    switch (pc & 0x7fffffu) {
-#if defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-    case 0x008664u: return (pc & 0xff0000u) | 0x8699u;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK)
-    case 0x00864cu: case 0x008653u: case 0x00865au:
-        return (pc & 0xff0000u) | 0x8661u;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK)
-    case 0x00869bu: return (pc & 0xff0000u) | 0x86bfu;
-#endif
-    default: return 0u;
-    }
-}
-
-bool Lufia2DecompNmiResumeHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
-#if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_WIDTH)
-    if ((pc & 0x7fffffu) == 0x008699u)
-        return hook == Lufia2DecompPlayTimeTick &&
-            Lufia2DecompPlayTimeTickMatches(Lufia2HoldPlayTime, ActorBridgeNmiPrepareFrameRestore);
-#endif
-    if (hook != ActorBridgeNmiResume)
-        return false;
-    switch (pc & 0x7fffffu) {
-#if defined(LUFIA2_HAVE_NATIVE_NMI_ENTRY)
-    case 0x00862du:
-#endif
-    case 0x008638u: case 0x00864cu: case 0x008653u: case 0x00865au:
-#if defined(LUFIA2_HAVE_NATIVE_NMI_FINISH)
-    case 0x008664u: case 0x00869bu:
-#endif
-        return true;
-    default:
-        return false;
-    }
-}
-#endif
-
 void Lufia2DecompInstallNmiHooks(void) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TABLE_SERVICES)
     interp_bridge_set_pre_opcode_hook(0x84f12fu, ActorBridgeCardTableHdmaHook);
@@ -3127,10 +2863,10 @@ void Lufia2DecompInstallNmiHooks(void) {
                 Lufia2DecompNmiResumeHookOwned))
             continue;
 #endif
-        interp_bridge_set_pre_opcode_hook(entries[i], ActorBridgeNmiResume);
+        interp_bridge_set_pre_opcode_hook(entries[i], Lufia2NmiResumeHook);
     }
 #if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_WIDTH)
-    Lufia2DecompSetPlayTimeTickContinuation(ActorBridgeNmiPrepareFrameRestore);
+    Lufia2DecompSetPlayTimeTickContinuation(Lufia2NmiPrepareFrameRestoreHook);
     Lufia2DecompNmiInstallTickHook();
 #endif
 }
@@ -3154,7 +2890,7 @@ static bool ActorBridgeHdmaMayTransfer(void) {
             return true;
     return false;
 }
-#if defined(LUFIA2_HAVE_NATIVE_ACTOR_SLOT_PHASES)
+#if defined(LUFIA2_HAVE_NATIVE_ACTOR_SLOT_PHASES) || defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK)
 bool Lufia2BridgeHdmaMayTransfer(void) {
     return ActorBridgeHdmaMayTransfer();
 }
@@ -3230,7 +2966,8 @@ bool Lufia2BridgeOpcodeWindowTimingSupported(const CpuState *cpu, uint32_t entry
     defined(LUFIA2_HAVE_NATIVE_BATTLE_TILEMAP_SPANS) || \
     defined(LUFIA2_HAVE_NATIVE_BATTLE_FILL_STEPS) || \
     defined(LUFIA2_HAVE_NATIVE_TURN_DISPLAY_STEPS) || \
-    defined(LUFIA2_HAVE_NATIVE_BATTLE_PARTY_INPUT_STEPS)
+    defined(LUFIA2_HAVE_NATIVE_BATTLE_PARTY_INPUT_STEPS) || \
+    defined(LUFIA2_HAVE_NATIVE_BACKGROUND_WORD_SPANS)
 bool Lufia2BridgeOpcodeWindowSupported(const CpuState *cpu, uint32_t entry, unsigned budget,
     unsigned stack_limit, bool wide_accumulator, bool defer_hdma_init) {
     return NativeOpcodeWindowWithDeferredHdmaSupported(cpu, entry, budget, stack_limit,
@@ -3299,58 +3036,14 @@ bool Lufia2DecompBattlePartyInputHookOwned(uint32_t pc, InterpPreOpcodeHook hook
     return false;
 #endif
 }
-#if defined(LUFIA2_HAVE_NATIVE_SPRITE_OVERLAYS)
-#include "sprite_overlay_clock.inc"
-#endif
 
 #if defined(LUFIA2_HAVE_NATIVE_EVENT_SLOT_CLOCK) || defined(LUFIA2_HAVE_NATIVE_FIELD_IDLE_CLOCK) || \
     defined(LUFIA2_HAVE_NATIVE_FIELD_STAIR_CLOCK) || defined(LUFIA2_HAVE_NATIVE_FIELD_RECTANGLE_CLOCK) || \
     defined(LUFIA2_HAVE_NATIVE_FIELD_MAP_CLOCK)
 #include "paired_span_clock.inc"
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK)
-#include "nmi_clock_window.inc"
-#include "nmi_restore_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK) || defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-#include "nmi_bus_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_SCREEN_FADE_REQUEST)
-#include "screen_fade_request_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_SCREEN_FADE_STEPS)
-#include "screen_fade_steps_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_TILEMAP_STEPS)
-#include "nmi_tilemap_steps_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_FRONTS)
-#include "nmi_scroll_front_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_PAIRS) && defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-#include "nmi_scroll_pair_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK)
-#include "nmi_callbacks_clock.inc"
-#include "nmi_upload_clock.inc"
-#if defined(LUFIA2_HAVE_NATIVE_NMI_JOYPAD_GATE)
-#include "nmi_joypad_gate_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_DMA_SETUP)
-#include "nmi_dma_setup_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_UPLOAD_CHECKS)
-#include "nmi_upload_check_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_PAD_STEPS)
-#include "nmi_pad_clock.inc"
-#endif
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-#include "nmi_display_clock.inc"
-#endif
 #if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_WIDTH)
-#include "nmi_hdma_window.inc"
+#include "nmi_hdma_window.h"
 #endif
 
 bool Lufia2DecompTargetCursorHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
@@ -3392,24 +3085,12 @@ bool Lufia2DecompBattleResultHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_STEPS)
 #include "battle_input_clock.inc"
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_RIPPLE_STEPS)
-#include "ripple_steps_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_RIPPLE_WORD_STEPS)
-#include "ripple_word_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_STEPS)
-#include "battle_timer_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_CALLS)
-#include "battle_timer_call_clock.inc"
-#endif
 
 bool Lufia2DecompNmiBattleHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     switch (pc) {
 #if defined(LUFIA2_HAVE_NATIVE_RIPPLE_WORD_STEPS)
     case 0x85aa61u:
-        return RippleWordRowHookOwned(pc, hook);
+        return Lufia2RippleWordRowHookOwned(pc, hook);
 #if defined(LUFIA2_HAVE_NATIVE_RIPPLE_WORD_PHASES)
     case 0x85aa3du: case 0x85aa74u:
         return Lufia2DecompRippleWordPhaseHookEnd(pc, hook) != 0u;
@@ -3417,7 +3098,7 @@ bool Lufia2DecompNmiBattleHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_CALLS)
     case 0x858f1bu: case 0x858f3cu:
-        return BattleTimerCallHookOwned(pc, hook);
+        return Lufia2BattleTimerCallHookOwned(pc, hook);
 #endif
     default:
         (void)hook;
@@ -3425,30 +3106,9 @@ bool Lufia2DecompNmiBattleHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     }
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_NMI_CALLBACKS)
-#include "battle_nmi_callback_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_WAVE_FILL_STEPS)
-#include "wave_fill_word_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_HDMA_BUILDERS)
-#include "hdma_builder_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_WIDTH)
-#include "nmi_timer_clock_guard.inc"
-#include "primary_wave_clock.inc"
-#include "ripple_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TRANSITION_STEPS)
-#include "swirl_rim_clock.inc"
-#include "swirl_hdma_clock.inc"
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_SWIRL_PARTS)
-#include "swirl_parts_clock.inc"
-#endif
-#endif
 bool Lufia2DecompSwirlHdmaHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TRANSITION_STEPS)
-    return SwirlHdmaHookOwned(pc, hook);
+    return Lufia2SwirlHdmaHookOwned(pc, hook);
 #else
     (void)pc;
     (void)hook;
@@ -3458,7 +3118,7 @@ bool Lufia2DecompSwirlHdmaHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 
 bool Lufia2DecompSwirlRimHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TRANSITION_STEPS)
-    return SwirlRimHookOwned(pc, hook);
+    return Lufia2SwirlRimHookOwned(pc, hook);
 #else
     (void)pc;
     (void)hook;
@@ -3475,13 +3135,10 @@ bool Lufia2DecompSwirlRimHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_REFERENCE_STEPS)
 #include "decompress_reference_clock.inc"
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_BACKGROUND_STEPS)
-#include "background_word_clock.inc"
-#endif
 
 bool Lufia2DecompBackgroundWordHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_BACKGROUND_STEPS)
-    return BackgroundWordHookOwned(pc, hook);
+    return Lufia2BackgroundWordHookOwned(pc, hook);
 #else
     (void)pc;
     (void)hook;
@@ -4751,7 +4408,7 @@ bool Lufia2DecompBattleCommandLoopHookOwned(uint32_t pc, InterpPreOpcodeHook hoo
 
 bool Lufia2DecompSpriteOverlayHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_SPRITE_OVERLAYS)
-    return SpriteOverlayHookOwned(pc, hook);
+    return Lufia2SpriteOverlayHookOwned(pc, hook);
 #else
     (void)pc;
     (void)hook;
@@ -4788,7 +4445,7 @@ bool Lufia2DecompFieldRebuildHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 
 bool Lufia2DecompTilemapStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_TILEMAP_STEPS)
-    return NmiTilemapStepHookOwned(pc, hook);
+    return Lufia2NmiTilemapStepHookOwned(pc, hook);
 #else
     (void)pc;
     (void)hook;
@@ -4999,8 +4656,8 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
         interp_bridge_set_pre_opcode_hook(0x85ccecu, Lufia2BattleActionClearHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SPRITE_OVERLAYS)
-    if (Lufia2DecompFrameRangeAllows(0x81b680u, 0x81b681u, SpriteOverlayHookOwned))
-        interp_bridge_set_pre_opcode_hook(0x81b680u, ActorBridgeSpriteOverlays);
+    if (Lufia2DecompFrameRangeAllows(0x81b680u, 0x81b681u, Lufia2SpriteOverlayHookOwned))
+        interp_bridge_set_pre_opcode_hook(0x81b680u, Lufia2SpriteOverlaysHook);
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_MAP_CLOCK) && defined(LUFIA2_HAVE_NATIVE_VEHICLE_TERRAIN)
@@ -5035,36 +4692,36 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
     static const uint32_t fade_steps[] = {0x8086c6u, 0x8086dbu, 0x8086f2u};
     for (unsigned i = 0u; i < sizeof fade_steps / sizeof fade_steps[0]; ++i)
         if (Lufia2DecompFrameRangeAllows(fade_steps[i], fade_steps[i] + 1u,
-                ScreenFadeStepHookOwned))
-            interp_bridge_set_pre_opcode_hook(fade_steps[i], ActorBridgeScreenFadeStep);
+                Lufia2ScreenFadeStepHookOwned))
+            interp_bridge_set_pre_opcode_hook(fade_steps[i], Lufia2ScreenFadeStepHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_SCREEN_FADE_REQUEST)
-    if (Lufia2DecompFrameRangeAllows(0x8086c1u, 0x8086c2u, ScreenFadeRequestHookOwned))
-        interp_bridge_set_pre_opcode_hook(0x8086c1u, ActorBridgeScreenFadeRequest);
+    if (Lufia2DecompFrameRangeAllows(0x8086c1u, 0x8086c2u, Lufia2ScreenFadeRequestHookOwned))
+        interp_bridge_set_pre_opcode_hook(0x8086c1u, Lufia2ScreenFadeRequestHook);
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_JOYPAD_GATE)
-    if (Lufia2DecompFrameRangeAllows(0x808765u, 0x80876bu, NmiJoypadGateHookOwned))
-        interp_bridge_set_pre_opcode_hook(0x808765u, ActorBridgeNmiJoypadGate);
+    if (Lufia2DecompFrameRangeAllows(0x808765u, 0x80876bu, Lufia2NmiJoypadGateHookOwned))
+        interp_bridge_set_pre_opcode_hook(0x808765u, Lufia2NmiJoypadGateHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_DMA_SETUP)
     static const uint32_t dma_setups[] = {0x80870cu, 0x80873cu};
     for (unsigned i = 0u; i < sizeof dma_setups / sizeof *dma_setups; ++i)
         if (Lufia2DecompFrameRangeAllows(dma_setups[i], dma_setups[i] + 1u,
-                NmiDmaSetupHookOwned))
-            interp_bridge_set_pre_opcode_hook(dma_setups[i], ActorBridgeNmiDmaSetup);
+                Lufia2NmiDmaSetupHookOwned))
+            interp_bridge_set_pre_opcode_hook(dma_setups[i], Lufia2NmiDmaSetupHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_NMI_UPLOAD_CHECKS)
     const uint32_t upload_checks[] = {0x808706u, 0x808736u};
     for (unsigned i = 0u; i < sizeof upload_checks / sizeof *upload_checks; ++i)
         if (Lufia2DecompFrameRangeAllows(upload_checks[i], upload_checks[i] + 6u,
-                NmiUploadCheckHookOwned))
-            interp_bridge_set_pre_opcode_hook(upload_checks[i], ActorBridgeNmiUploadCheck);
+                Lufia2NmiUploadCheckHookOwned))
+            interp_bridge_set_pre_opcode_hook(upload_checks[i], Lufia2NmiUploadCheckHook);
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_NMI_PAD_STEPS)
-    if (Lufia2DecompFrameRangeAllows(0x808770u, 0x8087a5u, NmiPadStepHookOwned))
-        interp_bridge_set_pre_opcode_hook(0x808770u, ActorBridgeNmiPadStep);
+    if (Lufia2DecompFrameRangeAllows(0x808770u, 0x8087a5u, Lufia2NmiPadStepHookOwned))
+        interp_bridge_set_pre_opcode_hook(0x808770u, Lufia2NmiPadStepHook);
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_NMI_TILEMAP_STEPS)
@@ -5076,8 +4733,8 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
     };
     for (unsigned i = 0u; i < sizeof tilemap_steps / sizeof *tilemap_steps; ++i)
         if (Lufia2DecompFrameRangeAllows(tilemap_steps[i], tilemap_steps[i] + 1u,
-                NmiTilemapStepHookOwned))
-            interp_bridge_set_pre_opcode_hook(tilemap_steps[i], ActorBridgeNmiTilemapStep);
+                Lufia2NmiTilemapStepHookOwned))
+            interp_bridge_set_pre_opcode_hook(tilemap_steps[i], Lufia2NmiTilemapStepHook);
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_FRONTS)
@@ -5092,12 +4749,12 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
     };
     for (unsigned i = 0u; i < sizeof scroll_fronts / sizeof *scroll_fronts; ++i)
         if (Lufia2DecompFrameRangeAllows(scroll_fronts[i], scroll_fronts[i] + 1u,
-                NmiScrollFrontHookOwned))
-            interp_bridge_set_pre_opcode_hook(scroll_fronts[i], ActorBridgeNmiScrollFront);
+                Lufia2NmiScrollFrontHookOwned))
+            interp_bridge_set_pre_opcode_hook(scroll_fronts[i], Lufia2NmiScrollFrontHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_PAIRS) && defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-    if (Lufia2DecompFrameRangeAllows(0x8087b2u, 0x8087b3u, NmiScrollPairHookOwned))
-        interp_bridge_set_pre_opcode_hook(0x8087b2u, ActorBridgeNmiScrollPair);
+    if (Lufia2DecompFrameRangeAllows(0x8087b2u, 0x8087b3u, Lufia2NmiScrollPairHookOwned))
+        interp_bridge_set_pre_opcode_hook(0x8087b2u, Lufia2NmiScrollPairHook);
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TURN_DISPLAY_STEPS)
@@ -5265,25 +4922,25 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
     static const uint32_t battle_callbacks[] = {0x858e79u, 0x858e7cu, 0x858e8eu};
     for (unsigned i = 0u; i < sizeof battle_callbacks / sizeof *battle_callbacks; ++i)
         if (Lufia2DecompFrameRangeAllows(battle_callbacks[i], battle_callbacks[i] + 1u,
-                BattleNmiCallbackHookOwned))
-            interp_bridge_set_pre_opcode_hook(battle_callbacks[i], ActorBridgeBattleNmiCallback);
+                Lufia2BattleNmiCallbackHookOwned))
+            interp_bridge_set_pre_opcode_hook(battle_callbacks[i], Lufia2BattleNmiCallbackHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_CALLS)
-    interp_bridge_set_pre_opcode_hook(0x858f1bu, ActorBridgeBattleTimerCall);
-    interp_bridge_set_pre_opcode_hook(0x858f3cu, ActorBridgeBattleTimerCall);
+    interp_bridge_set_pre_opcode_hook(0x858f1bu, Lufia2BattleTimerCallHook);
+    interp_bridge_set_pre_opcode_hook(0x858f3cu, Lufia2BattleTimerCallHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_STEPS)
-    interp_bridge_set_pre_opcode_hook(0x858f1fu, ActorBridgeBattleTimerStep);
-    interp_bridge_set_pre_opcode_hook(0x858f3eu, ActorBridgeBattleTimerStep);
+    interp_bridge_set_pre_opcode_hook(0x858f1fu, Lufia2BattleTimerStepHook);
+    interp_bridge_set_pre_opcode_hook(0x858f3eu, Lufia2BattleTimerStepHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_WAVE_FILL_STEPS)
-    interp_bridge_set_pre_opcode_hook(0x85aef5u, ActorBridgeWaveFillWord);
+    interp_bridge_set_pre_opcode_hook(0x85aef5u, Lufia2WaveFillWordHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_HDMA_BUILDERS)
     for (unsigned mode = 0u; mode < 6u; ++mode) {
-        const uint32_t entry = 0x850000u | hdma_builder_profiles[mode].entry;
-        if (Lufia2DecompFrameRangeAllows(entry, entry + 1u, HdmaBuilderHookOwned))
-            interp_bridge_set_pre_opcode_hook(entry, ActorBridgeHdmaBuilder);
+        const uint32_t entry = Lufia2HdmaBuilderEntry(mode);
+        if (Lufia2DecompFrameRangeAllows(entry, entry + 1u, Lufia2HdmaBuilderHookOwned))
+            interp_bridge_set_pre_opcode_hook(entry, Lufia2HdmaBuilderHook);
     }
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_MENU_CLEAR)
@@ -5334,13 +4991,13 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
         interp_bridge_set_pre_opcode_hook(0x818bfbu, Lufia2BattleEffectClearHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TRANSITION_STEPS)
-    interp_bridge_set_pre_opcode_hook(0x848c91u, ActorBridgeSwirlRimStep);
+    interp_bridge_set_pre_opcode_hook(0x848c91u, Lufia2SwirlRimStepHook);
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_SWIRL_PARTS)
-    interp_bridge_set_pre_opcode_hook(0x848cddu, ActorBridgeSwirlHdmaDispatch);
-    interp_bridge_set_pre_opcode_hook(0x848ce7u, ActorBridgeSwirlPartClock);
-    interp_bridge_set_pre_opcode_hook(0x848cf3u, ActorBridgeSwirlPartClock);
+    interp_bridge_set_pre_opcode_hook(0x848cddu, Lufia2SwirlHdmaDispatchHook);
+    interp_bridge_set_pre_opcode_hook(0x848ce7u, Lufia2SwirlPartClockHook);
+    interp_bridge_set_pre_opcode_hook(0x848cf3u, Lufia2SwirlPartClockHook);
 #else
-    interp_bridge_set_pre_opcode_hook(0x848cddu, ActorBridgeSwirlHdmaRow);
+    interp_bridge_set_pre_opcode_hook(0x848cddu, Lufia2SwirlHdmaRowHook);
 #endif
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_DECOMPRESS_STEPS)
@@ -5359,20 +5016,20 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_RIPPLE_STEPS)
 #if !defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_WIDTH)
-    interp_bridge_set_pre_opcode_hook(0x85a736u, ActorBridgeRippleStepClock);
+    interp_bridge_set_pre_opcode_hook(0x85a736u, Lufia2RippleStepClockHook);
 #endif
-    interp_bridge_set_pre_opcode_hook(0x85a74fu, ActorBridgeRippleStepClock);
-    interp_bridge_set_pre_opcode_hook(0x85a760u, ActorBridgeRippleStepClock);
+    interp_bridge_set_pre_opcode_hook(0x85a74fu, Lufia2RippleStepClockHook);
+    interp_bridge_set_pre_opcode_hook(0x85a760u, Lufia2RippleStepClockHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_RIPPLE_WORD_STEPS)
-    if (Lufia2DecompFrameRangeAllows(0x85aa61u, 0x85aa62u, RippleWordRowHookOwned))
-        interp_bridge_set_pre_opcode_hook(0x85aa61u, ActorBridgeRippleWordClock);
+    if (Lufia2DecompFrameRangeAllows(0x85aa61u, 0x85aa62u, Lufia2RippleWordRowHookOwned))
+        interp_bridge_set_pre_opcode_hook(0x85aa61u, Lufia2RippleWordClockHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_RIPPLE_WORD_PHASES)
-    if (Lufia2DecompFrameRangeAllows(0x85aa3du, 0x85aa3eu, RippleWordPhaseHookOwned))
-        interp_bridge_set_pre_opcode_hook(0x85aa3du, ActorBridgeRippleWordPhaseClock);
-    if (Lufia2DecompFrameRangeAllows(0x85aa74u, 0x85aa75u, RippleWordPhaseHookOwned))
-        interp_bridge_set_pre_opcode_hook(0x85aa74u, ActorBridgeRippleWordPhaseClock);
+    if (Lufia2DecompFrameRangeAllows(0x85aa3du, 0x85aa3eu, Lufia2RippleWordPhaseHookOwned))
+        interp_bridge_set_pre_opcode_hook(0x85aa3du, Lufia2RippleWordPhaseClockHook);
+    if (Lufia2DecompFrameRangeAllows(0x85aa74u, 0x85aa75u, Lufia2RippleWordPhaseHookOwned))
+        interp_bridge_set_pre_opcode_hook(0x85aa74u, Lufia2RippleWordPhaseClockHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_DECISIONS)
     static const uint32_t frame_decision_entries[] = {
@@ -5401,11 +5058,11 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
     InstallDecompressHook(0x809000u, ActorBridgeDecompressReferenceClock, ReferenceHookOwned);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_BACKGROUND_STEPS)
-    interp_bridge_set_pre_opcode_hook(0x81ba59u, ActorBridgeBackgroundDecodeWord);
+    interp_bridge_set_pre_opcode_hook(0x81ba59u, Lufia2BackgroundDecodeWordHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_WIDTH)
-    interp_bridge_set_pre_opcode_hook(0x85a8e7u, ActorBridgePrimaryWaveClock);
-    interp_bridge_set_pre_opcode_hook(0x85a736u, ActorBridgeRippleRowClock);
+    interp_bridge_set_pre_opcode_hook(0x85a8e7u, Lufia2PrimaryWaveClockHook);
+    interp_bridge_set_pre_opcode_hook(0x85a736u, Lufia2RippleRowClockHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS)
 #if defined(LUFIA2_HAVE_NATIVE_VRAM_QUEUE_PHASES)
@@ -7660,8 +7317,8 @@ RecompReturn Lufia2DecompBridge_819169(CpuState *cpu) {
 RecompReturn Lufia2DecompBridge_808703(CpuState *cpu) {
     ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, 0xffffffffu};
 #if defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK)
-    if (NmiUploadSupported(cpu))
-        return RunNativeNmiUpload(cpu);
+    if (Lufia2NmiUploadSupported(cpu))
+        return Lufia2NmiRunUploads(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x808703u);
 #else
     const Lufia2Memory memory = {ActorBridgeRead, ActorBridgeWrite, cpu, NULL, NULL};

@@ -10,14 +10,14 @@ typedef struct SplitRippleClock {
 
 static bool InitialRippleOwnedHook(uint32_t pc, void (*hook)(CpuState *, uint32_t)) {
 #if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_WIDTH)
-    if (pc == 0x85a736u && hook == ActorBridgeRippleRowClock)
+    if (pc == 0x85a736u && hook == Lufia2RippleRowClockHook)
         return true;
 #elif defined(LUFIA2_HAVE_NATIVE_RIPPLE_STEPS)
-    if (pc == 0x85a736u && hook == ActorBridgeRippleStepClock)
+    if (pc == 0x85a736u && hook == Lufia2RippleStepClockHook)
         return true;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_RIPPLE_STEPS)
-    if ((pc == 0x85a74fu || pc == 0x85a760u) && hook == ActorBridgeRippleStepClock)
+    if ((pc == 0x85a74fu || pc == 0x85a760u) && hook == Lufia2RippleStepClockHook)
         return true;
 #endif
     (void)pc; (void)hook;

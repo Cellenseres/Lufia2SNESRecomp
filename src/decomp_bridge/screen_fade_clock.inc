@@ -1,4 +1,4 @@
-#include "screen_fade_timing.inc"
+#include "screen_fade_timing.h"
 
 enum { SCREEN_FADE_MAX_OPCODES = 26u, SCREEN_FADE_CLOCK_RESERVE = 640u };
 
@@ -73,9 +73,9 @@ static bool ScreenFadeClockSupported(CpuState *cpu, ScreenFadeClock *clock) {
     snes_refresh_state_get(&phase, &current);
     return phase < 1364u && (!current || current == cpu->master_cycles) &&
 #if defined(LUFIA2_HAVE_NATIVE_SCREEN_FADE_STEPS)
-        Lufia2DecompFrameRangeAllows(0x8086c1u, 0x808703u, ScreenFadeClockHookOwned);
+        Lufia2DecompFrameRangeAllows(0x8086c1u, 0x808703u, Lufia2ScreenFadeClockHookOwned);
 #elif defined(LUFIA2_HAVE_NATIVE_SCREEN_FADE_REQUEST)
-        Lufia2DecompFrameRangeAllows(0x8086c1u, 0x808703u, ScreenFadeRequestHookOwned);
+        Lufia2DecompFrameRangeAllows(0x8086c1u, 0x808703u, Lufia2ScreenFadeRequestHookOwned);
 #else
         Lufia2DecompFrameRangeQuiet(0x8086c1u, 0x808703u);
 #endif
@@ -88,11 +88,11 @@ static RecompReturn ActorBridgeTimedScreenFade(CpuState *cpu) {
         return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
     }
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    const Lufia2Memory memory = {NmiClockRead, NmiClockWrite, &clock.span, NULL, NULL};
+    const Lufia2Memory memory = {Lufia2NmiClockRead, Lufia2NmiClockWrite, &clock.span, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2ScreenFade(&memory, &state);
-    NmiClockBeginOpcode(&clock.span);
+    Lufia2NmiClockBeginOpcode(&clock.span);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x808702u);
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
     ActorBridgeStore(cpu, &state);

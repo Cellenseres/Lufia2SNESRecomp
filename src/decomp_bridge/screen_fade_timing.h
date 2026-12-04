@@ -1,5 +1,7 @@
-#ifndef LUFIA2_SCREEN_FADE_TIMING_INC
-#define LUFIA2_SCREEN_FADE_TIMING_INC
+#ifndef LUFIA2_SCREEN_FADE_TIMING_H
+#define LUFIA2_SCREEN_FADE_TIMING_H
+
+#include "fixed_span_clock.h"
 
 static const FixedSpanOpcode screen_fade_common_timing[] = {
     {0x86c1u, 3u, 4u, 1u}, {0x86c4u, 2u, 2u, 0u},

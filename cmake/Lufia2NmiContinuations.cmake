@@ -175,11 +175,13 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_battle_ripple_word_phases_available(_ripple_word_phases)
                 if(_ripple_word_steps)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_RIPPLE_WORD_STEPS=1>")
                 endif()
                 if(_ripple_steps)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_RIPPLE_STEPS=1>")
                 endif()
@@ -187,6 +189,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_battle_swirl_parts_available(_battle_swirl_parts)
                 if(_battle_swirl_parts)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_BATTLE_SWIRL_PARTS=1>")
                 endif()
@@ -483,6 +486,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_battle_background_steps_available(_battle_background_steps)
                 if(_battle_background_steps)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_BATTLE_BACKGROUND_STEPS=1>")
                 endif()
@@ -490,6 +494,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_battle_transition_steps_available(_battle_transition_steps)
                 if(_battle_transition_steps)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_BATTLE_TRANSITION_STEPS=1>")
                 endif()
@@ -497,6 +502,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_battle_timer_steps_available(_battle_timer_steps)
                 if(_battle_timer_steps)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/nmi_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_BATTLE_TIMER_STEPS=1>")
                 endif()
@@ -505,6 +511,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_battle_nmi_callbacks_available(_battle_nmi_callbacks)
                 if(_battle_timer_calls)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/nmi_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_BATTLE_TIMER_CALLS=1>")
                 endif()
@@ -512,6 +519,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_sprite_overlays_available(_sprite_overlays)
                 if(_sprite_overlays)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_SPRITE_OVERLAYS=1>")
                 endif()
@@ -519,6 +527,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_battle_hdma_builders_available(_battle_hdma_builders)
                 if(_battle_hdma_builders)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_BATTLE_HDMA_BUILDERS=1>")
                 endif()
@@ -526,6 +535,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_battle_wave_fill_steps_available(_battle_wave_fill_steps)
                 if(_battle_wave_fill_steps)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_BATTLE_WAVE_FILL_STEPS=1>")
                 endif()
@@ -5941,7 +5951,7 @@ function(lufia2_add_nmi_continuations target core_root)
         else()
             list(APPEND _result "${_source}")
         endif()
-        if(_source MATCHES "(^|/)src/(decomp_bridge/(actor_bridge|battle_action_hooks|battle_target_hooks|battle_command_hooks|actor_scene_hooks|battle_effect_hooks|field_scene_hooks|menu_inventory_hooks|battle_turn_hooks)|lufia2_runtime)[.]c$")
+        if(_source MATCHES "(^|/)src/(decomp_bridge/(actor_bridge|battle_action_hooks|battle_target_hooks|battle_command_hooks|actor_scene_hooks|battle_effect_hooks|field_scene_hooks|menu_inventory_hooks|battle_turn_hooks|nmi_hooks|battle_graphics_hooks)|lufia2_runtime)[.]c$")
             foreach(_definition IN LISTS _definitions)
                 set_property(SOURCE "${_source}" APPEND PROPERTY COMPILE_DEFINITIONS
                     "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:${_definition}>")

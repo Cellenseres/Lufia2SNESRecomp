@@ -62,15 +62,15 @@ static void PrepareNmiScrollClock(NmiScrollClock *clock, CpuState *cpu,
 
 static bool NmiScrollBodyHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_NMI_TILEMAP_STEPS)
-    if (NmiTilemapStepHookOwned(pc, hook))
+    if (Lufia2NmiTilemapStepHookOwned(pc, hook))
         return true;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_FRONTS)
-    if (NmiScrollFrontHookOwned(pc, hook))
+    if (Lufia2NmiScrollFrontHookOwned(pc, hook))
         return true;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_PAIRS) && defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-    return NmiScrollPairHookOwned(pc, hook);
+    return Lufia2NmiScrollPairHookOwned(pc, hook);
 #else
     (void)pc;
     (void)hook;
@@ -147,13 +147,13 @@ static RecompReturn ActorBridgeTimedNmiScroll(CpuState *cpu, bool tilemaps_only)
         return interp_tier_dispatch_tail(cpu, original, original, cpu->S, cpu->host_return_valid);
     }
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    const Lufia2Memory memory = {NmiClockRead, NmiClockWrite, &clock.span, NULL, NULL};
+    const Lufia2Memory memory = {Lufia2NmiClockRead, Lufia2NmiClockWrite, &clock.span, NULL, NULL};
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
     const Lufia2ExecutionResult result = tilemaps_only
         ? Lufia2NmiTilemapUploads(&memory, &state)
         : Lufia2NmiScrollAndUploads(&memory, &state);
-    NmiClockBeginOpcode(&clock.span);
+    Lufia2NmiClockBeginOpcode(&clock.span);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED &&
         result.pc == (tilemaps_only ? 0x80882du : 0x8087fbu));
     assert(clock.span.index == clock.span.count && !clock.span.remaining);

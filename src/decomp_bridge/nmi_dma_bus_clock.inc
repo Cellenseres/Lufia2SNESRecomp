@@ -28,7 +28,7 @@ static ActorBridgeFrame NmiDmaEnter(CpuState *cpu, bool fetch_each_byte) {
 static void NmiDmaBeginOpcode(NmiDmaClock *clock) {
     FixedSpanClock *bus = &clock->span;
     if (!clock->fetch_each_byte) {
-        NmiClockBeginOpcode(bus);
+        Lufia2NmiClockBeginOpcode(bus);
         return;
     }
     while (!bus->remaining && bus->index < bus->count) {
@@ -51,7 +51,7 @@ static uint8_t NmiDmaRead(void *context, uint32_t address) {
     NmiDmaClock *clock = context;
     if (clock->fetch_each_byte)
         NmiDmaBeginOpcode(clock);
-    return NmiClockRead(&clock->span, address);
+    return Lufia2NmiClockRead(&clock->span, address);
 }
 
 static void NmiDmaWrite(void *context, uint32_t address, uint8_t value) {
