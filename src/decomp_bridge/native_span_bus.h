@@ -23,6 +23,7 @@ int Lufia2DecompRunReturn(
     bool accumulator_8_bit, bool allow_index_8_bit);
 void Lufia2SpanFetch(Interp816 *registers, uint32_t pc, unsigned length, bool probe);
 void Lufia2SpanProbeOpcode(Interp816 *registers, uint32_t pc);
+void Lufia2SpanEnableWordWrites(Interp816 *registers);
 
 static inline void Lufia2SpanExchangeAccumulatorBytes(Interp816 *registers) {
     registers->a = (uint16_t)((registers->a >> 8) | (registers->a << 8));

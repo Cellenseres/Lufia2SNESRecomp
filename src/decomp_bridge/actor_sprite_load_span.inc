@@ -888,7 +888,7 @@ static int Lufia2DecompRunInventorySpriteSpan(Interp816 *registers, CpuState *cp
                 step_budget, step_count, &s_lle_master_deadline);
         if (pc == 0x808bb1u)
             return Lufia2DecompRunGaugeReturnSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         return Lufia2DecompRunMenuVmControlSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
             step_budget, step_count, &s_lle_master_deadline);
     }
@@ -898,7 +898,7 @@ static int Lufia2DecompRunInventorySpriteSpan(Interp816 *registers, CpuState *cp
                 step_budget, step_count);
         if (pc >= 0x81e5c1u && pc <= 0x81e639u)
             return Lufia2DecompRunGaugeReturnSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if (pc >= 0x81e63au && pc <= 0x81e73au)
             return Lufia2DecompRunBattlePartyStatusSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
                 step_budget, step_count, &s_lle_master_deadline);
@@ -915,11 +915,11 @@ static int Lufia2DecompRunInventorySpriteSpan(Interp816 *registers, CpuState *cp
             return Lufia2DecompRunBattleEffectPopupSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
                 step_budget, step_count, &s_lle_master_deadline);
         return Lufia2DecompRunBattleSpriteControlSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-            step_budget, step_count);
+            step_budget, step_count, &s_lle_master_deadline);
     }
     if ((pc >> 16) == 0x85u)
         return Lufia2DecompRunBattleSpriteControlSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-            step_budget, step_count);
+            step_budget, step_count, &s_lle_master_deadline);
     if (pc >= 0x83aeedu && pc <= 0x83af53u)
         return Lufia2DecompRunFieldEventSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
             step_budget, step_count, &s_lle_master_deadline);
@@ -947,13 +947,13 @@ static int Lufia2DecompRunInventorySpriteSpan(Interp816 *registers, CpuState *cp
             step_budget, step_count, &s_lle_master_deadline);
     if (pc >= 0x83a4a2u && pc <= 0x83a685u)
         return Lufia2DecompRunFieldOamPairSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-            step_budget, step_count);
+            step_budget, step_count, &s_lle_master_deadline);
     if ((pc >> 16) == 0x84u)
         return Lufia2DecompRunSpriteDmaSetupSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
             step_budget, step_count);
     if ((pc >= 0x83aae5u && pc <= 0x83ab4eu) || pc >= 0x83fcd1u)
         return Lufia2DecompRunSpriteUploadSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-            step_budget, step_count);
+            step_budget, step_count, &s_lle_master_deadline);
     if (pc >= 0x83aa50u)
         return Lufia2DecompRunActorSpriteAllocateSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
             step_budget, step_count);

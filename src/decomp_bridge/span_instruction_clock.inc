@@ -1,3 +1,4 @@
+#include "native_span_bus.h"
 #include "native_span_clock.h"
 
 const NativeSpanTiming lufia2_native_span_timing = {
@@ -5,6 +6,10 @@ const NativeSpanTiming lufia2_native_span_timing = {
     .read_epoch = &s_interp_dynamic_progress_epoch,
     .write_epoch = &g_interp_bridge_write_epoch,
 };
+
+void Lufia2SpanEnableWordWrites(Interp816 *registers) {
+    registers->write_word = bridge_bus_write_word;
+}
 
 void Lufia2SpanAccountInstruction(CpuState *cpu, unsigned cycles) {
     s_interp_bus_timing_active = 0;
