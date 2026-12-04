@@ -85,10 +85,10 @@ int Lufia2DecompRunMenuCursorSlideStartSpan(Interp816 *registers, CpuState *cpu,
     case 0x828aa3u: byte_accumulator = true; break;
     default: break;
     }
-    if (!MenuCursorReady(registers, cpu, step_budget, false, byte_accumulator,
+    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
             width_neutral, pc, end_pc))
         return 0;
-    const Cart *cart = MenuCursorRom(registers, pc, opcode, 0x8289fau,
+    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x8289fau,
         "\x86\x00\xc9\x00\xf0\x02\x84\x00\xb9\x88\x13\x85\xdf\xb9\xe8\x13\x85\xe0\xbd\x88\x13\x85\xe1"
         "\xbd\xe8\x13\x85\xe2\xa4\x00\xa5\xe1\x99\x88\x13\xa5\xe2\x99\xe8\x13\xa9\x10\x85\xed\xa5\xdf"
         "\xc5\xe1\x90\x0d\xa5\xdf\x38\xe5\xe1\x85\xe3\xa9\x01\x85\xe5\x80\x0b\xa5\xe1\x38\xe5\xdf\x85"
@@ -820,5 +820,5 @@ store_sprite_x_2: {
     goto finished;
 }
 finished:
-    return CompleteMenuCursorSpan(&span, step_count);
+    return CompleteMenuSpan(&span, step_count);
 }

@@ -840,42 +840,42 @@ static int Lufia2DecompRunInventorySpriteSpan(Interp816 *registers, CpuState *cp
             step_budget, step_count);
     if (pc >= 0x82810eu && pc <= 0x8281e5u)
         return Lufia2DecompRunMenuWindowParentSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-            step_budget, step_count);
+            step_budget, step_count, &s_lle_master_deadline);
     if ((pc >> 16) == 0x82u) {
         if (pc >= 0x828028u && pc <= 0x828068u)
             return Lufia2DecompRunMenuInlineVideoSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if ((pc >= 0x828704u && pc <= 0x82889bu) || (pc >= 0x82898du && pc <= 0x828aa5u))
             return Lufia2DecompRunMenuCursorParentSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
                 step_budget, step_count, &s_lle_master_deadline);
         if ((pc >= 0x8293cfu && pc <= 0x829448u) || (pc >= 0x829971u && pc <= 0x8299f2u))
             return Lufia2DecompRunMenuPortraitSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if ((pc >= 0x82831au && pc <= 0x828344u) || (pc >= 0x82895bu && pc <= 0x82897cu))
             return Lufia2DecompRunMenuStyleBlockSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if (pc >= 0x8294c0u && pc <= 0x82950du)
             return Lufia2DecompRunMenuPointerSummarySpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if (pc >= 0x82ce52u && pc <= 0x82cf71u)
             return Lufia2DecompRunCapsuleExperienceSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
                 step_budget, step_count);
         if (pc >= 0x82889cu && pc <= 0x8288cau)
             return Lufia2DecompRunMenuIndexTailSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if (pc >= 0x8288cbu && pc <= 0x82891du)
             return Lufia2DecompRunMenuItemPositionSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         if ((pc >= 0x8284d5u && pc <= 0x828578u) || (pc >= 0x8286c4u && pc <= 0x828703u) ||
             (pc >= 0x82fc3fu && pc <= 0x82fc7cu))
             return Lufia2DecompRunMenuSelectionRowsSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         return Lufia2DecompRunMenuEquipmentSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
             step_budget, step_count);
     }
     if (pc >= 0x808af7u && pc <= 0x808b08u)
         return Lufia2DecompRunMenuPointerSummarySpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-            step_budget, step_count);
+            step_budget, step_count, &s_lle_master_deadline);
     if ((pc >> 16) == 0x80u) {
         if (pc >= 0x80ed9cu && pc <= 0x80ef8du)
             return Lufia2DecompRunFieldAttributesSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
@@ -929,7 +929,7 @@ static int Lufia2DecompRunInventorySpriteSpan(Interp816 *registers, CpuState *cp
     if ((pc >> 16) == 0x86u) {
         if (pc >= 0x868f6fu && pc <= 0x868ff5u)
             return Lufia2DecompRunMenuImageSetSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                step_budget, step_count);
+                step_budget, step_count, &s_lle_master_deadline);
         return Lufia2DecompRunSpriteSetTableSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
             step_budget, step_count);
     }

@@ -1,3 +1,7 @@
+#include "menu_display_spans.h"
+
+#include "menu_span_support.h"
+
 /* Calls, returns and the table jump start their own phase: the interpreter loop
  * takes its call and menu-return decisions from the first opcode of a span. */
 #if defined(_MSC_VER)
@@ -7,7 +11,7 @@ __attribute__((noinline))
 #endif
 static int Lufia2DecompRunMenuInlineTableSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
                                               uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
-                                              unsigned step_budget, long *step_count) {
+                                              unsigned step_budget, long *step_count, const uint64_t *deadline) {
     uint32_t end_pc;
     if (pc >= 0x828028u && pc < 0x828041u)
         end_pc = 0x828041u;
@@ -28,24 +32,16 @@ static int Lufia2DecompRunMenuInlineTableSpan(Interp816 *registers, CpuState *cp
     case 0x828041u: byte_accumulator = true; break;
     default: break;
     }
-    if (!cpu || !cpu->ram || !g_snes || cpu->ram != g_snes->ram || registers->e || registers->xf ||
-        !step_budget || registers->waiting || registers->stopped || registers->irqWanted ||
-        registers->nmiWanted || (!width_neutral && registers->mf != byte_accumulator) ||
-        (pc + 1u < end_pc && !Lufia2DecompFrameRangeQuiet(pc + 1u, end_pc)))
+    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
+            width_neutral, pc, end_pc))
         return 0;
-    unsigned offset;
-    const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 1u, &offset);
-    const unsigned delta = pc - 0x828028u;
-    if (!cart || offset < delta)
-        return 0;
-    const unsigned first = offset - delta;
-    if (cart->romSize < first + 28u || memcmp(cart->rom + first,
-                                              "\xc2\x20\x29\xff\x00\x0a\x1a\xa8\x68\x85\x5d\xe2\x20\x4b\x68"
-                                              "\x85\x5f\xc2\x20\xb7\x5d\x85\x60\xe2\x20\x6c\x60\x00",
-                                              28u))
+    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x828028u,
+        "\xc2\x20\x29\xff\x00\x0a\x1a\xa8\x68\x85\x5d\xe2\x20\x4b\x68"
+        "\x85\x5f\xc2\x20\xb7\x5d\x85\x60\xe2\x20\x6c\x60\x00", 28u);
+    if (!cart)
         return 0;
     const unsigned direct_penalty = (registers->dp & 0xffu) != 0u;
-    NativeSpanState span = {BufferSpanCycleBudget(cpu, s_lle_master_deadline), step_budget, 0, 0, 0, 0};
+    NativeSpanState span = {BufferSpanCycleBudget(cpu, *deadline), step_budget, 0, 0, 0, 0};
     switch (pc) {
     case 0x828028u: goto widen_accumulator;
     case 0x82802au: goto mask_accumulator;
@@ -66,21 +62,21 @@ static int Lufia2DecompRunMenuInlineTableSpan(Interp816 *registers, CpuState *cp
     default: return 0;
     }
 widen_accumulator: {
-    if (!NativeSpanCanStep(&span, cpu, 3u))
+    if (!NativeSpanStepAllowed(&span, cpu, 3u, *deadline))
         goto finished;
     Lufia2SpanFetch(registers, 0x828028u, 2u, span.instructions != 0u);
     interp816_setFlags(registers, interp816_getFlags(registers) & ~0x20u);
     NativeSpanStep(&span, registers, cpu, 3u, 0x802au);
 }
 mask_accumulator: {
-    if (!NativeSpanCanStep(&span, cpu, 3u))
+    if (!NativeSpanStepAllowed(&span, cpu, 3u, *deadline))
         goto finished;
     Lufia2SpanFetch(registers, 0x82802au, 3u, span.instructions != 0u);
     Lufia2DecompApplyOperand(registers, 0x29u, 0x00ffu, false);
     NativeSpanStep(&span, registers, cpu, 3u, 0x802du);
 }
 double_accumulator: {
-    if (!NativeSpanCanStep(&span, cpu, 2u))
+    if (!NativeSpanStepAllowed(&span, cpu, 2u, *deadline))
         goto finished;
     Lufia2SpanFetch(registers, 0x82802du, 1u, span.instructions != 0u);
     registers->c = (registers->a & 0x8000u) != 0u;
@@ -88,21 +84,21 @@ double_accumulator: {
     NativeSpanStep(&span, registers, cpu, 2u, 0x802eu);
 }
 increment_accumulator: {
-    if (!NativeSpanCanStep(&span, cpu, 2u))
+    if (!NativeSpanStepAllowed(&span, cpu, 2u, *deadline))
         goto finished;
     Lufia2SpanFetch(registers, 0x82802eu, 1u, span.instructions != 0u);
     Lufia2DecompApplyOperand(registers, 0xa9u, (uint16_t)((registers->a + 1u) & 0xffffu), false);
     NativeSpanStep(&span, registers, cpu, 2u, 0x802fu);
 }
 copy_accumulator_to_y: {
-    if (!NativeSpanCanStep(&span, cpu, 2u))
+    if (!NativeSpanStepAllowed(&span, cpu, 2u, *deadline))
         goto finished;
     Lufia2SpanFetch(registers, 0x82802fu, 1u, span.instructions != 0u);
     Lufia2DecompApplyOperand(registers, 0xa0u, registers->a, false);
     NativeSpanStep(&span, registers, cpu, 2u, 0x8030u);
 }
 pull_accumulator: {
-    if (!NativeSpanCanStep(&span, cpu, 5u) || registers->sp < 0x1f00u || registers->sp > 0x1ffdu)
+    if (!NativeSpanStepAllowed(&span, cpu, 5u, *deadline) || registers->sp < 0x1f00u || registers->sp > 0x1ffdu)
         goto finished;
     Lufia2SpanFetch(registers, 0x828030u, 1u, span.instructions != 0u);
     uint16_t value = registers->read(registers->mem, ++registers->sp);
@@ -115,7 +111,7 @@ store_table_pointer: {
     const uint32_t address = (uint16_t)(registers->dp + 0x5du);
     const uint32_t high = (uint16_t)(address + 1u);
     const unsigned cycles = 4u + direct_penalty;
-    if (!NativeSpanCanStep(&span, cpu, cycles) || !Lufia2DecompIsWramByte(address) ||
+    if (!NativeSpanStepAllowed(&span, cpu, cycles, *deadline) || !Lufia2DecompIsWramByte(address) ||
         !Lufia2DecompIsWramByte(high))
         goto finished;
     Lufia2SpanFetch(registers, 0x828031u, 2u, span.instructions != 0u);
@@ -124,14 +120,14 @@ store_table_pointer: {
     NativeSpanSyncProgress(&span, cpu, &dynamic_epoch, &write_epoch);
 }
 narrow_accumulator: {
-    if (!NativeSpanCanStep(&span, cpu, 3u))
+    if (!NativeSpanStepAllowed(&span, cpu, 3u, *deadline))
         goto finished;
     Lufia2SpanFetch(registers, 0x828033u, 2u, span.instructions != 0u);
     interp816_setFlags(registers, interp816_getFlags(registers) | 0x20u);
     NativeSpanStep(&span, registers, cpu, 3u, 0x8035u);
 }
 push_program_bank: {
-    if (!NativeSpanCanStep(&span, cpu, 3u) || registers->sp < 0x1f01u || registers->sp > 0x1fffu)
+    if (!NativeSpanStepAllowed(&span, cpu, 3u, *deadline) || registers->sp < 0x1f01u || registers->sp > 0x1fffu)
         goto finished;
     Lufia2SpanFetch(registers, 0x828035u, 1u, span.instructions != 0u);
     const uint16_t value = registers->k;
@@ -140,7 +136,7 @@ push_program_bank: {
     NativeSpanSyncProgress(&span, cpu, &dynamic_epoch, &write_epoch);
 }
 pull_accumulator_2: {
-    if (!NativeSpanCanStep(&span, cpu, 4u) || registers->sp < 0x1f00u || registers->sp > 0x1ffeu)
+    if (!NativeSpanStepAllowed(&span, cpu, 4u, *deadline) || registers->sp < 0x1f00u || registers->sp > 0x1ffeu)
         goto finished;
     Lufia2SpanFetch(registers, 0x828036u, 1u, span.instructions != 0u);
     uint16_t value = registers->read(registers->mem, ++registers->sp);
@@ -152,7 +148,7 @@ store_table_bank: {
     const uint32_t address = (uint16_t)(registers->dp + 0x5fu);
     const uint32_t high = (uint16_t)(address + 1u);
     const unsigned cycles = 3u + direct_penalty;
-    if (!NativeSpanCanStep(&span, cpu, cycles) || !Lufia2DecompIsWramByte(address))
+    if (!NativeSpanStepAllowed(&span, cpu, cycles, *deadline) || !Lufia2DecompIsWramByte(address))
         goto finished;
     Lufia2SpanFetch(registers, 0x828037u, 2u, span.instructions != 0u);
     Lufia2DecompWriteData(registers, address, high, registers->a, false);
@@ -160,7 +156,7 @@ store_table_bank: {
     NativeSpanSyncProgress(&span, cpu, &dynamic_epoch, &write_epoch);
 }
 widen_accumulator_2: {
-    if (!NativeSpanCanStep(&span, cpu, 3u))
+    if (!NativeSpanStepAllowed(&span, cpu, 3u, *deadline))
         goto finished;
     Lufia2SpanFetch(registers, 0x828039u, 2u, span.instructions != 0u);
     interp816_setFlags(registers, interp816_getFlags(registers) & ~0x20u);
@@ -178,7 +174,7 @@ load_table_pointer: {
     const uint32_t address = (expected + registers->y) & 0xffffffu;
     const uint32_t high = (address + 1u) & 0xffffffu;
     const unsigned cycles = 7u + direct_penalty;
-    if (!NativeSpanCanStep(&span, cpu, cycles) || !Lufia2DecompIsDecompressSourceByte(cart, address) ||
+    if (!NativeSpanStepAllowed(&span, cpu, cycles, *deadline) || !Lufia2DecompIsDecompressSourceByte(cart, address) ||
         !Lufia2DecompIsDecompressSourceByte(cart, high))
         goto finished;
     Lufia2SpanFetch(registers, 0x82803bu, 2u, span.instructions != 0u);
@@ -194,7 +190,7 @@ store_jump_target: {
     const uint32_t address = (uint16_t)(registers->dp + 0x60u);
     const uint32_t high = (uint16_t)(address + 1u);
     const unsigned cycles = 4u + direct_penalty;
-    if (!NativeSpanCanStep(&span, cpu, cycles) || !Lufia2DecompIsWramByte(address) ||
+    if (!NativeSpanStepAllowed(&span, cpu, cycles, *deadline) || !Lufia2DecompIsWramByte(address) ||
         !Lufia2DecompIsWramByte(high))
         goto finished;
     Lufia2SpanFetch(registers, 0x82803du, 2u, span.instructions != 0u);
@@ -203,7 +199,7 @@ store_jump_target: {
     NativeSpanSyncProgress(&span, cpu, &dynamic_epoch, &write_epoch);
 }
 narrow_accumulator_2: {
-    if (!NativeSpanCanStep(&span, cpu, 3u))
+    if (!NativeSpanStepAllowed(&span, cpu, 3u, *deadline))
         goto finished;
     Lufia2SpanFetch(registers, 0x82803fu, 2u, span.instructions != 0u);
     interp816_setFlags(registers, interp816_getFlags(registers) | 0x20u);
@@ -212,7 +208,7 @@ narrow_accumulator_2: {
 }
 jump_table_target: {
     const uint32_t pointer = 0x0060u;
-    if (!NativeSpanCanStep(&span, cpu, 5u))
+    if (!NativeSpanStepAllowed(&span, cpu, 5u, *deadline))
         goto finished;
     Lufia2SpanFetch(registers, 0x828041u, 3u, span.instructions != 0u);
     const uint16_t target = Lufia2DecompReadData(registers, pointer, pointer + 1u, true);
@@ -221,10 +217,7 @@ jump_table_target: {
     goto finished;
 }
 finished:
-    if (!span.instructions)
-        return 0;
-    *step_count = span.progress ? span.instructions - span.progress : *step_count + span.instructions - 1;
-    return (int)span.cycles;
+    return CompleteMenuSpan(&span, step_count);
 }
 
 #if defined(_MSC_VER)
@@ -234,7 +227,7 @@ __attribute__((noinline))
 #endif
 static int Lufia2DecompRunMenuQueueVideoSpan(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                              uint64_t dynamic_epoch, uint64_t write_epoch,
-                                             unsigned step_budget, long *step_count) {
+                                             unsigned step_budget, long *step_count, const uint64_t *deadline) {
     uint32_t end_pc;
     if (pc >= 0x828044u && pc < 0x828065u)
         end_pc = 0x828065u;
@@ -265,25 +258,16 @@ static int Lufia2DecompRunMenuQueueVideoSpan(Interp816 *registers, CpuState *cpu
     case 0x828068u: width_neutral = true; break;
     default: break;
     }
-    if (!cpu || !cpu->ram || !g_snes || cpu->ram != g_snes->ram || registers->e || registers->xf ||
-        !step_budget || registers->waiting || registers->stopped || registers->irqWanted ||
-        registers->nmiWanted || (!width_neutral && registers->mf != byte_accumulator) ||
-        (pc + 1u < end_pc && !Lufia2DecompFrameRangeQuiet(pc + 1u, end_pc)))
+    if (!MenuSpanReady(registers, cpu, step_budget, false, byte_accumulator,
+            width_neutral, pc, end_pc))
         return 0;
-    unsigned offset;
-    const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 1u, &offset);
-    const unsigned delta = pc - 0x828044u;
-    if (!cart || offset < delta)
-        return 0;
-    const unsigned first = offset - delta;
-    if (cart->romSize < first + 37u ||
-        memcmp(cart->rom + first,
-               "\xa9\x01\x8d\x00\x43\xa6\x5d\x8e\x02\x43\xa5\x5f\x8d\x04\x43\xa6\x58\x8e\x05\x43\xa9\x18\x8d"
-               "\x01\x43\xa6\x60\x86\x79\xa9\x41\x85\x75\x20\xc2\x93\x6b",
-               37u))
+    const Cart *cart = MenuSpanRom(registers, pc, opcode, 0x828044u,
+        "\xa9\x01\x8d\x00\x43\xa6\x5d\x8e\x02\x43\xa5\x5f\x8d\x04\x43\xa6\x58\x8e\x05\x43\xa9\x18\x8d"
+        "\x01\x43\xa6\x60\x86\x79\xa9\x41\x85\x75\x20\xc2\x93\x6b", 37u);
+    if (!cart)
         return 0;
     const unsigned direct_penalty = (registers->dp & 0xffu) != 0u;
-    NativeSpanState span = {BufferSpanCycleBudget(cpu, s_lle_master_deadline), step_budget, 0, 0, 0, 0};
+    NativeSpanState span = {BufferSpanCycleBudget(cpu, *deadline), step_budget, 0, 0, 0, 0};
     switch (pc) {
     case 0x828044u: goto set_accumulator;
     case 0x828046u: goto store_dma_mode;
@@ -304,7 +288,7 @@ static int Lufia2DecompRunMenuQueueVideoSpan(Interp816 *registers, CpuState *cpu
     default: return 0;
     }
 set_accumulator: {
-    if (!NativeSpanCanStep(&span, cpu, 2u))
+    if (!NativeSpanStepAllowed(&span, cpu, 2u, *deadline))
         goto finished;
     Lufia2SpanFetch(registers, 0x828044u, 2u, span.instructions != 0u);
     Lufia2DecompApplyOperand(registers, 0xa9u, 0x0001u, true);
@@ -314,7 +298,7 @@ store_dma_mode: {
     const uint32_t address = (((uint32_t)registers->db << 16) + 0x4300u) & 0xffffffu;
     const uint32_t high = (address + 1u) & 0xffffffu;
     const bool mapped_port = (registers->db & 0x7fu) < 0x40u;
-    if (!NativeSpanCanStep(&span, cpu, 4u) || (!mapped_port && (!Lufia2DecompIsWramByte(address))))
+    if (!NativeSpanStepAllowed(&span, cpu, 4u, *deadline) || (!mapped_port && (!Lufia2DecompIsWramByte(address))))
         goto finished;
     Lufia2SpanFetch(registers, 0x828046u, 3u, span.instructions != 0u);
     Lufia2DecompWriteData(registers, address, high, registers->a, false);
@@ -325,7 +309,7 @@ load_x_table_pointer: {
     const uint32_t address = (uint16_t)(registers->dp + 0x5du);
     const uint32_t high = (uint16_t)(address + 1u);
     const unsigned cycles = 4u + direct_penalty;
-    if (!NativeSpanCanStep(&span, cpu, cycles) || !Lufia2DecompIsDecompressSourceByte(cart, address) ||
+    if (!NativeSpanStepAllowed(&span, cpu, cycles, *deadline) || !Lufia2DecompIsDecompressSourceByte(cart, address) ||
         !Lufia2DecompIsDecompressSourceByte(cart, high))
         goto finished;
     Lufia2SpanFetch(registers, 0x828049u, 2u, span.instructions != 0u);
@@ -337,7 +321,7 @@ store_x_dma_source: {
     const uint32_t address = (((uint32_t)registers->db << 16) + 0x4302u) & 0xffffffu;
     const uint32_t high = (address + 1u) & 0xffffffu;
     const bool mapped_port = (registers->db & 0x7fu) < 0x40u;
-    if (!NativeSpanCanStep(&span, cpu, 5u) ||
+    if (!NativeSpanStepAllowed(&span, cpu, 5u, *deadline) ||
         (!mapped_port && (!Lufia2DecompIsWramByte(address) || !Lufia2DecompIsWramByte(high))))
         goto finished;
     Lufia2SpanFetch(registers, 0x82804bu, 3u, span.instructions != 0u);
@@ -349,7 +333,7 @@ load_table_bank: {
     const uint32_t address = (uint16_t)(registers->dp + 0x5fu);
     const uint32_t high = (uint16_t)(address + 1u);
     const unsigned cycles = 3u + direct_penalty;
-    if (!NativeSpanCanStep(&span, cpu, cycles) || !Lufia2DecompIsDecompressSourceByte(cart, address))
+    if (!NativeSpanStepAllowed(&span, cpu, cycles, *deadline) || !Lufia2DecompIsDecompressSourceByte(cart, address))
         goto finished;
     Lufia2SpanFetch(registers, 0x82804eu, 2u, span.instructions != 0u);
     Lufia2DecompApplyOperand(registers, 0xa9u, Lufia2DecompReadData(registers, address, high, false), true);
@@ -360,7 +344,7 @@ store_dma_bank: {
     const uint32_t address = (((uint32_t)registers->db << 16) + 0x4304u) & 0xffffffu;
     const uint32_t high = (address + 1u) & 0xffffffu;
     const bool mapped_port = (registers->db & 0x7fu) < 0x40u;
-    if (!NativeSpanCanStep(&span, cpu, 4u) || (!mapped_port && (!Lufia2DecompIsWramByte(address))))
+    if (!NativeSpanStepAllowed(&span, cpu, 4u, *deadline) || (!mapped_port && (!Lufia2DecompIsWramByte(address))))
         goto finished;
     Lufia2SpanFetch(registers, 0x828050u, 3u, span.instructions != 0u);
     Lufia2DecompWriteData(registers, address, high, registers->a, false);
@@ -371,7 +355,7 @@ load_x_first_word: {
     const uint32_t address = (uint16_t)(registers->dp + 0x58u);
     const uint32_t high = (uint16_t)(address + 1u);
     const unsigned cycles = 4u + direct_penalty;
-    if (!NativeSpanCanStep(&span, cpu, cycles) || !Lufia2DecompIsDecompressSourceByte(cart, address) ||
+    if (!NativeSpanStepAllowed(&span, cpu, cycles, *deadline) || !Lufia2DecompIsDecompressSourceByte(cart, address) ||
         !Lufia2DecompIsDecompressSourceByte(cart, high))
         goto finished;
     Lufia2SpanFetch(registers, 0x828053u, 2u, span.instructions != 0u);
@@ -383,7 +367,7 @@ store_x_dma_size: {
     const uint32_t address = (((uint32_t)registers->db << 16) + 0x4305u) & 0xffffffu;
     const uint32_t high = (address + 1u) & 0xffffffu;
     const bool mapped_port = (registers->db & 0x7fu) < 0x40u;
-    if (!NativeSpanCanStep(&span, cpu, 5u) ||
+    if (!NativeSpanStepAllowed(&span, cpu, 5u, *deadline) ||
         (!mapped_port && (!Lufia2DecompIsWramByte(address) || !Lufia2DecompIsWramByte(high))))
         goto finished;
     Lufia2SpanFetch(registers, 0x828055u, 3u, span.instructions != 0u);
@@ -392,7 +376,7 @@ store_x_dma_size: {
     NativeSpanSyncProgress(&span, cpu, &dynamic_epoch, &write_epoch);
 }
 set_accumulator_2: {
-    if (!NativeSpanCanStep(&span, cpu, 2u))
+    if (!NativeSpanStepAllowed(&span, cpu, 2u, *deadline))
         goto finished;
     Lufia2SpanFetch(registers, 0x828058u, 2u, span.instructions != 0u);
     Lufia2DecompApplyOperand(registers, 0xa9u, 0x0018u, true);
@@ -402,7 +386,7 @@ store_dma_port: {
     const uint32_t address = (((uint32_t)registers->db << 16) + 0x4301u) & 0xffffffu;
     const uint32_t high = (address + 1u) & 0xffffffu;
     const bool mapped_port = (registers->db & 0x7fu) < 0x40u;
-    if (!NativeSpanCanStep(&span, cpu, 4u) || (!mapped_port && (!Lufia2DecompIsWramByte(address))))
+    if (!NativeSpanStepAllowed(&span, cpu, 4u, *deadline) || (!mapped_port && (!Lufia2DecompIsWramByte(address))))
         goto finished;
     Lufia2SpanFetch(registers, 0x82805au, 3u, span.instructions != 0u);
     Lufia2DecompWriteData(registers, address, high, registers->a, false);
@@ -413,7 +397,7 @@ load_x_jump_target: {
     const uint32_t address = (uint16_t)(registers->dp + 0x60u);
     const uint32_t high = (uint16_t)(address + 1u);
     const unsigned cycles = 4u + direct_penalty;
-    if (!NativeSpanCanStep(&span, cpu, cycles) || !Lufia2DecompIsDecompressSourceByte(cart, address) ||
+    if (!NativeSpanStepAllowed(&span, cpu, cycles, *deadline) || !Lufia2DecompIsDecompressSourceByte(cart, address) ||
         !Lufia2DecompIsDecompressSourceByte(cart, high))
         goto finished;
     Lufia2SpanFetch(registers, 0x82805du, 2u, span.instructions != 0u);
@@ -425,7 +409,7 @@ store_x_transfer_address: {
     const uint32_t address = (uint16_t)(registers->dp + 0x79u);
     const uint32_t high = (uint16_t)(address + 1u);
     const unsigned cycles = 4u + direct_penalty;
-    if (!NativeSpanCanStep(&span, cpu, cycles) || !Lufia2DecompIsWramByte(address) ||
+    if (!NativeSpanStepAllowed(&span, cpu, cycles, *deadline) || !Lufia2DecompIsWramByte(address) ||
         !Lufia2DecompIsWramByte(high))
         goto finished;
     Lufia2SpanFetch(registers, 0x82805fu, 2u, span.instructions != 0u);
@@ -434,7 +418,7 @@ store_x_transfer_address: {
     NativeSpanSyncProgress(&span, cpu, &dynamic_epoch, &write_epoch);
 }
 set_accumulator_3: {
-    if (!NativeSpanCanStep(&span, cpu, 2u))
+    if (!NativeSpanStepAllowed(&span, cpu, 2u, *deadline))
         goto finished;
     Lufia2SpanFetch(registers, 0x828061u, 2u, span.instructions != 0u);
     Lufia2DecompApplyOperand(registers, 0xa9u, 0x0041u, true);
@@ -444,7 +428,7 @@ store_transfer_start: {
     const uint32_t address = (uint16_t)(registers->dp + 0x75u);
     const uint32_t high = (uint16_t)(address + 1u);
     const unsigned cycles = 3u + direct_penalty;
-    if (!NativeSpanCanStep(&span, cpu, cycles) || !Lufia2DecompIsWramByte(address))
+    if (!NativeSpanStepAllowed(&span, cpu, cycles, *deadline) || !Lufia2DecompIsWramByte(address))
         goto finished;
     Lufia2SpanFetch(registers, 0x828063u, 2u, span.instructions != 0u);
     Lufia2DecompWriteData(registers, address, high, registers->a, false);
@@ -453,7 +437,7 @@ store_transfer_start: {
     goto finished;
 }
 call_8293c2: {
-    if (!NativeSpanCanStep(&span, cpu, 6u) || registers->sp < 0x1f02u || registers->sp > 0x1fffu)
+    if (!NativeSpanStepAllowed(&span, cpu, 6u, *deadline) || registers->sp < 0x1f02u || registers->sp > 0x1fffu)
         goto finished;
     if (span.instructions)
         Lufia2SpanProbeOpcode(registers, 0x828065u);
@@ -466,7 +450,7 @@ call_8293c2: {
     goto finished;
 }
 return_caller: {
-    if (!NativeSpanCanStep(&span, cpu, 6u) || registers->sp < 0x1f00u || registers->sp > 0x1ffcu)
+    if (!NativeSpanStepAllowed(&span, cpu, 6u, *deadline) || registers->sp < 0x1f00u || registers->sp > 0x1ffcu)
         goto finished;
     if (span.instructions)
         Lufia2SpanProbeOpcode(registers, 0x828068u);
@@ -478,20 +462,17 @@ return_caller: {
     goto finished;
 }
 finished:
-    if (!span.instructions)
-        return 0;
-    *step_count = span.progress ? span.instructions - span.progress : *step_count + span.instructions - 1;
-    return (int)span.cycles;
+    return CompleteMenuSpan(&span, step_count);
 }
 
-static int Lufia2DecompRunMenuInlineVideoSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
+int Lufia2DecompRunMenuInlineVideoSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
                                               uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
-                                              unsigned step_budget, long *step_count) {
+                                              unsigned step_budget, long *step_count, const uint64_t *deadline) {
     if (pc >= 0x828028u && pc <= 0x828043u)
         return Lufia2DecompRunMenuInlineTableSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                                                  step_budget, step_count);
+                                                  step_budget, step_count, deadline);
     if (pc >= 0x828044u && pc <= 0x828068u)
         return Lufia2DecompRunMenuQueueVideoSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
-                                                 step_budget, step_count);
+                                                 step_budget, step_count, deadline);
     return 0;
 }

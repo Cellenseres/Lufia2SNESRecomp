@@ -24,4 +24,10 @@ int Lufia2DecompRunReturn(
 void Lufia2SpanFetch(Interp816 *registers, uint32_t pc, unsigned length, bool probe);
 void Lufia2SpanProbeOpcode(Interp816 *registers, uint32_t pc);
 
+static inline void Lufia2SpanExchangeAccumulatorBytes(Interp816 *registers) {
+    registers->a = (uint16_t)((registers->a >> 8) | (registers->a << 8));
+    registers->n = (registers->a & 0x80u) != 0u;
+    registers->z = (uint8_t)registers->a == 0u;
+}
+
 #endif

@@ -1,3 +1,5 @@
+#include "native_span_bus.h"
+
 #if defined(_MSC_VER)
 #define LUFIA2_ROM_NOINLINE __declspec(noinline)
 #elif defined(__GNUC__)
@@ -1149,9 +1151,7 @@ static bool Lufia2DecompRunTransferOrFlags(Interp816 *registers, uint8_t opcode)
     case 0xeau:
         return true;
     case 0xebu:
-        registers->a = (uint16_t)((registers->a >> 8) | (registers->a << 8));
-        registers->n = (registers->a & 0x80u) != 0u;
-        registers->z = (uint8_t)registers->a == 0u;
+        Lufia2SpanExchangeAccumulatorBytes(registers);
         return true;
     case 0x1bu: case 0x9au:
         registers->sp = opcode == 0x1bu ? registers->a : registers->x;
