@@ -40,4 +40,20 @@ static inline int CompleteNativeSpan(const NativeSpanState *span, long *step_cou
     return (int)span->cycles;
 }
 
+static inline bool NativeSpanClockAllows(const NativeSpanState *span, const CpuState *cpu, unsigned cycles) {
+    return NativeSpanStepAllowed(span, cpu, cycles, *lufia2_native_span_timing.deadline);
+}
+
+static inline void NativeSpanFinishNearReturn(NativeSpanState *span, Interp816 *registers, CpuState *cpu,
+    uint32_t pc, uint64_t *read_epoch, uint64_t *write_epoch) {
+    if (!NativeSpanClockAllows(span, cpu, 6u) || registers->sp < 0x1f00u || registers->sp > 0x1ffdu)
+        return;
+
+    Lufia2SpanFetch(registers, pc, 1u, span->instructions != 0u);
+    const uint16_t low = registers->read(registers->mem, ++registers->sp);
+    const uint16_t high = registers->read(registers->mem, ++registers->sp);
+    NativeSpanStep(span, registers, cpu, 6u, (uint16_t)((high << 8 | low) + 1u));
+    NativeSpanSyncProgress(span, cpu, read_epoch, write_epoch);
+}
+
 #endif
