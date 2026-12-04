@@ -1,3 +1,5 @@
+#define LUFIA2_HAVE_MENU_BUFFER_SPANS 1
+
 #include "lufia2/menu_buffers.h"
 #include "buffer_span_bus.h"
 

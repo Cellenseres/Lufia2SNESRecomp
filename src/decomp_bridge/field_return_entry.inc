@@ -11539,6 +11539,72 @@ static bool ResumeDirectBattleBackgroundReturn(CpuState *cpu, uint32_t *pc, long
 }
 #endif
 
+#if defined(LUFIA2_HAVE_MENU_BUFFER_SPANS) && defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && \
+    defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && \
+    !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static int RunDirectMenuFieldBufferSpan(Interp816 *registers, CpuState *cpu, uint32_t site,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
+    (void)budget;
+    const int cycles = Lufia2DecompRunMenuBufferSpan(registers, cpu, site, opcode);
+    if (!cycles)
+        return 0;
+    Lufia2SpanAccountInstruction(cpu, (unsigned)cycles);
+    if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch) {
+        Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
+        *steps = 0;
+    }
+    return cycles;
+}
+
+static bool ResumeDirectMenuFieldBuffer(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    if (cpu != &g_cpu || !cpu->ram || cpu->PB != 0x82u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        !((stack == 0x1febu && cpu->DB == 0x87u) ||
+          (stack == 0x1fefu && cpu->DB == 0x83u)) ||
+        cpu->ram[stack + 1u] != 0x98u || cpu->ram[stack + 2u] != 0xf0u ||
+        g_interp_bridge_pc_hook || Lufia2NativeObserversActive() ||
+        itrace_enabled() || s_interp_pctrace)
+        return false;
+    const long cap = interp_step_cap();
+    for (;;) {
+        const uint32_t site = *pc;
+        if (FinishDirectWait(cpu, site, *steps, cap, result))
+            return true;
+        const bool buffer = site >= 0x82f685u && site <= 0x82f6a3u && cpu->S == stack;
+        const bool parent = site >= 0x82f099u && site <= 0x82f0a1u && cpu->S == stack + 2u &&
+            cpu->ram[stack + 3u] == 0x42u && cpu->ram[stack + 4u] == 0xebu;
+        if (!buffer && !parent)
+            return false;
+        if (site == 0x82f09bu || site == 0x82f09eu) {
+            const uint32_t target = site == 0x82f09bu ? 0x8293f6u : 0x828704u;
+            const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, target, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+            if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (child != DIRECT_FIELD_CALL_NEXT)
+                return false;
+            cpu->PB = 0x82u;
+            continue;
+        }
+        const bool returning = site == 0x82f6a3u || site == 0x82f0a1u;
+        if (!DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap) ||
+            (returning && interp_owner_crossed(cpu->S + 2u)))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu ||
+            opcode == 0x6bu || opcode == 0x40u || (opcode == 0x60u && !returning))
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, RunDirectMenuFieldBufferSpan);
+    }
+}
+#endif
+
 static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
@@ -11563,6 +11629,11 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
         Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 5u) == 0x81ba0bu &&
         ResumeMapReloadDecompression(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
+#if defined(LUFIA2_HAVE_MENU_BUFFER_SPANS)
+    if ((entry == 0x82f685u || entry == 0x82f690u) &&
+        ResumeDirectMenuFieldBuffer(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+#endif
     if (RunDirectSchedulerWait(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS) && \
