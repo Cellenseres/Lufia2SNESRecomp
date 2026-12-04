@@ -17243,6 +17243,46 @@ static bool ResumeDirectFieldRegionTail(CpuState *, uint32_t *, long *,
     long, uint64_t *, uint64_t *, int *);
 #endif
 
+static bool ResumeDirectFieldMenuRefresh(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x8eb04fu || cpu->S != 0x1ffcu || cpu->DB != 0x83u ||
+        cpu->PB != 0x8eu || !cpu->m_flag || cpu->x_flag ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffdu) != 0x8380c9u)
+        return false;
+    while (!FinishDirectWait(cpu, *pc, *steps, cap, result)) {
+        const uint32_t site = *pc;
+        const bool menu = site >= 0x8eb04fu && site <= 0x8eb09bu;
+        const bool actor = (site >= 0x83b82fu && site <= 0x83b850u) ||
+            (site >= 0x80b404u && site <= 0x80b46au) ||
+            (site >= 0x8482d5u && site <= 0x8482e6u);
+        const bool occupancy = (site >= 0x83fa12u && site <= 0x83fa3eu) ||
+            (site >= 0x83f9b6u && site <= 0x83f9cfu);
+        if ((!menu && !actor && !occupancy) ||
+            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, site);
+        registers.write_word = bridge_bus_write_word;
+        uint8_t opcode;
+        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+            opcode == 0xfcu || opcode == 0x40u ||
+            (opcode == 0x60u && (site != 0x83f9cfu || interp_owner_crossed(cpu->S + 2u))) ||
+            (opcode == 0x6bu && interp_owner_crossed(cpu->S + 3u)))
+            return false;
+        if (opcode == 0x20u || opcode == 0x22u) {
+            switch (site) {
+            case 0x8eb07cu: case 0x8eb097u: case 0x83b847u:
+            case 0x80b417u: case 0x80b41cu: case 0x83fa1bu:
+                break;
+            default:
+                return false;
+            }
+        }
+        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+    }
+    return true;
+}
+
 static bool ResumeDirectFieldFadeEpilogue(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t stack = cpu->S;
@@ -17324,18 +17364,23 @@ static bool ResumeDirectFieldFadeEpilogue(CpuState *cpu, uint32_t *pc, long *ste
         if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
                 write_epoch, dynamic_epoch, result, 0x8eb033u, 0x8eb04eu))
             return true;
-        if (*pc != 0x8eb04eu || cpu->PB != 0x8eu || cpu->S != 0x1ffcu ||
-            !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
-            return false;
-        Interp816 registers = DirectFieldRegisters(cpu, *pc);
-        unsigned offset;
-        if (BoundarySkipsInstruction(&registers) ||
-            !Lufia2DecompPlainRomOpcode(&registers, *pc, 0x6bu, 1u, &offset))
-            return false;
-        RunDirectAccountedSpan(cpu, &registers, pc, 0x6bu, steps, cap,
-            write_epoch, dynamic_epoch, NULL);
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
+        if (*pc == 0x8eb04fu) {
+            if (ResumeDirectFieldMenuRefresh(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+        } else {
+            if (*pc != 0x8eb04eu || cpu->PB != 0x8eu || cpu->S != 0x1ffcu ||
+                !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
+                return false;
+            Interp816 registers = DirectFieldRegisters(cpu, *pc);
+            unsigned offset;
+            if (BoundarySkipsInstruction(&registers) ||
+                !Lufia2DecompPlainRomOpcode(&registers, *pc, 0x6bu, 1u, &offset))
+                return false;
+            RunDirectAccountedSpan(cpu, &registers, pc, 0x6bu, steps, cap,
+                write_epoch, dynamic_epoch, NULL);
+            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+        }
         if (*pc != 0x8380cau || cpu->S != 0x1fffu)
             return false;
         static const MapTailStep branch = {0x8380cau, 0xff37u, 0x82u, 3u, 4u};
