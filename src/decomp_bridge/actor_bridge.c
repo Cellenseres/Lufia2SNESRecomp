@@ -3298,6 +3298,34 @@ bool Lufia2DecompBattleCommandInputHookOwned(uint32_t pc, InterpPreOpcodeHook ho
 #if defined(LUFIA2_HAVE_NATIVE_ACTION_RECORD_COPY_SPANS)
 #include "action_record_copy_clock.inc"
 #endif
+
+bool Lufia2DecompBattleActionCopyHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_ACTION_COPY_SPANS)
+    if (ActionCopyHookOwned(pc, hook))
+        return true;
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_ACTION_RECORD_COPY_SPANS)
+    return ActionRecordCopyHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
+
+bool Lufia2DecompBattleActionParameterHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_ACTION_PARAMETER_STEPS)
+    if (ActionParameterStepHookOwned(pc, hook))
+        return true;
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS_ROLL_STEPS)
+    return BattleStatusRollHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
+}
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_PARTY_INPUT_STEPS)
 #include "party_input_clock.inc"
 #endif
