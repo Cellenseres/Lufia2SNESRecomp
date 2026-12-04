@@ -5700,9 +5700,18 @@ function(lufia2_add_nmi_continuations target core_root)
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
-    if (!finished && entry_pc24 == 0x839012u && entry_steps)
+    while (!finished && entry_pc24 == 0x839012u && entry_steps) {
+        const uint32_t previous_pc = start_pc;
+        const uint16_t previous_stack = cpu->S;
+        const uint64_t previous_cycles = cpu->master_cycles;
         finished = Lufia2DecompRunDirectFieldContinuation(cpu, &start_pc, &entry_steps,
             &entry_write_epoch, &entry_dynamic_epoch, &_r);
+        if (!s_lle_master_deadline || cpu->master_cycles >= s_lle_master_deadline ||
+            cpu->master_cycles <= previous_cycles || s_lle_unwind_active ||
+            s_interp_bounce_owner_depth ||
+            (start_pc == previous_pc && cpu->S == previous_stack))
+            break;
+    }
 #endif
     if (!finished)
         _r = _interp_run_core(cpu, entry_pc24, start_pc, entry_steps,
