@@ -1,3 +1,12 @@
+#include "menu_replay_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_REPLAY)
+#include "lufia2/board_game.h"
+#include "lufia2/card_game.h"
+
+#include "menu_span_timing.h"
+#include "minigame_timed_span.h"
+
 typedef struct MenuReplayPhase {
     uint16_t pc;
     uint16_t branch;
@@ -195,19 +204,16 @@ static uint16_t MenuReplayWord(const CpuState *cpu, unsigned address) {
     return cpu->ram[address] | (uint16_t)cpu->ram[address + 1u] << 8;
 }
 
-static void AppendMenuReplayPhase(CardScoreClock *clock, uint16_t pc,
-                                  unsigned unused) {
-    (void)unused;
+static void AppendMenuReplayPhase(MinigameTimedSpan *clock, uint16_t pc) {
     const MenuReplayPhase *phase = FindMenuReplayPhase(pc);
     const CpuState *cpu = clock->call.cpu;
     assert(phase);
     for (unsigned i = 0u; i < phase->count; ++i) {
         const FixedSpanOpcode *op = phase->opcodes + i;
-        CardScoreOpcode(clock, op->pc, op->fetched, op->cycles, op->data_bytes);
+        Lufia2AppendMinigameOpcode(clock, *op);
     }
     if (phase->return_pc) {
-        clock->returning = true;
-        clock->next = 0x840000u | phase->return_pc;
+        clock->return_pc = 0x840000u | phase->return_pc;
     }
     if (!phase->branch)
         return;
@@ -250,62 +256,27 @@ static void AppendMenuReplayPhase(CardScoreClock *clock, uint16_t pc,
         assert(false);
         return;
     }
-    CardScoreOpcode(clock, phase->branch, 2u, taken ? 3u : 2u, 0u);
-    AppendMenuReplayPhase(clock, target, 0u);
+    Lufia2AppendMinigameInstruction(clock, phase->branch, 2u, taken ? 3u : 2u, 0u);
+    AppendMenuReplayPhase(clock, target);
 }
 
-static bool PrepareMenuReplay(CardScoreClock *clock, uint32_t pc) {
-    const CpuState *cpu = clock->call.cpu;
-    clock->span = (FixedSpanClock){0};
-    clock->span.cpu = clock->call.cpu;
-    clock->span.bank = 0x840000u;
-    clock->span.timing = clock->timing;
-    clock->returning = false;
-    clock->next = pc;
-    if (!g_snes || !g_snes->cart || !g_snes->cart->rom ||
-        g_snes->cart->type != CART_LOROM || g_snes->cart->romSize < 0x140000u ||
-        (pc >> 16) != 0x84u || !CardScoreRegistersSupported(cpu))
+static bool PrepareMenuReplay(MinigameTimedSpan *clock, uint32_t pc) {
+    if (!Lufia2PrepareMinigameTimedSpan(clock, pc))
         return false;
+    const CpuState *cpu = clock->call.cpu;
     const MenuReplayPhase *phase = FindMenuReplayPhase((uint16_t)pc);
     if (!phase || (pc != 0x84caf1u && cpu->m_flag != phase->byte_mode))
         return false;
-    AppendMenuReplayPhase(clock, (uint16_t)pc, cpu->X);
-    return CardScoreWindowSupported(clock);
+    AppendMenuReplayPhase(clock, (uint16_t)pc);
+    return Lufia2MenuSpanWindowSupported(&clock->span, clock->return_pc);
 }
 
-static uint8_t MenuReplayChild(void *context, Lufia2CpuState *state,
-    uint32_t target, uint32_t site, uint8_t frame_size) {
-    CardScoreClock *clock = context;
-    assert(clock->span.index == clock->span.count && !clock->span.remaining);
-    if (!ActorBridgePushedChild(&clock->call, state, target, site, frame_size))
-        return 0u;
-    const uint32_t landing = ActorBridgePushedReturnPc(site, frame_size);
-    if (PrepareMenuReplay(clock, landing))
-        return 1u;
-    clock->call.unwound = (RecompReturn)((int)interp_tier_dispatch_tail(
-        clock->call.cpu, landing, landing, clock->call.frame.entry_s,
-        clock->call.frame.hrv) + 1);
-    return 0u;
+RecompReturn Lufia2TimedMinigameReplayMenu(CpuState *cpu, uint32_t entry) {
+    FixedSpanOpcode opcodes[256u];
+    MinigameTimedSpan clock = {
+        .opcodes = opcodes, .capacity = 256u, .prepare = PrepareMenuReplay,
+    };
+    MinigameTimedFunction run = entry == 0x84ab23u ? Lufia2CardGameChooseReplay : Lufia2BoardGameChooseReplay;
+    return Lufia2RunMinigameTimedSpan(cpu, entry, run, &clock);
 }
-
-static RecompReturn ActorBridgeMenuReplay(CpuState *cpu, uint32_t entry,
-                                             ActorSceneOwnersFunction run) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    CardScoreClock clock = {0};
-    clock.call = (ActorPushedCall){cpu, frame, RECOMP_RETURN_NORMAL};
-    if (cpu->host_return_valid != 2u || !PrepareMenuReplay(&clock, entry))
-        return ActorBridgeFallback(cpu, &frame, entry);
-    const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
-    Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
-    const Lufia2ExecutionResult result = run(&memory, &state, MenuReplayChild, &clock);
-    if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
-        return (RecompReturn)((int)clock.call.unwound - 1);
-    ActorBridgeStore(cpu, &state);
-    if (result.flow != LUFIA2_EXECUTION_RETURNED)
-        return interp_tier_dispatch_tail(cpu, result.pc, result.pc, frame.entry_s, frame.hrv);
-    BeginFixedSpanOpcode(&clock.span);
-    assert(clock.returning && clock.next == result.pc &&
-        clock.span.index == clock.span.count && !clock.span.remaining);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
-}
+#endif

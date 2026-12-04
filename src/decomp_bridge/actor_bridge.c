@@ -4,6 +4,10 @@
 
 #include "cpu_state.h"
 #include "board_group_timing.h"
+#include "special_fade_timing.h"
+#include "menu_replay_timing.h"
+#include "card_animation_timing.h"
+#include "card_score_timing.h"
 #include "bridge_call_frame.h"
 #include "scene_operation_timing.h"
 #include "cpu_state_adapter.h"
@@ -18358,13 +18362,9 @@ RecompReturn Lufia2DecompBridge_82BD02(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-#include "card_score_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84B54F(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedCardScore(cpu, 0x84b54fu, Lufia2CardGameDrawSceneLabels);
+    return Lufia2TimedCardGameScore(cpu, 0x84b54fu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84b54fu);
@@ -18373,7 +18373,7 @@ RecompReturn Lufia2DecompBridge_84B54F(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84ADC0(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedCardScore(cpu, 0x84adc0u, Lufia2CardGameDrawScoreFrame);
+    return Lufia2TimedCardGameScore(cpu, 0x84adc0u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84adc0u);
@@ -18382,7 +18382,7 @@ RecompReturn Lufia2DecompBridge_84ADC0(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84ADF3(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedCardScore(cpu, 0x84adf3u, Lufia2CardGameDrawHandScore);
+    return Lufia2TimedCardGameScore(cpu, 0x84adf3u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84adf3u);
@@ -18726,13 +18726,9 @@ RecompReturn Lufia2DecompBridge_84C243(CpuState *cpu) {
 }
 
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-#include "card_animation_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84B11E(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedCardAnimation(cpu, 0x84b11eu);
+    return Lufia2TimedCardGameAnimation(cpu, 0x84b11eu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84b11eu);
@@ -18741,7 +18737,7 @@ RecompReturn Lufia2DecompBridge_84B11E(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84B13D(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedCardAnimation(cpu, 0x84b13du);
+    return Lufia2TimedCardGameAnimation(cpu, 0x84b13du);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84b13du);
@@ -18750,7 +18746,7 @@ RecompReturn Lufia2DecompBridge_84B13D(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84B22B(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedCardAnimation(cpu, 0x84b22bu);
+    return Lufia2TimedCardGameAnimation(cpu, 0x84b22bu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84b22bu);
@@ -18758,13 +18754,9 @@ RecompReturn Lufia2DecompBridge_84B22B(CpuState *cpu) {
 }
 
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-#include "special_fade_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84A5B5(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedSpecialFade(cpu, 0x84a5b5u);
+    return Lufia2TimedSpecialMenuFade(cpu, 0x84a5b5u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84a5b5u);
@@ -18773,7 +18765,7 @@ RecompReturn Lufia2DecompBridge_84A5B5(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84A5CA(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedSpecialFade(cpu, 0x84a5cau);
+    return Lufia2TimedSpecialMenuFade(cpu, 0x84a5cau);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84a5cau);
@@ -18891,13 +18883,9 @@ RecompReturn Lufia2DecompBridge_84A569(CpuState *cpu) {
 }
 
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_REPLAY)
-#include "menu_replay_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84AB23(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_REPLAY)
-    return ActorBridgeMenuReplay(cpu, 0x84ab23u, Lufia2CardGameChooseReplay);
+    return Lufia2TimedMinigameReplayMenu(cpu, 0x84ab23u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84ab23u);
@@ -18906,7 +18894,7 @@ RecompReturn Lufia2DecompBridge_84AB23(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84CAF1(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_REPLAY)
-    return ActorBridgeMenuReplay(cpu, 0x84caf1u, Lufia2BoardGameChooseReplay);
+    return Lufia2TimedMinigameReplayMenu(cpu, 0x84caf1u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84caf1u);
@@ -19616,11 +19604,9 @@ uint32_t Lufia2DecompMenuResumeReturn(CpuState *cpu, uint32_t landing) {
         return Lufia2DecompEquipmentResumeReturn(cpu, landing);
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
     if (Lufia2SpecialFadeContinuationOwner(landing)) {
-        CardScoreClock clock = {0};
-        clock.call.cpu = cpu;
         if (cpu->S >= 0x1ffcu ||
             !cpu_dispatch_has_entry(cpu, Lufia2SpecialFadeContinuationOwner(landing)) ||
-            !PrepareSpecialFadeClock(&clock, landing))
+            !Lufia2TimedSpecialMenuFadeReady(cpu, landing))
             return 0u;
         const uint16_t target = (uint16_t)((cpu->ram[cpu->S + 2u] |
             (uint16_t)cpu->ram[cpu->S + 3u] << 8u) + 1u);
@@ -19628,10 +19614,8 @@ uint32_t Lufia2DecompMenuResumeReturn(CpuState *cpu, uint32_t landing) {
     }
     if (Lufia2CardAnimationContinuationOwner(landing)) {
         const uint32_t owner = Lufia2CardAnimationContinuationOwner(landing);
-        CardScoreClock clock = {0};
-        clock.call.cpu = cpu;
         if (!cpu_dispatch_has_entry(cpu, owner) ||
-            !PrepareCardAnimationClock(&clock, landing))
+            !Lufia2TimedCardGameAnimationReady(cpu, landing))
             return 0u;
         const uint16_t target = (uint16_t)((cpu->ram[cpu->S + 1u] |
             (uint16_t)cpu->ram[cpu->S + 2u] << 8u) + 1u);
@@ -19660,11 +19644,11 @@ RecompReturn Lufia2DecompMenuResume(CpuState *cpu, uint32_t landing) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
     if (Lufia2SpecialFadeContinuationOwner(landing)) {
         cpu->host_return_valid = 2u;
-        return ActorBridgeTimedSpecialFade(cpu, landing);
+        return Lufia2TimedSpecialMenuFade(cpu, landing);
     }
     if (Lufia2CardAnimationContinuationOwner(landing)) {
         cpu->host_return_valid = 2u;
-        return ActorBridgeTimedCardAnimation(cpu, landing);
+        return Lufia2TimedCardGameAnimation(cpu, landing);
     }
     if (landing == 0x84c268u) {
         cpu->host_return_valid = 2u;

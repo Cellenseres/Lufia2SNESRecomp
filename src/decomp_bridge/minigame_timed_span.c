@@ -1,14 +1,14 @@
 #include "minigame_timed_span.h"
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && \
-    (defined(LUFIA2_HAVE_NATIVE_POKER_STAKE) || defined(LUFIA2_HAVE_NATIVE_POKER_ANIMATION) || \
-     defined(LUFIA2_HAVE_NATIVE_POKER_RUN) || defined(LUFIA2_HAVE_NATIVE_POKER_PLAYER) || \
-     defined(LUFIA2_HAVE_NATIVE_CARD_OPENING) || defined(LUFIA2_HAVE_NATIVE_ROUND_SELECTION) || \
-     defined(LUFIA2_HAVE_NATIVE_BOARD_GROUP))
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
 #include "cpu_state_adapter.h"
 #include "menu_span_timing.h"
 
 extern Snes *g_snes;
+
+bool Lufia2MinigameRegistersSupported(const CpuState *cpu) {
+    return Lufia2MenuSpanRegistersSupported(cpu) && cpu->DB == 0x7eu;
+}
 
 void Lufia2ResetMinigameTimedSpan(MinigameTimedSpan *clock) {
     clock->span = (FixedSpanClock){.cpu = clock->call.cpu, .bank = 0x840000u, .timing = clock->opcodes};
@@ -20,7 +20,7 @@ bool Lufia2PrepareMinigameTimedSpan(MinigameTimedSpan *clock, uint32_t entry) {
     Lufia2ResetMinigameTimedSpan(clock);
     return g_snes && g_snes->cart && g_snes->cart->rom &&
         g_snes->cart->type == CART_LOROM && g_snes->cart->romSize >= 0x140000u &&
-        entry >> 16 == 0x84u && Lufia2MenuSpanRegistersSupported(cpu) && cpu->DB == 0x7eu;
+        entry >> 16 == 0x84u && Lufia2MinigameRegistersSupported(cpu);
 }
 
 static uint8_t RunMinigameTimedChild(void *context, Lufia2CpuState *state,
@@ -39,7 +39,11 @@ static uint8_t RunMinigameTimedChild(void *context, Lufia2CpuState *state,
 
 RecompReturn Lufia2RunMinigameTimedSpan(CpuState *cpu, uint32_t entry, MinigameTimedFunction run,
                                     MinigameTimedSpan *clock) {
-    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
+    return Lufia2RunMinigameTimedFrame(cpu, entry, Lufia2BridgeEnterFrame(cpu), run, clock);
+}
+
+RecompReturn Lufia2RunMinigameTimedFrame(CpuState *cpu, uint32_t entry, ActorBridgeFrame frame,
+                                      MinigameTimedFunction run, MinigameTimedSpan *clock) {
     clock->call = (ActorPushedCall){cpu, frame, RECOMP_RETURN_NORMAL};
     if (!run || cpu->host_return_valid != 2u || !clock->prepare(clock, entry))
         return Lufia2BridgeFallback(cpu, &frame, entry);
