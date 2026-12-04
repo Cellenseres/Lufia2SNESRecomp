@@ -15587,20 +15587,64 @@ static bool RunDirectFieldPendingBranch(CpuState *cpu, uint32_t *pc, long *steps
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT)
 static bool ResumeDirectFieldContact(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (*pc != 0x8381dbu)
+    if (*pc == 0x8381dbu) {
+        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                Lufia2DecompFieldTriggerFrontHookOwned) &&
+            RunDirectFieldContactBranch(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+    } else if (*pc != 0x8381dfu) {
         return false;
-    if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-            Lufia2DecompFieldTriggerFrontHookOwned) &&
-        RunDirectFieldContactBranch(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)) {
-        return true;
     }
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
+    if (*pc == 0x8381dfu && cpu->ram && cpu->S == 0x1ffcu &&
+        cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->m_flag && !cpu->x_flag &&
+        !cpu->D && !cpu->_flag_D && cpu->ram[0x1ffeu] == 0x8eu &&
+        cpu->ram[0x1fffu] == 0x80u) {
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x8381dfu, 0x8381f6u))
+            return true;
+        if (*pc == 0x8381f6u && cpu->S == 0x1ffbu && cpu->DB == 0x7eu) {
+            const DirectFieldCallFlow contact = RunDirectFieldContactTail(cpu, pc, steps,
+                cap, write_epoch, dynamic_epoch, 0x1ffdu, 0x808eu, result);
+            if (contact == DIRECT_FIELD_CALL_FINISHED ||
+                FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (*pc == 0x83808fu && cpu->PB == 0x83u && cpu->DB == 0x83u &&
+                cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D)
+                return ResumeDirectFieldFrameTail(cpu, pc, steps, cap,
+                    write_epoch, dynamic_epoch, result);
+        }
+    }
     const uint32_t pending_event = 0x008381fau;
     if (*pc == pending_event && !RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
             Lufia2DecompFieldTriggerFrontHookOwned) &&
         RunDirectFieldPendingBranch(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
+    if (*pc == 0x838205u && cpu->ram && cpu->S == 0x1ffcu &&
+        cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->m_flag && !cpu->x_flag &&
+        !cpu->D && !cpu->_flag_D && cpu->ram[0x1ffeu] == 0x8eu &&
+        cpu->ram[0x1fffu] == 0x80u) {
+        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x838205u, 0x83822au))
+            return true;
+        if (*pc == 0x83822au || *pc == 0x83823bu) {
+            const DirectFieldCallFlow contact = RunDirectFieldContactTail(cpu, pc, steps,
+                cap, write_epoch, dynamic_epoch, 0x1ffdu, 0x808eu, result);
+            if (contact == DIRECT_FIELD_CALL_FINISHED ||
+                FinishDirectWait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (*pc == 0x83808fu && cpu->PB == 0x83u && cpu->DB == 0x83u &&
+                cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D)
+                return ResumeDirectFieldFrameTail(cpu, pc, steps, cap,
+                    write_epoch, dynamic_epoch, result);
+        }
+    }
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+    if ((*pc == 0x838265u || *pc == 0x838268u) &&
+        ResumeDirectFieldRegionTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+#endif
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
     const uint32_t region = 0x0083823bu;
     if (*pc == region && cpu->PB == 0x83u && cpu->DB == 0x83u &&
@@ -16214,6 +16258,9 @@ static bool Lufia2DecompRunDirectFieldContinuation(CpuState *cpu, uint32_t *pc, 
                     write_epoch, dynamic_epoch, result);
         }
     }
+    if (*pc == 0x8381dfu &&
+        ResumeDirectFieldContact(cpu, pc, steps, interp_step_cap(), write_epoch, dynamic_epoch, result))
+        return true;
     if (*pc == 0x8381d8u && cpu->PB == 0x83u && cpu->DB == 0x83u &&
         cpu->ram && cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D &&
         cpu->S >= 0x1f1fu && cpu->S <= 0x1ffcu &&
