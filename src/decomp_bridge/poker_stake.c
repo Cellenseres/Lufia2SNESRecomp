@@ -3,7 +3,7 @@
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_POKER_STAKE)
 #include "lufia2/poker.h"
 #include "menu_span_timing.h"
-#include "poker_timed_span.h"
+#include "minigame_timed_span.h"
 #include "poker_timing.h"
 #include "wram_words.h"
 
@@ -13,7 +13,7 @@ typedef struct PokerStakeProjection {
     uint16_t budget;
 } PokerStakeProjection;
 
-static bool AppendPokerStakePhase(PokerTimedSpan *clock, uint16_t pc,
+static bool AppendPokerStakePhase(MinigameTimedSpan *clock, uint16_t pc,
                                     PokerStakeProjection projection) {
     const CpuState *cpu = clock->call.cpu;
     for (;;) {
@@ -54,7 +54,7 @@ static bool AppendPokerStakePhase(PokerTimedSpan *clock, uint16_t pc,
             }
             if (base && (base >> 8) != ((base + index) >> 8))
                 ++cycles;
-            Lufia2AppendPokerOpcode(clock, (FixedSpanOpcode){op->pc, op->fetched, (uint8_t)cycles, op->data_bytes});
+            Lufia2AppendMinigameOpcode(clock, (FixedSpanOpcode){op->pc, op->fetched, (uint8_t)cycles, op->data_bytes});
         }
         if (phase->return_pc)
             clock->return_pc = 0x840000u | phase->return_pc;
@@ -123,14 +123,14 @@ static bool AppendPokerStakePhase(PokerTimedSpan *clock, uint16_t pc,
         default:
             return false;
         }
-        Lufia2AppendPokerOpcode(clock, (FixedSpanOpcode){phase->branch, 2u, (uint8_t)(taken ? 3u : 2u), 0u});
+        Lufia2AppendMinigameOpcode(clock, (FixedSpanOpcode){phase->branch, 2u, (uint8_t)(taken ? 3u : 2u), 0u});
         pc = target;
     }
 }
 
-static bool PreparePokerStake(PokerTimedSpan *clock, uint32_t pc) {
+static bool PreparePokerStake(MinigameTimedSpan *clock, uint32_t pc) {
     const CpuState *cpu = clock->call.cpu;
-    if (!Lufia2PreparePokerTimedSpan(clock, pc))
+    if (!Lufia2PrepareMinigameTimedSpan(clock, pc))
         return false;
     const MinigameTimingPhase *phase = Lufia2FindPokerStakePhase((uint16_t)pc);
     if (!phase || cpu->m_flag != phase->byte_mode)
@@ -142,7 +142,7 @@ static bool PreparePokerStake(PokerTimedSpan *clock, uint32_t pc) {
 }
 
 RecompReturn Lufia2TimedPokerStake(CpuState *cpu, uint32_t entry) {
-    PokerTimedFunction run;
+    MinigameTimedFunction run;
     switch (entry) {
     case 0x84bf0bu: run = Lufia2PokerMatchOpponentStakes; break;
     case 0x84bf67u: run = Lufia2PokerMatchOpponentStake; break;
@@ -153,8 +153,8 @@ RecompReturn Lufia2TimedPokerStake(CpuState *cpu, uint32_t entry) {
     default: run = NULL; break;
     }
     FixedSpanOpcode opcodes[256u];
-    PokerTimedSpan clock = {.opcodes = opcodes, .capacity = sizeof opcodes / sizeof *opcodes,
+    MinigameTimedSpan clock = {.opcodes = opcodes, .capacity = sizeof opcodes / sizeof *opcodes,
                             .prepare = PreparePokerStake};
-    return Lufia2RunPokerTimedSpan(cpu, entry, run, &clock);
+    return Lufia2RunMinigameTimedSpan(cpu, entry, run, &clock);
 }
 #endif

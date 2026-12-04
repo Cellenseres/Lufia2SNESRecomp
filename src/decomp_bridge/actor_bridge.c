@@ -14,6 +14,7 @@
 #include "card_table_outcome.h"
 #include "poker_hooks.h"
 #include "cursor_payout.h"
+#include "minigame_selection_hooks.h"
 #include "fixed_span_arithmetic.h"
 #include "wram_words.h"
 #include "menu_interaction_hooks.h"
@@ -18804,13 +18805,9 @@ RecompReturn Lufia2DecompBridge_84B57F(CpuState *cpu) {
 }
 
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CARD_OPENING)
-#include "card_opening_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84AF4B(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CARD_OPENING)
-    return ActorBridgeCardOpening(cpu, 0x84af4bu, Lufia2CardGameDealOpeningHands);
+    return Lufia2TimedCardOpening(cpu, 0x84af4bu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84af4bu);
@@ -18819,7 +18816,7 @@ RecompReturn Lufia2DecompBridge_84AF4B(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84AFB8(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CARD_OPENING)
-    return ActorBridgeCardOpening(cpu, 0x84afb8u, Lufia2CardGameAnimateOpeningCard);
+    return Lufia2TimedCardOpening(cpu, 0x84afb8u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84afb8u);
@@ -18828,7 +18825,7 @@ RecompReturn Lufia2DecompBridge_84AFB8(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84AFFC(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CARD_OPENING)
-    return ActorBridgeCardOpening(cpu, 0x84affcu, Lufia2CardGameShowOpeningCard);
+    return Lufia2TimedCardOpening(cpu, 0x84affcu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84affcu);
@@ -18837,7 +18834,7 @@ RecompReturn Lufia2DecompBridge_84AFFC(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84B18E(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CARD_OPENING)
-    return ActorBridgeCardOpening(cpu, 0x84b18eu, Lufia2CardGameAnimateDeal);
+    return Lufia2TimedCardOpening(cpu, 0x84b18eu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84b18eu);
@@ -18966,13 +18963,9 @@ RecompReturn Lufia2DecompBridge_84BEE0(CpuState *cpu) {
 }
 
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_ROUND_SELECTION)
-#include "round_selection_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84B027(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_ROUND_SELECTION)
-    return ActorBridgeRoundSelection(cpu, 0x84b027u, Lufia2CardGameSelectOpeningCards);
+    return Lufia2TimedRoundSelection(cpu, 0x84b027u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84b027u);
@@ -18981,7 +18974,7 @@ RecompReturn Lufia2DecompBridge_84B027(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84CB64(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_ROUND_SELECTION)
-    return ActorBridgeRoundSelection(cpu, 0x84cb64u, Lufia2BoardGameContinueRound);
+    return Lufia2TimedRoundSelection(cpu, 0x84cb64u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84cb64u);

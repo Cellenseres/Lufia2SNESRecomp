@@ -1,12 +1,6 @@
-typedef struct CardOpeningPhase {
-    uint16_t pc;
-    uint16_t branch;
-    uint16_t return_pc;
-    uint8_t byte_mode;
-    unsigned count;
-    const FixedSpanOpcode *opcodes;
-} CardOpeningPhase;
+#include "minigame_selection_timing.h"
 
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CARD_OPENING)
 static const FixedSpanOpcode card_opening_af4b[] = {
     {0xaf4bu, 2u, 3u, 0u},
     {0xaf4du, 2u, 2u, 0u},
@@ -315,7 +309,7 @@ static const FixedSpanOpcode card_opening_b228[] = {
     {0xb228u, 2u, 3u, 0u},
 };
 
-static const CardOpeningPhase card_opening_phases[] = {
+static const MinigameTimingPhase card_opening_phases[] = {
     {0xaf4bu, 0x0000u, 0x0000u, 0u, sizeof card_opening_af4b / sizeof card_opening_af4b[0], card_opening_af4b},
     {0xaf65u, 0x0000u, 0x0000u, 0u, sizeof card_opening_af65 / sizeof card_opening_af65[0], card_opening_af65},
     {0xaf68u, 0x0000u, 0x0000u, 0u, sizeof card_opening_af68 / sizeof card_opening_af68[0], card_opening_af68},
@@ -363,111 +357,8 @@ static const CardOpeningPhase card_opening_phases[] = {
     {0xb228u, 0x0000u, 0xb22au, 1u, sizeof card_opening_b228 / sizeof card_opening_b228[0], card_opening_b228},
 };
 
-static const CardOpeningPhase *FindCardOpeningPhase(uint16_t pc) {
-    for (unsigned i = 0u; i < sizeof card_opening_phases / sizeof card_opening_phases[0]; ++i)
-        if (card_opening_phases[i].pc == pc)
-            return card_opening_phases + i;
-    return NULL;
+const MinigameTimingPhase *Lufia2FindCardOpeningPhase(uint16_t pc) {
+    return Lufia2FindMinigamePhase(card_opening_phases,
+        sizeof card_opening_phases / sizeof *card_opening_phases, pc);
 }
-
-static void CardOpeningOpcode(CardScoreClock *clock, const FixedSpanOpcode *opcode) {
-    const CpuState *cpu = clock->call.cpu;
-    unsigned cycles = opcode->cycles;
-    if (opcode->pc == 0xb001u || opcode->pc == 0xb1a7u) {
-        const unsigned offset = opcode->pc == 0xb001u ? 0x15u : 0x17u;
-        unsigned index = cpu->ram[offset] | (unsigned)cpu->ram[offset + 1u] << 8;
-        const unsigned base = opcode->pc == 0xb001u ? 0x7036u : 0x70c6u;
-        if (opcode->pc == 0xb1a7u)
-            index = (uint16_t)(index * 2u);
-        cycles += (base >> 8) != ((base + index) >> 8);
-    }
-    CardScoreOpcode(clock, opcode->pc, opcode->fetched, cycles, opcode->data_bytes);
-}
-
-static void AppendCardOpeningPhase(CardScoreClock *clock, uint16_t pc) {
-    const CardOpeningPhase *phase = FindCardOpeningPhase(pc);
-    assert(phase && !phase->branch);
-    for (unsigned i = 0u; i < phase->count; ++i) {
-        const FixedSpanOpcode *opcode = phase->opcodes + i;
-        CardOpeningOpcode(clock, opcode);
-    }
-    if (phase->return_pc) {
-        clock->returning = true;
-        clock->next = 0x840000u | phase->return_pc;
-    }
-}
-
-static bool PrepareCardOpening(CardScoreClock *clock, uint32_t pc) {
-    const CpuState *cpu = clock->call.cpu;
-    clock->span = (FixedSpanClock){0};
-    clock->span.cpu = clock->call.cpu;
-    clock->span.bank = 0x840000u;
-    clock->span.timing = clock->timing;
-    clock->returning = false;
-    clock->next = pc;
-    if (!g_snes || !g_snes->cart || !g_snes->cart->rom ||
-        g_snes->cart->type != CART_LOROM || g_snes->cart->romSize < 0x140000u ||
-        (pc >> 16) != 0x84u || !CardScoreRegistersSupported(cpu))
-        return false;
-    const CardOpeningPhase *phase = FindCardOpeningPhase((uint16_t)pc);
-    if (!phase || cpu->m_flag != phase->byte_mode)
-        return false;
-    if (!phase->branch) {
-        AppendCardOpeningPhase(clock, (uint16_t)pc);
-    } else {
-        for (unsigned i = 0u; i < phase->count; ++i) {
-            const FixedSpanOpcode *opcode = phase->opcodes + i;
-            CardOpeningOpcode(clock, opcode);
-        }
-        if (phase->branch == 0xb203u) {
-            const uint16_t hand = cpu->ram[0x17u] | (uint16_t)cpu->ram[0x18u] << 8;
-            const bool negative = ((uint16_t)(hand - 1u) & 0x8000u) != 0u;
-            CardScoreOpcode(clock, 0xb203u, 2u, negative ? 3u : 2u, 0u);
-            AppendCardOpeningPhase(clock, negative ? 0xb208u : 0xb205u);
-        } else {
-            const bool opening = phase->branch == 0xaff5u;
-            const bool again = cpu->ram[opening ? 6u : 4u] != 1u;
-            CardScoreOpcode(clock, phase->branch, 2u, again ? 3u : 2u, 0u);
-            AppendCardOpeningPhase(clock, opening ? (again ? 0xafe9u : 0xaff7u)
-                                                  : (again ? 0xb1e7u : 0xb1f5u));
-        }
-    }
-    return CardScoreWindowSupported(clock);
-}
-
-static uint8_t CardOpeningChild(void *context, Lufia2CpuState *state,
-    uint32_t target, uint32_t site, uint8_t frame_size) {
-    CardScoreClock *clock = context;
-    assert(clock->span.index == clock->span.count && !clock->span.remaining);
-    if (!ActorBridgePushedChild(&clock->call, state, target, site, frame_size))
-        return 0u;
-    const uint32_t landing = ActorBridgePushedReturnPc(site, frame_size);
-    if (PrepareCardOpening(clock, landing))
-        return 1u;
-    clock->call.unwound = (RecompReturn)((int)interp_tier_dispatch_tail(
-        clock->call.cpu, landing, landing, clock->call.frame.entry_s,
-        clock->call.frame.hrv) + 1);
-    return 0u;
-}
-
-static RecompReturn ActorBridgeCardOpening(CpuState *cpu, uint32_t entry,
-                                           ActorSceneOwnersFunction run) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    CardScoreClock clock = {0};
-    clock.call = (ActorPushedCall){cpu, frame, RECOMP_RETURN_NORMAL};
-    if (cpu->host_return_valid != 2u || !PrepareCardOpening(&clock, entry))
-        return ActorBridgeFallback(cpu, &frame, entry);
-    const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
-    Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
-    const Lufia2ExecutionResult result = run(&memory, &state, CardOpeningChild, &clock);
-    if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
-        return (RecompReturn)((int)clock.call.unwound - 1);
-    ActorBridgeStore(cpu, &state);
-    if (result.flow != LUFIA2_EXECUTION_RETURNED)
-        return interp_tier_dispatch_tail(cpu, result.pc, result.pc, frame.entry_s, frame.hrv);
-    BeginFixedSpanOpcode(&clock.span);
-    assert(clock.returning && clock.next == result.pc &&
-        clock.span.index == clock.span.count && !clock.span.remaining);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
-}
+#endif

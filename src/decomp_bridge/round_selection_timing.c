@@ -1,12 +1,6 @@
-typedef struct RoundSelectionPhase {
-    uint16_t pc;
-    uint16_t branch;
-    uint16_t return_pc;
-    uint8_t byte_mode;
-    unsigned count;
-    const FixedSpanOpcode *opcodes;
-} RoundSelectionPhase;
+#include "minigame_selection_timing.h"
 
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_ROUND_SELECTION)
 static const FixedSpanOpcode round_selection_b027[] = {
     {0xb027u, 2u, 3u, 0u},
     {0xb029u, 3u, 3u, 0u},
@@ -280,7 +274,7 @@ static const FixedSpanOpcode round_selection_cbcb[] = {
     {0xcbcbu, 1u, 4u, 1u},
 };
 
-static const RoundSelectionPhase round_selection_phases[] = {
+static const MinigameTimingPhase round_selection_phases[] = {
     {0xb027u, 0x0000u, 0x0000u, 0u, sizeof round_selection_b027 / sizeof round_selection_b027[0], round_selection_b027},
     {0xb03eu, 0x0000u, 0x0000u, 1u, sizeof round_selection_b03e / sizeof round_selection_b03e[0], round_selection_b03e},
     {0xb041u, 0x0000u, 0x0000u, 1u, sizeof round_selection_b041 / sizeof round_selection_b041[0], round_selection_b041},
@@ -321,145 +315,8 @@ static const RoundSelectionPhase round_selection_phases[] = {
     {0xcbcbu, 0x0000u, 0xcbccu, 0u, sizeof round_selection_cbcb / sizeof round_selection_cbcb[0], round_selection_cbcb},
 };
 
-typedef struct RoundSelectionProjection {
-    uint16_t index;
-    uint16_t remaining;
-    unsigned scanned;
-} RoundSelectionProjection;
-
-static const RoundSelectionPhase *FindRoundSelectionPhase(uint16_t pc) {
-    for (unsigned i = 0u; i < sizeof round_selection_phases / sizeof round_selection_phases[0]; ++i)
-        if (round_selection_phases[i].pc == pc)
-            return round_selection_phases + i;
-    return NULL;
+const MinigameTimingPhase *Lufia2FindRoundSelectionPhase(uint16_t pc) {
+    return Lufia2FindMinigamePhase(round_selection_phases,
+        sizeof round_selection_phases / sizeof *round_selection_phases, pc);
 }
-
-static uint16_t RoundSelectionWord(const CpuState *cpu, unsigned address) {
-    return cpu->ram[address] | (uint16_t)cpu->ram[address + 1u] << 8;
-}
-
-static bool AppendRoundSelectionPhase(CardScoreClock *clock, uint16_t pc,
-                                        RoundSelectionProjection projection) {
-    const RoundSelectionPhase *phase = FindRoundSelectionPhase(pc);
-    const CpuState *cpu = clock->call.cpu;
-    if (!phase || clock->span.count + phase->count + 1u >= CARD_SCORE_CLOCK_CAPACITY)
-        return false;
-    if (pc == 0xb049u)
-        projection.index = (uint16_t)(RoundSelectionWord(cpu, 0x689cu) * 2u);
-    if (pc == 0xb09bu || pc == 0xb0e0u) {
-        projection.index = 0u;
-        projection.remaining = cpu->A;
-        projection.scanned = 1u;
-    }
-    if (pc == 0xb0a4u || pc == 0xb0e8u) {
-        if (++projection.scanned > 16u)
-            return false;
-        projection.index = (uint16_t)(projection.index + 2u);
-    }
-    if (pc == 0xb0acu)
-        --projection.remaining;
-    for (unsigned i = 0u; i < phase->count; ++i) {
-        const FixedSpanOpcode *op = phase->opcodes + i;
-        unsigned cycles = op->cycles;
-        if (op->pc == 0xb06fu || op->pc == 0xb0b5u || op->pc == 0xb0f2u)
-            cycles += (0x7036u >> 8) != ((0x7036u + projection.index) >> 8);
-        if (op->pc == 0xb0a6u)
-            cycles += (0x7000u >> 8) != ((0x7000u + projection.index) >> 8);
-        CardScoreOpcode(clock, op->pc, op->fetched, cycles, op->data_bytes);
-    }
-    if (phase->return_pc) {
-        clock->returning = true;
-        clock->next = 0x840000u | phase->return_pc;
-    }
-    if (!phase->branch)
-        return true;
-    bool taken;
-    uint16_t target;
-    switch (phase->branch) {
-    case 0xb0aau:
-        taken = ((uint16_t)(RoundSelectionWord(cpu, 0x7000u + projection.index) - 1u) & 0x8000u) != 0u;
-        target = taken ? 0xb0a4u : 0xb0acu;
-        break;
-    case 0xb0adu:
-        taken = !(projection.remaining & 0x8000u);
-        target = taken ? 0xb0a4u : 0xb0afu;
-        break;
-    case 0xb0edu:
-        taken = ((uint16_t)(RoundSelectionWord(cpu, 0x7000u + projection.index) - 1u) & 0x8000u) != 0u;
-        target = taken ? 0xb0e8u : 0xb0efu;
-        break;
-    case 0xcb7bu:
-        taken = RoundSelectionWord(cpu, 0x30u) != 0u;
-        target = taken ? 0xcb73u : 0xcb7du;
-        break;
-    case 0xcb96u:
-        taken = ((uint16_t)(RoundSelectionWord(cpu, 0x22u) - RoundSelectionWord(cpu, 0x71cau)) & 0x8000u) != 0u;
-        target = taken ? 0xcb9du : 0xcb98u;
-        break;
-    case 0xcbc9u:
-        taken = cpu->A == 0u;
-        target = taken ? 0xcbc0u : 0xcbcbu;
-        break;
-    default:
-        return false;
-    }
-    CardScoreOpcode(clock, phase->branch, 2u, taken ? 3u : 2u, 0u);
-    return AppendRoundSelectionPhase(clock, target, projection);
-}
-
-static bool PrepareRoundSelection(CardScoreClock *clock, uint32_t pc) {
-    const CpuState *cpu = clock->call.cpu;
-    clock->span = (FixedSpanClock){0};
-    clock->span.cpu = clock->call.cpu;
-    clock->span.bank = 0x840000u;
-    clock->span.timing = clock->timing;
-    clock->returning = false;
-    clock->next = pc;
-    if (!g_snes || !g_snes->cart || !g_snes->cart->rom ||
-        g_snes->cart->type != CART_LOROM || g_snes->cart->romSize < 0x140000u ||
-        (pc >> 16) != 0x84u || !CardScoreRegistersSupported(cpu))
-        return false;
-    const RoundSelectionPhase *phase = FindRoundSelectionPhase((uint16_t)pc);
-    if (!phase || (pc != 0x84cb64u && cpu->m_flag != phase->byte_mode))
-        return false;
-    const RoundSelectionProjection projection = {cpu->X, cpu->Y, 0u};
-    return AppendRoundSelectionPhase(clock, (uint16_t)pc, projection) &&
-        CardScoreWindowSupported(clock);
-}
-
-static uint8_t RoundSelectionChild(void *context, Lufia2CpuState *state,
-    uint32_t target, uint32_t site, uint8_t frame_size) {
-    CardScoreClock *clock = context;
-    assert(clock->span.index == clock->span.count && !clock->span.remaining);
-    if (!ActorBridgePushedChild(&clock->call, state, target, site, frame_size))
-        return 0u;
-    const uint32_t landing = ActorBridgePushedReturnPc(site, frame_size);
-    if (PrepareRoundSelection(clock, landing))
-        return 1u;
-    clock->call.unwound = (RecompReturn)((int)interp_tier_dispatch_tail(
-        clock->call.cpu, landing, landing, clock->call.frame.entry_s,
-        clock->call.frame.hrv) + 1);
-    return 0u;
-}
-
-static RecompReturn ActorBridgeRoundSelection(CpuState *cpu, uint32_t entry,
-                                             ActorSceneOwnersFunction run) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    CardScoreClock clock = {0};
-    clock.call = (ActorPushedCall){cpu, frame, RECOMP_RETURN_NORMAL};
-    if (cpu->host_return_valid != 2u || !PrepareRoundSelection(&clock, entry))
-        return ActorBridgeFallback(cpu, &frame, entry);
-    const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
-    Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
-    const Lufia2ExecutionResult result = run(&memory, &state, RoundSelectionChild, &clock);
-    if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
-        return (RecompReturn)((int)clock.call.unwound - 1);
-    ActorBridgeStore(cpu, &state);
-    if (result.flow != LUFIA2_EXECUTION_RETURNED)
-        return interp_tier_dispatch_tail(cpu, result.pc, result.pc, frame.entry_s, frame.hrv);
-    BeginFixedSpanOpcode(&clock.span);
-    assert(clock.returning && clock.next == result.pc &&
-        clock.span.index == clock.span.count && !clock.span.remaining);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
-}
+#endif

@@ -3,7 +3,7 @@
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_POKER_PLAYER)
 #include "lufia2/poker.h"
 #include "menu_span_timing.h"
-#include "poker_timed_span.h"
+#include "minigame_timed_span.h"
 #include "poker_timing.h"
 #include "wram_words.h"
 #include "fixed_span_arithmetic.h"
@@ -17,7 +17,7 @@ typedef struct PokerPlayerProjection {
     uint16_t raise;
 } PokerPlayerProjection;
 
-static bool AppendPokerPlayerPhase(PokerTimedSpan *clock, uint16_t pc,
+static bool AppendPokerPlayerPhase(MinigameTimedSpan *clock, uint16_t pc,
                                    PokerPlayerProjection projection) {
     const CpuState *cpu = clock->call.cpu;
     for (;;) {
@@ -69,7 +69,7 @@ static bool AppendPokerPlayerPhase(PokerTimedSpan *clock, uint16_t pc,
     }
 }
 
-static bool PokerPlayerWindowSupported(const PokerTimedSpan *clock) {
+static bool PokerPlayerWindowSupported(const MinigameTimedSpan *clock) {
     CpuState *cpu = clock->call.cpu;
     unsigned budget = 64u;
     for (unsigned i = 0u; i < clock->span.count; ++i) {
@@ -87,9 +87,9 @@ static bool PokerPlayerWindowSupported(const PokerTimedSpan *clock) {
     return Lufia2RuntimeRefreshAligned(cpu);
 }
 
-static bool PreparePokerPlayerClock(PokerTimedSpan *clock, uint32_t pc) {
+static bool PreparePokerPlayerClock(MinigameTimedSpan *clock, uint32_t pc) {
     const CpuState *cpu = clock->call.cpu;
-    Lufia2ResetPokerTimedSpan(clock);
+    Lufia2ResetMinigameTimedSpan(clock);
     if (!cpu->ram || !g_snes || !g_snes->cart || !g_snes->cart->rom ||
         g_snes->cart->type != CART_LOROM || g_snes->cart->romSize < 0x28000u ||
         pc >> 16 != 0x84u || cpu->PB != 0x84u || cpu->emulation ||
@@ -111,16 +111,16 @@ static bool PreparePokerPlayerClock(PokerTimedSpan *clock, uint32_t pc) {
 }
 
 RecompReturn Lufia2TimedPokerPlayer(CpuState *cpu, uint32_t entry) {
-    PokerTimedFunction run;
+    MinigameTimedFunction run;
     switch (entry) {
     case 0x84c028u: run = Lufia2PokerTakePlayerTurn; break;
     case 0x84a607u: run = Lufia2SpecialMenuSendSound; break;
     default: run = NULL; break;
     }
     FixedSpanOpcode opcodes[128u];
-    PokerTimedSpan clock = {.opcodes = opcodes, .capacity = sizeof opcodes / sizeof *opcodes,
+    MinigameTimedSpan clock = {.opcodes = opcodes, .capacity = sizeof opcodes / sizeof *opcodes,
                             .checkpoint = Lufia2FixedSpanArithmeticWait,
                             .prepare = PreparePokerPlayerClock};
-    return Lufia2RunPokerTimedSpan(cpu, entry, run, &clock);
+    return Lufia2RunMinigameTimedSpan(cpu, entry, run, &clock);
 }
 #endif
