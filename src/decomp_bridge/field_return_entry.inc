@@ -15197,6 +15197,51 @@ static bool ResumeDirectFieldColourFade(CpuState *cpu, uint32_t *pc, long *steps
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_WAITS)
+static bool ResumeDirectBootstrapFadeTail(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x80a364u || cpu->S != 0x1ff8u || cpu->PB != 0x80u ||
+        cpu->DB != 0x80u || !cpu->m_flag || cpu->x_flag)
+        return false;
+    const DirectFieldCallFlow text = RunDirectFieldCall(cpu, pc, 0x80a368u, 2u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+    if (text == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (text != DIRECT_FIELD_CALL_NEXT || *pc != 0x80a367u || cpu->S != 0x1ff8u ||
+        interp_owner_crossed(0x1ffau) || !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
+        return false;
+    Interp816 registers = DirectFieldRegisters(cpu, *pc);
+    unsigned offset;
+    if (BoundarySkipsInstruction(&registers) ||
+        !Lufia2DecompPlainRomOpcode(&registers, *pc, 0x60u, 1u, &offset))
+        return false;
+    RunDirectAccountedSpan(cpu, &registers, pc, 0x60u, steps, cap,
+        write_epoch, dynamic_epoch, NULL);
+    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != 0x80a348u || cpu->S != 0x1ffau || !cpu->m_flag ||
+        interp_owner_crossed(0x1fffu))
+        return false;
+    static const MapTailStep tail[] = {
+        {0x80a348u, 0x0001u, 0xa9u, 2u, 2u},
+        {0x80a34au, 0x0622u, 0x1cu, 3u, 6u},
+        {0x80a34du, 0xfa60u, 0x82u, 3u, 4u},
+        {0x809db0u, 0x0000u, 0x28u, 1u, 4u},
+        {0x809db1u, 0x0000u, 0xabu, 1u, 4u},
+        {0x809db2u, 0x0000u, 0x6bu, 1u, 6u},
+    };
+    if (RunDirectMapTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            tail, sizeof tail / sizeof tail[0]))
+        return true;
+    return *pc == 0x838077u && cpu->S == 0x1fffu &&
+        Lufia2DecompRunDirectFieldServices(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+}
+
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS) && \
+    defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+static bool ResumeDirectFieldRegionTail(CpuState *, uint32_t *, long *,
+    long, uint64_t *, uint64_t *, int *);
+#endif
+
 static bool ResumeDirectFieldFadeEpilogue(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t stack = cpu->S;
@@ -15207,7 +15252,20 @@ static bool ResumeDirectFieldFadeEpilogue(CpuState *cpu, uint32_t *pc, long *ste
     const bool menu = stack == 0x1ff8u &&
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ffau) == 0x8eb032u &&
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ffdu) == 0x8380c9u;
-    if (!menu && (stack != 0x1ffbu ||
+    const bool bootstrap = stack == 0x1ff4u && cpu->DB == 0x80u &&
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff6u) == 0x80a363u &&
+        cpu->ram[0x1ff9u] == 0x47u && cpu->ram[0x1ffau] == 0xa3u &&
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffdu) == 0x838076u;
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS) && \
+    defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+    const bool nested = stack == 0x1ff6u && cpu->DB == 0x83u &&
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff8u) == 0x83839eu &&
+        cpu->ram[0x1ffbu] == 0x9du && cpu->ram[0x1ffcu] == 0x82u &&
+        cpu->ram[0x1ffeu] == 0x8eu && cpu->ram[0x1fffu] == 0x80u;
+#else
+    const bool nested = false;
+#endif
+    if (!menu && !bootstrap && !nested && (stack != 0x1ffbu ||
             Lufia2DecompStackLongReturn(cpu->ram + 0x1ffdu) != 0x83b4ffu))
         return false;
 
@@ -15219,12 +15277,12 @@ static bool ResumeDirectFieldFadeEpilogue(CpuState *cpu, uint32_t *pc, long *ste
         {0x838002u, 0x1fffu, 0x4bu, 1u},
         {0x838003u, 0x1ffeu, 0xabu, 1u},
     };
-    const unsigned count = menu ? 2u : sizeof tail / sizeof tail[0];
+    const unsigned count = (menu || bootstrap || nested) ? 2u : sizeof tail / sizeof tail[0];
     for (unsigned index = 0u; index < count; ++index) {
         const uint32_t site = tail[index].site;
         const uint8_t opcode = tail[index].opcode;
         const unsigned length = tail[index].length;
-        const uint16_t expected_stack = menu ? stack + index : tail[index].stack;
+        const uint16_t expected_stack = (menu || bootstrap || nested) ? stack + index : tail[index].stack;
         if (*pc != site || cpu->S != expected_stack || cpu->PB != 0x83u ||
             !DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
             return false;
@@ -15238,6 +15296,27 @@ static bool ResumeDirectFieldFadeEpilogue(CpuState *cpu, uint32_t *pc, long *ste
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS) && \
+    defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
+    if (nested) {
+        if (*pc != 0x83839fu || cpu->S != 0x1ffau ||
+            interp_owner_crossed(0x1ffcu) || !DirectFieldBoundaryReady(cpu, *pc, 1u, *steps, cap))
+            return false;
+        Interp816 registers = DirectFieldRegisters(cpu, *pc);
+        unsigned offset;
+        if (BoundarySkipsInstruction(&registers) ||
+            !Lufia2DecompPlainRomOpcode(&registers, *pc, 0x60u, 1u, &offset))
+            return false;
+        RunDirectAccountedSpan(cpu, &registers, pc, 0x60u, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
+            return true;
+        return *pc == 0x83829eu &&
+            ResumeDirectFieldRegionTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    }
+#endif
+    if (bootstrap)
+        return ResumeDirectBootstrapFadeTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     if (menu) {
         if (*pc != 0x8eb033u || cpu->S != 0x1ffcu)
             return false;
