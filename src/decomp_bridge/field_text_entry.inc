@@ -99,7 +99,8 @@ static bool RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
         (!cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
          !Lufia2DecompIsWramByte((uint32_t)cpu->DB << 16 | 0x125fu)))
         return false;
-    if ((step->site == 0x809d3bu && ((cpu->X > 0xfeu && cpu->X != 0x112u) || (cpu->X & 1u))) ||
+    if ((step->site == 0x809d3bu &&
+         ((cpu->X > 0xfeu && cpu->X != 0x10cu && cpu->X != 0x112u) || (cpu->X & 1u))) ||
         (step->site == 0x809d4cu && !cpu->m_flag) ||
         (step->site == 0x80a812u && cpu->_flag_N) ||
         (step->site == 0x80c0edu && !cpu->_flag_N) ||
