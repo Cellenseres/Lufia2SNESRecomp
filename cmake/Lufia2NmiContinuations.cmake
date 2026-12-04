@@ -1056,6 +1056,7 @@ function(lufia2_add_nmi_continuations target core_root)
         lufia2_battle_tilemap_spans_available(_battle_tilemap_spans)
         if(_battle_tilemap_spans)
             set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_turn_hooks.c"
                 APPEND PROPERTY COMPILE_DEFINITIONS
                     "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_BATTLE_TILEMAP_SPANS=1>")
         endif()
