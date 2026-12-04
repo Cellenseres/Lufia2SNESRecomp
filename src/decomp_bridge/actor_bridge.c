@@ -130,14 +130,6 @@ static bool TargetRecordStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
          pc == 0x81d500u || pc == 0x81d521u || pc == 0x81d52bu || pc == 0x81d531u);
 }
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_ACTION_PARAMETER_STEPS)
-static void ActorBridgeActionParameterStep(CpuState *cpu, uint32_t entry);
-static bool ActionParameterStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
-    return hook == ActorBridgeActionParameterStep &&
-        (pc == 0x85d33du || pc == 0x85d3edu || pc == 0x85d3fdu || pc == 0x85d400u ||
-         pc == 0x85d432u || pc == 0x85d63au);
-}
-#endif
 static bool EventTimerStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 #if defined(LUFIA2_HAVE_NATIVE_EVENT_TIMER_STEPS)
 static void ActorBridgeEventTimerStep(CpuState *cpu, uint32_t entry);
@@ -163,12 +155,6 @@ static bool NativeFadeWaitHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
         if (pc == s_native_fade_wait_pcs[i])
             return true;
     return false;
-}
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS_ROLL_STEPS)
-static void ActorBridgeBattleStatusRoll(CpuState *cpu, uint32_t entry);
-static bool BattleStatusRollHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
-    return (pc == 0x85d40du || pc == 0x85d43fu) && hook == ActorBridgeBattleStatusRoll;
 }
 #endif
 static bool BattleFrameEndsHookOwned(uint32_t pc, void (*hook)(CpuState *, uint32_t));
@@ -3226,9 +3212,6 @@ bool Lufia2BridgeOpcodeWindowSupported(const CpuState *cpu, uint32_t entry, unsi
 #if defined(LUFIA2_HAVE_NATIVE_SCENE_CLAIM_STEPS)
 #include "scene_claim_steps_clock.inc"
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_ACTION_PARAMETER_STEPS)
-#include "action_parameter_steps_clock.inc"
-#endif
 
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_RECORD_STEPS)
 #include "target_record_steps_clock.inc"
@@ -3242,9 +3225,6 @@ bool Lufia2BridgeOpcodeWindowSupported(const CpuState *cpu, uint32_t entry, unsi
 #include "text_print_clock.inc"
 #endif
 
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS_ROLL_STEPS)
-#include "battle_status_roll_clock.inc"
-#endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_COMMAND_INPUT_STEPS)
 #include "command_input_clock.inc"
 #endif
@@ -3288,11 +3268,11 @@ bool Lufia2DecompBattleActionCopyHookOwned(uint32_t pc, InterpPreOpcodeHook hook
 
 bool Lufia2DecompBattleActionParameterHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_ACTION_PARAMETER_STEPS)
-    if (ActionParameterStepHookOwned(pc, hook))
+    if (Lufia2BattleActionParameterHookOwned(pc, hook))
         return true;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS_ROLL_STEPS)
-    return BattleStatusRollHookOwned(pc, hook);
+    return Lufia2BattleStatusRollHookOwned(pc, hook);
 #else
     (void)pc;
     (void)hook;
@@ -4952,8 +4932,8 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
         0x85d33du, 0x85d3edu, 0x85d3fdu, 0x85d400u, 0x85d432u, 0x85d63au};
     for (unsigned i = 0u; i < sizeof action_parameter_entries / sizeof action_parameter_entries[0]; ++i)
         if (Lufia2DecompFrameRangeAllows(action_parameter_entries[i], action_parameter_entries[i] + 1u,
-                ActionParameterStepHookOwned))
-            interp_bridge_set_pre_opcode_hook(action_parameter_entries[i], ActorBridgeActionParameterStep);
+                Lufia2BattleActionParameterHookOwned))
+            interp_bridge_set_pre_opcode_hook(action_parameter_entries[i], Lufia2BattleActionParameterHook);
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_RECORD_STEPS)
@@ -4995,8 +4975,8 @@ void Lufia2DecompInstallFrameReturnHooks(void) {
     static const uint32_t status_roll_entries[] = {0x85d40du, 0x85d43fu};
     for (unsigned i = 0u; i < sizeof status_roll_entries / sizeof status_roll_entries[0]; ++i)
         if (Lufia2DecompFrameRangeAllows(status_roll_entries[i], status_roll_entries[i] + 1u,
-                BattleStatusRollHookOwned))
-            interp_bridge_set_pre_opcode_hook(status_roll_entries[i], ActorBridgeBattleStatusRoll);
+                Lufia2BattleStatusRollHookOwned))
+            interp_bridge_set_pre_opcode_hook(status_roll_entries[i], Lufia2BattleStatusRollHook);
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_FRAME_ENDS_WINDOW)
     if (Lufia2DecompFrameRangeAllows(0x81e570u, 0x81e571u, BattleFrameEndsHookOwned))
