@@ -3,6 +3,9 @@
 
 #include "battle_command_continuation.h"
 #include "field_text_continuation.h"
+#if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
+#include "sprite_loop_runtime.h"
+#endif
 
 static bool Lufia2DecompRunDirectFieldReturn(CpuState *cpu, uint32_t *pc, long *steps, int *result) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
@@ -1722,9 +1725,6 @@ static int RunDirectMenuWindowRequestOpcode(Interp816 *registers, uint32_t site,
 }
 
 #if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
-typedef int (*DirectSpanRunner)(Interp816 *registers, CpuState *cpu, uint32_t site,
-    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first);
-
 static bool RunDirectSpan(CpuState *cpu, uint32_t *pc, uint8_t opcode, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, DirectSpanRunner span) {
     Interp816 registers = DirectFieldRegisters(cpu, *pc);
@@ -3734,7 +3734,12 @@ static DirectFieldCallFlow RunDirectSpriteSlotDraw(CpuState *cpu, uint32_t *pc, 
     return *pc == return_pc ? DIRECT_FIELD_CALL_NEXT : DIRECT_FIELD_CALL_DECLINED;
 }
 
-#include LUFIA2_GENERATED_SPRITE_SLOT_LOOP
+static const SpriteLoopRuntime sprite_loop_runtime = {
+    .finish_wait = FinishDirectWait,
+    .owner_crossed = interp_owner_crossed,
+    .run_span = RunDirectSpriteSlotSpan,
+    .draw_slot = RunDirectSpriteSlotDraw,
+};
 #endif
 
 static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, long *steps,
@@ -3768,7 +3773,7 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
         cap - *steps < 4 || !DirectFieldBoundaryReady(cpu, selection, 10u, *steps, cap) ||
         !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch, RunBattleSpriteSelection))
         return false;
-    if (RunGeneratedSpriteSlotLoop(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+    if (Lufia2RunSpriteSlotLoop(&sprite_loop_runtime, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
     const uint32_t single = 0x858a70u;
     if (*pc != single || cpu->PB != 0x85u || cpu->DB != 0x81u || !cpu->m_flag ||
@@ -3881,7 +3886,7 @@ static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, lon
         !RunDirectSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch,
             RunBattleTilemapSetup))
         return false;
-    if (RunGeneratedSpriteRosterLoop(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+    if (Lufia2RunSpriteRosterLoop(&sprite_loop_runtime, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
     const uint32_t frame_select = 0x00858a78u;
     if (*pc != frame_select || cpu->PB != 0x85u || cpu->DB != 0x81u ||

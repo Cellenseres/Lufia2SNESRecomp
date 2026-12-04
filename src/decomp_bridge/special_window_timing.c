@@ -1,3 +1,12 @@
+#include "special_menu_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SPECIAL_WINDOWS)
+#include "bridge_call_frame.h"
+#include "common_rtl.h"
+#include "cpu_state_adapter.h"
+#include "menu_span_window.h"
+#include "lufia2/special_menu.h"
+
 typedef struct SpecialWindowOpcode {
     FixedSpanOpcode timing;
     uint16_t operand;
@@ -171,10 +180,18 @@ static unsigned SpecialWindowWord(const CpuState *cpu, unsigned address) {
 
 static void SpecialWindowRange(SpecialWindowClock *clock, unsigned start,
     unsigned end, unsigned x, unsigned y, bool branch) {
-    for (unsigned i = 0u; i < sizeof special_window_opcodes / sizeof special_window_opcodes[0]; ++i) {
-        const SpecialWindowOpcode *op = special_window_opcodes + i;
-        if (op->timing.pc < start || op->timing.pc >= end)
-            continue;
+    const unsigned count = sizeof special_window_opcodes / sizeof *special_window_opcodes;
+    unsigned first = 0u;
+    unsigned last = count;
+    while (first < last) {
+        const unsigned mid = first + (last - first) / 2u;
+        if (special_window_opcodes[mid].timing.pc < start)
+            first = mid + 1u;
+        else
+            last = mid;
+    }
+    for (unsigned index = first; index < count && special_window_opcodes[index].timing.pc < end; ++index) {
+        const SpecialWindowOpcode *op = &special_window_opcodes[index];
         assert(clock->span.count < SPECIAL_WINDOW_OPCODE_CAPACITY);
         FixedSpanOpcode timing = op->timing;
         if (op->index) {
@@ -261,29 +278,15 @@ static bool PrepareSpecialWindowClock(SpecialWindowClock *clock, uint32_t pc) {
             SpecialWindowRange(clock, 0xa363u, 0xa369u, 0u, 0u, false);
         } else return false;
     }
-    unsigned budget = 64u;
-    for (unsigned i = 0u; i < clock->span.count; ++i) {
-        const FixedSpanOpcode *op = clock->timing + i;
-        budget += op->fetched * cpu_region_speed(clock->span.bank | op->pc) +
-            op->data_bytes * 8u + (op->cycles - op->fetched - op->data_bytes) * 6u;
-    }
-    budget += 40u * (budget / 1324u + 1u);
-    if (cpu->master_cycles > UINT64_MAX - budget ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, 0x840000u, 0x1ffcu, true, 1363u, budget) ||
-        !g_snes->hdmaBeamOff || g_snes->vPos >= 262u) return false;
-    const unsigned lines = (g_snes->vPos < 225u ? 225u : 262u) - g_snes->vPos;
-    if (lines * 1364u - g_snes->hPos <= budget) return false;
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    return phase < 1364u && (!current || current == cpu->master_cycles);
+    return Lufia2MenuSpanFits(&clock->span, 64u);
 }
 
 static uint8_t SpecialWindowChild(void *context, Lufia2CpuState *state,
     uint32_t target, uint32_t site, uint8_t frame) {
     SpecialWindowClock *clock = context;
     assert(clock->span.index == clock->span.count && !clock->span.remaining);
-    if (!ActorBridgePushedChild(&clock->call, state, target, site, frame)) return 0u;
-    const uint32_t landing = ActorBridgePushedReturnPc(site, frame);
+    if (!Lufia2BridgePushedChild(&clock->call, state, target, site, frame)) return 0u;
+    const uint32_t landing = Lufia2BridgePushedReturnPc(site, frame);
     if (PrepareSpecialWindowClock(clock, landing)) return 1u;
     clock->call.unwound = (RecompReturn)((int)interp_tier_dispatch_tail(
         clock->call.cpu, landing, landing, clock->call.frame.entry_s,
@@ -291,23 +294,24 @@ static uint8_t SpecialWindowChild(void *context, Lufia2CpuState *state,
     return 0u;
 }
 
-static RecompReturn ActorBridgeSpecialWindow(CpuState *cpu, uint32_t entry) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    SpecialWindowClock clock = {0};
+RecompReturn Lufia2TimedSpecialMenuWindow(CpuState *cpu, uint32_t entry) {
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
+    SpecialWindowClock clock;
     clock.call = (ActorPushedCall){cpu, frame, RECOMP_RETURN_NORMAL};
-    if (!PrepareSpecialWindowClock(&clock, entry)) return ActorBridgeFallback(cpu, &frame, entry);
+    if (!PrepareSpecialWindowClock(&clock, entry)) return Lufia2BridgeFallback(cpu, &frame, entry);
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = entry == 0x84a2b3u
         ? Lufia2SpecialMenuPushWindow(&memory, &state, SpecialWindowChild, &clock)
         : entry == 0x84a36au ? Lufia2SpecialMenuDrawWindowRow(&memory, &state)
         : Lufia2SpecialMenuPopWindow(&memory, &state);
     if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
         return (RecompReturn)((int)clock.call.unwound - 1);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     BeginFixedSpanOpcode(&clock.span);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED &&
         clock.span.index == clock.span.count && !clock.span.remaining);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
+#endif

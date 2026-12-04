@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emit sprite-slot continuations from the ROM and reviewed native spans."""
+"""Emit native C for the sprite-slot and roster continuations."""
 
 import argparse
 from pathlib import Path
@@ -27,7 +27,8 @@ ROSTER_SPANS = (
 def emit_loop(code, function_name, spans, branches, *, allow_return_entry=False, max_slots=None):
     first, last_span = spans[0][0], spans[-1][0]
     labels = {target for _, target in branches.values()}
-    lines = [f"static bool {function_name}(CpuState *cpu, uint32_t *pc, long *steps,",
+    lines = [f"bool {function_name}(const SpriteLoopRuntime *runtime, CpuState *cpu,",
+             "    uint32_t *pc, long *steps,",
              "    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {"]
     if allow_return_entry:
         labels.add(last_span)
@@ -56,13 +57,13 @@ def emit_loop(code, function_name, spans, branches, *, allow_return_entry=False,
 
         if start in labels:
             lines.append(f"span_{start:06x}:")
-        lines += ["    if (FinishDirectWait(cpu, *pc, *steps, cap, result))",
+        lines += ["    if (runtime->finish_wait(cpu, *pc, *steps, cap, result))",
                   "        return true;", f"    if (*pc != 0x{start:06x}u)", "        return false;"]
         if runner is None:
             if count != 1 or name != "JSL" or operand != 0x81BD47:
                 raise ValueError(f"Unexpected sprite drawing call at {start:06x}")
             lines += [
-                f"    switch (RunDirectSpriteSlotDraw(cpu, pc, 0x{operand:06x}u,",
+                f"    switch (runtime->draw_slot(cpu, pc, 0x{operand:06x}u,",
                 "            steps, cap, write_epoch, dynamic_epoch, result)) {",
                 "    case DIRECT_FIELD_CALL_FINISHED: return true;",
                 "    case DIRECT_FIELD_CALL_NEXT: break;",
@@ -73,11 +74,11 @@ def emit_loop(code, function_name, spans, branches, *, allow_return_entry=False,
             if start == last_span:
                 if name != "RTL":
                     raise ValueError(f"Expected a long return at {last:06x}")
-                lines += ["    if (interp_owner_crossed(cpu->S + 4u))", "        return false;"]
+                lines += ["    if (runtime->owner_crossed(cpu->S + 4u))", "        return false;"]
                 # Preserve the reviewed budget at the outer return.
                 count = 4
             lines += [
-                f"    if (!RunDirectSpriteSlotSpan(cpu, pc, 0x{code.rom.byte(start):02x}u, {end-start}u, {count}u,",
+                f"    if (!runtime->run_span(cpu, pc, 0x{code.rom.byte(start):02x}u, {end-start}u, {count}u,",
                 f"            steps, cap, write_epoch, dynamic_epoch, {runner}))",
                 "        return false;",
             ]
@@ -86,19 +87,20 @@ def emit_loop(code, function_name, spans, branches, *, allow_return_entry=False,
             lines += [f"    if (*pc == 0x{target:06x}u{budget})", f"        goto span_{target:06x};"]
             if end != spans[index + 1][0]:
                 # An occupied roster slot continues through the regular boundary.
-                lines.append("    return FinishDirectWait(cpu, *pc, *steps, cap, result);")
-    lines += ["    return FinishDirectWait(cpu, *pc, *steps, cap, result);", "}", ""]
+                lines.append("    return runtime->finish_wait(cpu, *pc, *steps, cap, result);")
+    lines += ["    return runtime->finish_wait(cpu, *pc, *steps, cap, result);", "}", ""]
     return "\n".join(lines)
 
 
 def generate(rom):
     code = Code(rom, {"nodes": {}}, ())
-    records = emit_loop(code, "RunGeneratedSpriteSlotLoop", RECORD_SPANS,
+    records = emit_loop(code, "Lufia2RunSpriteSlotLoop", RECORD_SPANS,
                         {0x858B67: (0x10, 0x858BB0), 0x858BB0: (0xD0, 0x858B67)},
                         allow_return_entry=True)
-    roster = emit_loop(code, "RunGeneratedSpriteRosterLoop", ROSTER_SPANS,
+    roster = emit_loop(code, "Lufia2RunSpriteRosterLoop", ROSTER_SPANS,
                        {0x858C3B: (0x10, 0x858C82), 0x858C82: (0xD0, 0x858C3B)}, max_slots=5)
-    return records + "\n" + roster
+    return ('#include "decomp_bridge/sprite_loop_runtime.h"\n'
+            '#include "decomp_bridge/render_timing_spans.h"\n\n' + records + "\n" + roster + "\n")
 
 
 def main():
