@@ -1,3 +1,14 @@
+#include "main_menu_hooks.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
+#include "cpu_state_adapter.h"
+#include "main_menu_clock.h"
+#include "snes/interp_bridge.h"
+#include "lufia2/menu_options_screen.h"
+#include "lufia2/menu_capsule_screen.h"
+#include "lufia2/menu_scenario_items.h"
+#include "lufia2/menu_capsule_selection.h"
+
 typedef Lufia2ExecutionResult (*MainMenuService)(const Lufia2Memory *,
     Lufia2CpuState *, Lufia2PushedChildCall, void *);
 
@@ -65,12 +76,12 @@ static uint8_t MainMenuBridgeChild(void *context, Lufia2CpuState *state,
     MainMenuCall *screen = context;
     MainMenuClock *clock = &screen->clock;
     assert(clock->span.index == clock->span.count && !clock->span.remaining);
-    const uint32_t landing = ActorBridgePushedReturnPc(site, frame_size);
+    const uint32_t landing = Lufia2BridgePushedReturnPc(site, frame_size);
     assert(landing == clock->next);
-    if (!ActorBridgePushedChild(&screen->call, state, target, site, frame_size))
+    if (!Lufia2BridgePushedChild(&screen->call, state, target, site, frame_size))
         return 0u;
     if (MainMenuChildMode(screen->call.cpu, site) &&
-        PrepareMainMenuClock(clock, screen->call.cpu, landing))
+        Lufia2PrepareMainMenuClock(clock, screen->call.cpu, landing))
         return 1u;
     screen->call.unwound = (RecompReturn)((int)interp_tier_dispatch_tail(
         screen->call.cpu, landing, landing, screen->call.frame.entry_s,
@@ -78,49 +89,46 @@ static uint8_t MainMenuBridgeChild(void *context, Lufia2CpuState *state,
     return 0u;
 }
 
-static RecompReturn ActorBridgeMainMenu(CpuState *cpu, uint32_t entry) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
+RecompReturn Lufia2TimedMainMenu(CpuState *cpu, uint32_t entry) {
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
     const MainMenuService service = MainMenuServiceAt(entry);
     MainMenuCall screen;
     screen.call = (ActorPushedCall){cpu, frame, RECOMP_RETURN_NORMAL};
     if (!service || cpu->host_return_valid != 2u ||
-        !PrepareMainMenuClock(&screen.clock, cpu, entry))
-        return ActorBridgeFallback(cpu, &frame, entry);
+        !Lufia2PrepareMainMenuClock(&screen.clock, cpu, entry))
+        return Lufia2BridgeFallback(cpu, &frame, entry);
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite,
         &screen.clock.span, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     state.resume_pc = entry;
     const Lufia2ExecutionResult result = service(&memory, &state,
         MainMenuBridgeChild, &screen);
     if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
         return (RecompReturn)((int)screen.call.unwound - 1);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     BeginFixedSpanOpcode(&screen.clock.span);
     assert(screen.clock.span.index == screen.clock.span.count &&
         !screen.clock.span.remaining && result.pc == screen.clock.next);
     if (result.flow != LUFIA2_EXECUTION_RETURNED)
         return interp_tier_dispatch_tail(cpu, result.pc, result.pc,
             frame.entry_s, frame.hrv);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
 
-static RecompReturn ActorBridgeTimedMenuDispatch(CpuState *cpu) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
+RecompReturn Lufia2TimedMainMenuDispatch(CpuState *cpu, const ActorBridgeFrame *frame) {
     MainMenuClock clock;
-    if (Lufia2DecompMenuDispatchObserved())
-        return ActorBridgeWholeX16(cpu, 0x828028u,
-            Lufia2MenuDispatchInlineTable, 2u);
-    if (!PrepareMainMenuClock(&clock, cpu, 0x828028u))
-        return ActorBridgeFallback(cpu, &frame, 0x828028u);
+    if (!Lufia2PrepareMainMenuClock(&clock, cpu, 0x828028u))
+        return Lufia2BridgeFallback(cpu, frame, 0x828028u);
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite,
         &clock.span, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2MenuDispatchInlineTable(&memory, &state);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     BeginFixedSpanOpcode(&clock.span);
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
     return interp_tier_dispatch_tail(cpu, result.pc, result.pc,
-        frame.entry_s, frame.hrv);
+        frame->entry_s, frame->hrv);
 }
+#endif

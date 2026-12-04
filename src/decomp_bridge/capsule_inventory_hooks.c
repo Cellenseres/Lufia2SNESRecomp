@@ -1,3 +1,14 @@
+#include "main_menu_hooks.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "menu_wram_hdma.h"
+#include "native_opcode_window.h"
+#include "runtime_timing.h"
+
+extern Snes *g_snes;
+
 #include "lufia2/menu_capsule_selection.h"
 
 typedef enum CapsuleBackupPhase {
@@ -118,7 +129,7 @@ static bool PrepareCapsuleBackup(CapsuleBackupClock *clock, CpuState *cpu,
     if ((restore && !Lufia2DecompFrameReturnCpuReady()) ||
         cpu->m_flag != 1u || cpu->x_flag || cpu->host_return_valid != 2u ||
         cpu->S < 0x1f03u || cpu->coprocessor_master_cycles != cpu->master_cycles ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, entry, 0x1ff7u, false, 1363u, 64u) ||
+        !Lufia2BridgeTimedStepWindowSupported(cpu, entry, 0x1ff7u, false, 1363u, 64u) ||
         !g_snes->cart || g_snes->cart->type != CART_LOROM ||
         !g_snes->cart->rom || g_snes->cart->romSize < 0x280000u ||
         g_snes->vPos >= 262u ||
@@ -126,18 +137,16 @@ static bool PrepareCapsuleBackup(CapsuleBackupClock *clock, CpuState *cpu,
         return false;
     /* Maximum original span, including return allowance. */
     const uint64_t work = 1265u * (uint64_t)cpu_region_speed(entry) + 6712u;
-    const uint64_t bound = work + 40u * (work / 1324u + 1u);
+    const uint64_t bound = Lufia2RuntimeBudgetWithRefresh(work);
     if (cpu->master_cycles > UINT64_MAX - bound ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, entry, 0x1ff7u, false, 1363u, bound))
+        !Lufia2BridgeTimedStepWindowSupported(cpu, entry, 0x1ff7u, false, 1363u, bound))
         return false;
-    if (!MenuWramSpanHdmaSafe())
+    if (!Lufia2MenuWramHdmaSafe(g_snes))
         return false;
     const unsigned lines = (g_snes->vPos < 225u ? 225u : 262u) - g_snes->vPos;
     if ((uint64_t)lines * 1364u - g_snes->hPos <= bound)
         return false;
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    if (phase >= 1364u || (current && current != cpu->master_cycles))
+    if (!Lufia2RuntimeRefreshAligned(cpu))
         return false;
     *clock = (CapsuleBackupClock){0};
     clock->span.cpu = cpu;
@@ -148,16 +157,16 @@ static bool PrepareCapsuleBackup(CapsuleBackupClock *clock, CpuState *cpu,
     return true;
 }
 
-static RecompReturn ActorBridgeCapsuleBackup(CpuState *cpu, bool restore) {
+RecompReturn Lufia2TimedCapsuleInventory(CpuState *cpu, bool restore) {
     const uint32_t entry = restore ? 0x82fbc6u : 0x82fba7u;
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
     CapsuleBackupClock clock;
     if (!PrepareCapsuleBackup(&clock, cpu, restore))
-        return ActorBridgeFallback(cpu, &frame, entry);
+        return Lufia2BridgeFallback(cpu, &frame, entry);
     const Lufia2Memory memory = {CapsuleBackupRead, CapsuleBackupWrite,
         &clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     state.resume_pc = entry;
     Lufia2ExecutionResult result;
 #if defined(LUFIA2_MENU_INVENTORY_RESTORE_API)
@@ -166,10 +175,11 @@ static RecompReturn ActorBridgeCapsuleBackup(CpuState *cpu, bool restore) {
     else
 #endif
         result = Lufia2MenuBackupInventory(&memory, &state);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     AdvanceCapsuleBackup(&clock);
     assert(clock.phase == CAPSULE_BACKUP_DONE && !clock.span.remaining &&
         result.flow == LUFIA2_EXECUTION_RETURNED &&
         result.pc == (restore ? 0x82fbe4u : 0x82fbc5u));
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
+#endif

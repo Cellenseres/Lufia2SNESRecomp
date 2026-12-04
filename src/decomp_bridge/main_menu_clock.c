@@ -1,26 +1,12 @@
-enum { MAIN_MENU_CLOCK_CAPACITY = 64u };
+#include "main_menu_clock.h"
 
-typedef enum MainMenuTimingKind {
-    MAIN_MENU_LINEAR, MAIN_MENU_CONDITION, MAIN_MENU_CHILD,
-    MAIN_MENU_INLINE, MAIN_MENU_DISPATCH, MAIN_MENU_RETURN
-} MainMenuTimingKind;
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
+#include "host_events.h"
+#include "menu_wram_hdma.h"
+#include "native_opcode_window.h"
+#include "runtime_timing.h"
 
-typedef struct MainMenuTimingBlock {
-    uint16_t pc, offset, count, final_pc, next, taken;
-    uint8_t modes, kind;
-} MainMenuTimingBlock;
-
-typedef struct MainMenuClock {
-    FixedSpanClock span;
-    FixedSpanOpcode timing[MAIN_MENU_CLOCK_CAPACITY];
-    uint64_t master_bound;
-    uint32_t next;
-    uint16_t dispatch_site, scenario_flags, scenario_remaining;
-    uint8_t scenario_word, scenario_bits, capsule_type;
-    bool returning;
-} MainMenuClock;
-
-#include "main_menu_timing.inc"
+extern Snes *g_snes;
 
 static unsigned MainMenuRamBase(const CpuState *cpu) {
     return cpu->DB == 0x7fu ? 0x10000u : 0u;
@@ -28,18 +14,6 @@ static unsigned MainMenuRamBase(const CpuState *cpu) {
 
 static unsigned MainMenuByte(const CpuState *cpu, unsigned address) {
     return cpu->ram[MainMenuRamBase(cpu) + address];
-}
-
-static const MainMenuTimingBlock *MainMenuBlock(uint16_t pc) {
-    unsigned first = 0u, end = sizeof main_menu_blocks / sizeof main_menu_blocks[0];
-    while (first < end) {
-        const unsigned middle = first + (end - first) / 2u;
-        const MainMenuTimingBlock *block = main_menu_blocks + middle;
-        if (block->pc < pc) first = middle + 1u;
-        else if (block->pc > pc) end = middle;
-        else return block;
-    }
-    return NULL;
 }
 
 static bool MainMenuOpcode(MainMenuClock *clock, FixedSpanOpcode timing) {
@@ -201,12 +175,12 @@ static bool MainMenuDispatch(MainMenuClock *clock, uint16_t *target) {
 
 static bool PlanMainMenu(MainMenuClock *clock, uint16_t entry) {
     const CpuState *cpu = clock->span.cpu;
-    const MainMenuTimingBlock *initial = MainMenuBlock(entry);
+    const MainMenuTimingBlock *initial = Lufia2MainMenuBlock(entry);
     if (entry == 0x8028u) {
         if (cpu->x_flag || Lufia2DecompMenuDispatchObserved())
             return false;
         for (unsigned index = 0u; index < initial->count; ++index)
-            if (!MainMenuOpcode(clock, main_menu_opcodes[initial->offset + index]))
+            if (!MainMenuOpcode(clock, lufia2_main_menu_opcodes[initial->offset + index]))
                 return false;
         return true;
     }
@@ -217,7 +191,7 @@ static bool PlanMainMenu(MainMenuClock *clock, uint16_t entry) {
         clock->capsule_type = (uint8_t)MainMenuByte(cpu, 0x14deu);
     uint16_t pc = entry;
     for (unsigned visited = 0u; visited < MAIN_MENU_CLOCK_CAPACITY; ++visited) {
-        const MainMenuTimingBlock *block = MainMenuBlock(pc);
+        const MainMenuTimingBlock *block = Lufia2MainMenuBlock(pc);
         if (!block)
             return false;
         bool taken = false;
@@ -225,7 +199,7 @@ static bool PlanMainMenu(MainMenuClock *clock, uint16_t entry) {
             !MainMenuCondition(clock, block->final_pc, &taken))
             return false;
         for (unsigned index = 0u; index < block->count; ++index) {
-            FixedSpanOpcode timing = main_menu_opcodes[block->offset + index];
+            FixedSpanOpcode timing = lufia2_main_menu_opcodes[block->offset + index];
             if (block->kind == MAIN_MENU_CONDITION && index + 1u == block->count)
                 timing.cycles = taken ? 3u : 2u;
             if (!MainMenuOpcode(clock, timing))
@@ -248,14 +222,14 @@ static bool PlanMainMenu(MainMenuClock *clock, uint16_t entry) {
     return false;
 }
 
-static bool PrepareMainMenuClock(MainMenuClock *clock, CpuState *cpu,
+bool Lufia2PrepareMainMenuClock(MainMenuClock *clock, CpuState *cpu,
                                   uint32_t entry) {
     if (entry >> 16 != 0x82u || cpu->PB != 0x82u || cpu->D || cpu->_flag_D ||
         cpu->m_flag > 1u || cpu->x_flag > 1u ||
         (cpu->host_return_valid != 2u && cpu->host_return_valid != 3u) ||
         (cpu->DB != 0x83u && cpu->DB != 0x7eu && cpu->DB != 0x7fu) ||
         cpu->coprocessor_master_cycles != cpu->master_cycles ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, entry, 0x1ff7u, true, 1363u, 64u) ||
+        !Lufia2BridgeTimedStepWindowSupported(cpu, entry, 0x1ff7u, true, 1363u, 64u) ||
         !g_snes->cart || g_snes->cart->type != CART_LOROM ||
         !g_snes->cart->rom || g_snes->cart->romSize < 0x280000u ||
         g_snes->vPos >= 262u)
@@ -279,20 +253,19 @@ static bool PrepareMainMenuClock(MainMenuClock *clock, CpuState *cpu,
             return false;
     }
     const uint64_t work = clock->master_bound + (clock->returning ? 64u : 0u);
-    const uint64_t bound = work + 40u * (work / 1324u + 1u);
+    const uint64_t bound = Lufia2RuntimeBudgetWithRefresh(work);
     if (cpu->master_cycles > UINT64_MAX - bound ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, entry, 0x1ff7u, true, 1363u, bound))
+        !Lufia2BridgeTimedStepWindowSupported(cpu, entry, 0x1ff7u, true, 1363u, bound))
         return false;
     if (!g_snes->hdmaBeamOff && g_snes->vPos < 225u) {
         const unsigned fence = g_snes->hPos < 1024u ? 1024u : 1364u;
         if (bound >= fence - g_snes->hPos &&
-            !(entry == 0x82a1d8u && MenuWramSpanHdmaSafe()))
+            !(entry == 0x82a1d8u && Lufia2MenuWramHdmaSafe(g_snes)))
             return false;
     }
     const unsigned lines = (g_snes->vPos < 225u ? 225u : 262u) - g_snes->vPos;
     if ((uint64_t)lines * 1364u - g_snes->hPos <= bound)
         return false;
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    return phase < 1364u && (!current || current == cpu->master_cycles);
+    return Lufia2RuntimeRefreshAligned(cpu);
 }
+#endif

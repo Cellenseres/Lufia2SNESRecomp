@@ -1,4 +1,9 @@
-static const FixedSpanOpcode main_menu_opcodes[] = {
+#include "main_menu_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
+#include <stddef.h>
+
+const FixedSpanOpcode lufia2_main_menu_opcodes[] = {
     {0x8028u, 2u, 3u, 0u},
     {0x802au, 3u, 3u, 0u},
     {0x802du, 1u, 2u, 0u},
@@ -988,3 +993,16 @@ static const MainMenuTimingBlock main_menu_blocks[] = {
     {0xfc6fu, 702u, 1u, 0xfc70u, 0xfc70u, 0x0000u, 1u, MAIN_MENU_RETURN},
     {0xfc71u, 703u, 5u, 0xfc7cu, 0xfc7cu, 0x0000u, 1u, MAIN_MENU_RETURN},
 };
+
+const MainMenuTimingBlock *Lufia2MainMenuBlock(uint16_t pc) {
+    unsigned first = 0u, end = sizeof main_menu_blocks / sizeof main_menu_blocks[0];
+    while (first < end) {
+        const unsigned middle = first + (end - first) / 2u;
+        const MainMenuTimingBlock *block = main_menu_blocks + middle;
+        if (block->pc < pc) first = middle + 1u;
+        else if (block->pc > pc) end = middle;
+        else return block;
+    }
+    return NULL;
+}
+#endif

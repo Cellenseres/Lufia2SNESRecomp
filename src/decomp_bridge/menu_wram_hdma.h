@@ -1,10 +1,15 @@
-static bool MenuWramSpanHdmaSafe(void) {
-    if (g_snes->hdmaBeamOff || g_snes->vPos >= 225u)
+#ifndef LUFIA2_MENU_WRAM_HDMA_H
+#define LUFIA2_MENU_WRAM_HDMA_H
+
+#include "snes/snes.h"
+
+static inline bool Lufia2MenuWramHdmaSafe(const Snes *snes) {
+    if (snes->hdmaBeamOff || snes->vPos >= 225u)
         return true;
-    if (g_snes->dma->hdmaPendingInit)
+    if (snes->dma->hdmaPendingInit)
         return false;
     for (unsigned index = 0u; index < 8u; ++index) {
-        const DmaChannel *channel = g_snes->dma->channel + index;
+        const DmaChannel *channel = snes->dma->channel + index;
         if (!channel->hdmaActive || channel->terminated)
             continue;
         if (channel->fromB || channel->bAdr > 0x3cu ||
@@ -14,3 +19,5 @@ static bool MenuWramSpanHdmaSafe(void) {
     }
     return true;
 }
+
+#endif

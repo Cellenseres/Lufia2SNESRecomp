@@ -105,7 +105,7 @@ extern Snes *g_snes;
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-static RecompReturn ActorBridgeTimedMenuDispatch(CpuState *cpu);
+#include "main_menu_hooks.h"
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && \
     (defined(LUFIA2_HAVE_NATIVE_MEMBER_SCREENS) || defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS))
@@ -14381,7 +14381,10 @@ RecompReturn Lufia2DecompBridge_828028(CpuState *cpu) {
         cpu->S < 0x1f20u || cpu->S > 0x1ffcu)
         return ActorBridgeFallback(cpu,&frame,0x828028u);
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeTimedMenuDispatch(cpu);
+    const ActorBridgeFrame timed_frame = ActorBridgeEnter(cpu);
+    if (!Lufia2DecompMenuDispatchObserved())
+        return Lufia2TimedMainMenuDispatch(cpu, &timed_frame);
+    return ActorBridgeWholeX16(cpu, 0x828028u, Lufia2MenuDispatchInlineTable, 2u);
 #else
     return ActorBridgeWholeX16(cpu,0x828028u,Lufia2MenuDispatchInlineTable,2u);
 #endif
@@ -20272,10 +20275,6 @@ RecompReturn Lufia2DecompBridge_84EFC4(CpuState *cpu) {
 #include "lufia2/menu_capsule_screen.h"
 #include "lufia2/menu_scenario_items.h"
 #include "lufia2/menu_capsule_selection.h"
-#include "menu_wram_hdma.inc"
-#include "main_menu_clock.inc"
-#include "main_menu_bridge.inc"
-#include "capsule_backup_bridge.inc"
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && \
     (defined(LUFIA2_HAVE_NATIVE_MEMBER_SCREENS) || defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS))
@@ -20311,7 +20310,7 @@ RecompReturn Lufia2DecompBridge_82B370(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82A023(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82a023u);
+    return Lufia2TimedMainMenu(cpu, 0x82a023u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82a023u);
@@ -20320,7 +20319,7 @@ RecompReturn Lufia2DecompBridge_82A023(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82A07D(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82a07du);
+    return Lufia2TimedMainMenu(cpu, 0x82a07du);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82a07du);
@@ -20329,7 +20328,7 @@ RecompReturn Lufia2DecompBridge_82A07D(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82A0C7(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82a0c7u);
+    return Lufia2TimedMainMenu(cpu, 0x82a0c7u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82a0c7u);
@@ -20338,7 +20337,7 @@ RecompReturn Lufia2DecompBridge_82A0C7(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82A0E3(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82a0e3u);
+    return Lufia2TimedMainMenu(cpu, 0x82a0e3u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82a0e3u);
@@ -20347,7 +20346,7 @@ RecompReturn Lufia2DecompBridge_82A0E3(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82A88E(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82a88eu);
+    return Lufia2TimedMainMenu(cpu, 0x82a88eu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82a88eu);
@@ -20356,7 +20355,7 @@ RecompReturn Lufia2DecompBridge_82A88E(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82BF13(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82bf13u);
+    return Lufia2TimedMainMenu(cpu, 0x82bf13u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82bf13u);
@@ -20365,7 +20364,7 @@ RecompReturn Lufia2DecompBridge_82BF13(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82BFC5(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82bfc5u);
+    return Lufia2TimedMainMenu(cpu, 0x82bfc5u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82bfc5u);
@@ -20374,7 +20373,7 @@ RecompReturn Lufia2DecompBridge_82BFC5(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82C044(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82c044u);
+    return Lufia2TimedMainMenu(cpu, 0x82c044u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82c044u);
@@ -20383,7 +20382,7 @@ RecompReturn Lufia2DecompBridge_82C044(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82D121(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82d121u);
+    return Lufia2TimedMainMenu(cpu, 0x82d121u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82d121u);
@@ -20392,7 +20391,7 @@ RecompReturn Lufia2DecompBridge_82D121(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82FC3F(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82fc3fu);
+    return Lufia2TimedMainMenu(cpu, 0x82fc3fu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82fc3fu);
@@ -20401,7 +20400,7 @@ RecompReturn Lufia2DecompBridge_82FC3F(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82FBA7(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeCapsuleBackup(cpu, false);
+    return Lufia2TimedCapsuleInventory(cpu, false);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82fba7u);
@@ -20410,7 +20409,7 @@ RecompReturn Lufia2DecompBridge_82FBA7(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82A233(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82a233u);
+    return Lufia2TimedMainMenu(cpu, 0x82a233u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82a233u);
@@ -20419,7 +20418,7 @@ RecompReturn Lufia2DecompBridge_82A233(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82A1D8(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82a1d8u);
+    return Lufia2TimedMainMenu(cpu, 0x82a1d8u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82a1d8u);
@@ -20428,7 +20427,7 @@ RecompReturn Lufia2DecompBridge_82A1D8(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82C170(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82c170u);
+    return Lufia2TimedMainMenu(cpu, 0x82c170u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82c170u);
@@ -20437,7 +20436,7 @@ RecompReturn Lufia2DecompBridge_82C170(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82C0AC(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-    return ActorBridgeMainMenu(cpu, 0x82c0acu);
+    return Lufia2TimedMainMenu(cpu, 0x82c0acu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82c0acu);
@@ -20624,7 +20623,7 @@ RecompReturn Lufia2DecompBridge_81F59B(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_82FBC6(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS) && defined(LUFIA2_MENU_INVENTORY_RESTORE_API)
-    return ActorBridgeCapsuleBackup(cpu, true);
+    return Lufia2TimedCapsuleInventory(cpu, true);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82fbc6u);

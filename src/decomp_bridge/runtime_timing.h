@@ -28,6 +28,11 @@ bool Lufia2RuntimePollRun(CpuState *cpu, uint32_t entry, Lufia2PollIteration ite
                           unsigned fetched, bool opcode_fetch,
                           bool (*owned)(uint32_t, InterpPreOpcodeHook), unsigned last_position);
 
+static inline uint64_t Lufia2RuntimeBudgetWithRefresh(uint64_t clocks) {
+    return clocks + LUFIA2_WRAM_REFRESH_CLOCKS *
+        (clocks / (LUFIA2_SCANLINE_CLOCKS - LUFIA2_WRAM_REFRESH_CLOCKS) + 1u);
+}
+
 static inline bool Lufia2RuntimeRefreshAligned(const CpuState *cpu) {
     uint64_t phase, clock;
     snes_refresh_state_get(&phase, &clock);

@@ -21,7 +21,7 @@ static RecompReturn ActorBridgeMemberDispatch(CpuState *cpu,
              result.pc == 0x82a88eu) && cpu->S == frame->entry_s &&
             cpu_dispatch_has_entry(cpu, result.pc)) {
             cpu->host_return_valid = frame->hrv;
-            return ActorBridgeMainMenu(cpu, result.pc);
+            return Lufia2TimedMainMenu(cpu, result.pc);
         }
 #endif
         return interp_tier_dispatch_tail(cpu, result.pc, result.pc,
