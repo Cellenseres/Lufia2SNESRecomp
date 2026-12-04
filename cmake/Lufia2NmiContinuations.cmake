@@ -5750,6 +5750,13 @@ function(lufia2_add_nmi_continuations target core_root)
                         if(_field_frame_boundaries)
                             string(PREPEND _text
                                 "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_SERVICES 1\nstatic bool Lufia2DecompRunDirectFieldServices(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);\nstatic bool Lufia2DecompRunDirectSchedulerWait(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);\n")
+                            if(_battle_effect_dispatch_steps)
+                                set(_sprite_continuation "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_sprite_continuation.c")
+                                list(APPEND _result "${_sprite_continuation}"
+                                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_sprite_grid.c")
+                                set_property(SOURCE "${_sprite_continuation}" APPEND PROPERTY COMPILE_DEFINITIONS
+                                    "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS=1>")
+                            endif()
                             if(_text_print_steps)
                                 string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_FIELD_TEXT 1\n")
                                 list(APPEND _result

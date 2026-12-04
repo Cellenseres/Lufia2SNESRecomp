@@ -1,3 +1,22 @@
+#include "event_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_EVENT_SLOT_CLOCK)
+#include "bridge_call_frame.h"
+#include "common_rtl.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "lufia2/field.h"
+#include "native_opcode_window.h"
+#include "runtime_timing.h"
+#include "snes/snes.h"
+
+extern Snes *g_snes;
+
+#include "field_scene_hooks.h"
+#include "paired_span_clock.h"
+
+extern int g_interp_apu_driving;
+
 enum {
     EVENT_SLOT_CLOCK_RESERVE = 4096u,
     EVENT_SLOT_BODY_MAX_OPCODES = 117u
@@ -59,14 +78,14 @@ static unsigned PlanEventSlotClocks(const uint8_t timers[8], FixedSpanOpcode *pl
 
 static bool EventSlotClockSupported(const CpuState *cpu) {
     if (cpu != &g_cpu || !cpu->ram || cpu->emulation || cpu->D || cpu->_flag_D ||
-        cpu->PB != 0x80u || !ActorBridgeSystemBank(cpu->DB) ||
+        cpu->PB != 0x80u || (cpu->DB >= 0x40u && (cpu->DB < 0x80u || cpu->DB >= 0xc0u)) ||
         cpu->m_flag != 1u || cpu->x_flag > 1u || cpu->host_return_valid != 3u ||
         cpu->S < 0x1f20u || cpu->S > 0x1ffcu || g_interp_apu_driving ||
         !Lufia2DecompFramePairedCallReady(cpu, 0x80cbaeu) ||
         Lufia2DecompFramePairedReturnPc(cpu, 0x80cbaeu) == UINT32_MAX ||
         cpu->coprocessor_master_cycles != cpu->master_cycles ||
         cpu->master_cycles > UINT64_MAX - EVENT_SLOT_CLOCK_RESERVE ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, 0x80cbaeu, 0x1ffcu,
+        !Lufia2BridgeTimedStepWindowSupported(cpu, 0x80cbaeu, 0x1ffcu,
             false, 1363u, EVENT_SLOT_CLOCK_RESERVE) ||
         !g_snes->apu || !g_snes->hdmaBeamOff || g_snes->dma->hdmaPendingInit ||
         g_snes->vPos >= 262u || !g_snes->cart || !g_snes->cart->rom ||
@@ -76,12 +95,10 @@ static bool EventSlotClockSupported(const CpuState *cpu) {
     const unsigned end_line = g_snes->vPos < 225u ? 225u : 262u;
     if ((end_line - g_snes->vPos) * 1364u - g_snes->hPos < EVENT_SLOT_CLOCK_RESERVE)
         return false;
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    return phase < 1364u && (!current || current == cpu->master_cycles);
+    return Lufia2RuntimeRefreshAligned(cpu);
 }
 
-static RecompReturn ActorBridgeTimedEventSlots(CpuState *cpu) {
+RecompReturn Lufia2TimedEventSlots(CpuState *cpu) {
     FixedSpanOpcode plan[EVENT_SLOT_BODY_MAX_OPCODES];
     const unsigned count = EventSlotClockSupported(cpu)
         ? PlanEventSlotClocks(cpu->ram + 0x1d18cu, plan) : 0u;
@@ -95,15 +112,16 @@ static RecompReturn ActorBridgeTimedEventSlots(CpuState *cpu) {
     PairedSpanClock clock = BeginPairedSpanClock(cpu, 0x80cbaeu, plan, count);
     const Lufia2Memory memory = {PairedSpanRead, PairedSpanWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2FieldEventTimerTick(&memory, &state);
     PreparePairedSpan(&clock);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x80cc25u);
     assert(clock.offset == count && !clock.span.remaining);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     bool return_progress = false;
-    const RecompReturn returned = ReturnTimedLongCallWithProgress(cpu, &frame, 0x80cc25u, &return_progress);
+    const RecompReturn returned = Lufia2BridgeReturnTimedLongCallWithProgress(cpu, &frame, 0x80cc25u, &return_progress);
     Lufia2DecompFramePairedAccountSpan(cpu, 0x80cbaeu, 1u, return_progress);
     assert(cpu->master_cycles - start <= EVENT_SLOT_CLOCK_RESERVE);
     return returned;
 }
+#endif

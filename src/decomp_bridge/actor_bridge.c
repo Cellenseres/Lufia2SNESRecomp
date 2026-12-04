@@ -14,6 +14,7 @@
 #include "bridge_call_frame.h"
 #include "scene_operation_timing.h"
 #include "battle_message_timing.h"
+#include "event_timing.h"
 #include "battle_oam_tile_timing.h"
 #include "cpu_state_adapter.h"
 #include "actor_scene_hooks.h"
@@ -14643,13 +14644,9 @@ RecompReturn Lufia2DecompBridge_858322(CpuState *cpu) {
     return ActorBridgeOwnedCalls(cpu, Lufia2FieldDiagnosticsSaveMenu, 2u);
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_EVENT_SLOT_CLOCK)
-static RecompReturn ActorBridgeTimedEventSlots(CpuState *cpu);
-#endif
-
 RecompReturn Lufia2DecompBridge_CBAE(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_EVENT_SLOT_CLOCK)
-    return ActorBridgeTimedEventSlots(cpu);
+    return Lufia2TimedEventSlots(cpu);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0xcbaeu;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -18286,9 +18283,6 @@ static RecompReturn ActorBridgeTimedWorldMenuIdle(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_CHILD_CLOCK)
 #include "field_child_clock.inc"
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_EVENT_SLOT_CLOCK)
-#include "event_slot_clock.inc"
-#endif
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_REQUEST_CLOCK)
 #include "field_request_clock.inc"
 #endif
@@ -19655,13 +19649,10 @@ RecompReturn Lufia2DecompBridge_86973D(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-#include "event_tail_clock.inc"
-#endif
 
 RecompReturn Lufia2DecompBridge_80D2BB(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedEventTail(cpu, 0x80d2bbu, Lufia2FieldSendEventSound);
+    return Lufia2TimedEventTail(cpu, 0x80d2bbu, Lufia2FieldSendEventSound);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x80d2bbu);
@@ -19670,7 +19661,7 @@ RecompReturn Lufia2DecompBridge_80D2BB(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_80D2E1(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedEventTail(cpu, 0x80d2e1u, Lufia2FieldBranchIfCellType);
+    return Lufia2TimedEventTail(cpu, 0x80d2e1u, Lufia2FieldBranchIfCellType);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x80d2e1u);
@@ -19679,7 +19670,7 @@ RecompReturn Lufia2DecompBridge_80D2E1(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_80D2EE(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedEventTail(cpu, 0x80d2eeu, Lufia2FieldBranchUnlessCellType);
+    return Lufia2TimedEventTail(cpu, 0x80d2eeu, Lufia2FieldBranchUnlessCellType);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x80d2eeu);
@@ -19827,7 +19818,7 @@ RecompReturn Lufia2DecompBridge_8EB550(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_80D5BC(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedEventTail(cpu, 0x80d5bcu, Lufia2FieldRefreshEventParty);
+    return Lufia2TimedEventTail(cpu, 0x80d5bcu, Lufia2FieldRefreshEventParty);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x80d5bcu);
@@ -19836,7 +19827,7 @@ RecompReturn Lufia2DecompBridge_80D5BC(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_80D5EB(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedEventTail(cpu, 0x80d5ebu, Lufia2FieldRefreshEventPartyClearMode);
+    return Lufia2TimedEventTail(cpu, 0x80d5ebu, Lufia2FieldRefreshEventPartyClearMode);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x80d5ebu);
@@ -19845,7 +19836,7 @@ RecompReturn Lufia2DecompBridge_80D5EB(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_80DB9D(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedEventTail(cpu, 0x80db9du, Lufia2FieldCenterEventLayers);
+    return Lufia2TimedEventTail(cpu, 0x80db9du, Lufia2FieldCenterEventLayers);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x80db9du);
@@ -19942,13 +19933,10 @@ RecompReturn Lufia2DecompBridge_809D3E(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_EVENT_REGION_ENTRIES)
-#include "event_region_clock.inc"
-#endif
 
 RecompReturn Lufia2DecompBridge_80D5F2(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_EVENT_REGION_ENTRIES)
-    return ActorBridgeTimedEventRegion(cpu, 0x80d5f2u, Lufia2FieldUpdateConditionalObjectRegion);
+    return Lufia2TimedEventRegion(cpu, 0x80d5f2u, Lufia2FieldUpdateConditionalObjectRegion);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x80d5f2u);
@@ -19957,7 +19945,7 @@ RecompReturn Lufia2DecompBridge_80D5F2(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_80E50B(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_EVENT_REGION_ENTRIES)
-    return ActorBridgeTimedEventRegion(cpu, 0x80e50bu, Lufia2FieldApplyEventAreaTransition);
+    return Lufia2TimedEventRegion(cpu, 0x80e50bu, Lufia2FieldApplyEventAreaTransition);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x80e50bu);

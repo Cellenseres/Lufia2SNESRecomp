@@ -4,7 +4,7 @@
 #include "battle_command_continuation.h"
 #include "field_text_continuation.h"
 #if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
-#include "sprite_loop_runtime.h"
+#include "battle_sprite_continuation.h"
 #endif
 
 static bool Lufia2DecompRunDirectFieldReturn(CpuState *cpu, uint32_t *pc, long *steps, int *result) {
@@ -416,12 +416,12 @@ static bool DirectFieldBoundaryReadyWithHook(const CpuState *cpu, uint32_t site,
 bool Lufia2DecompSelectResumeHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 #endif
 
-static bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
+bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
     long steps, long step_cap) {
     return DirectFieldBoundaryReadyWithHook(cpu, site, length, steps, step_cap, NULL);
 }
 
-static Interp816 DirectFieldRegisters(CpuState *cpu, uint32_t site) {
+Interp816 DirectFieldRegisters(CpuState *cpu, uint32_t site) {
     Interp816 registers = {0};
     sync_cpu_to_interp(cpu, &registers);
     registers.mem = cpu;
@@ -433,7 +433,7 @@ static Interp816 DirectFieldRegisters(CpuState *cpu, uint32_t site) {
     return registers;
 }
 
-static void RunDirectFieldBoundary(CpuState *cpu, Interp816 *registers, uint32_t site,
+void RunDirectFieldBoundary(CpuState *cpu, Interp816 *registers, uint32_t site,
     uint8_t opcode, unsigned expected_cycles, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch,
     int (*run_boundary)(Interp816 *, uint32_t, uint8_t)) {
@@ -460,7 +460,7 @@ static void RunDirectFieldBoundary(CpuState *cpu, Interp816 *registers, uint32_t
     sync_interp_to_cpu(registers, cpu);
 }
 
-static DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
+DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
     uint32_t target, uint8_t frame_size, long *steps, long step_cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     int (*run_boundary)(Interp816 *, uint32_t, uint8_t)) {
@@ -1366,7 +1366,6 @@ static DirectFieldCallFlow RunDirectFieldContactTail(CpuState *cpu, uint32_t *pc
     return DIRECT_FIELD_CALL_HANDOFF;
 }
 
-static bool FinishDirectWait(CpuState *, uint32_t, long, long, int *);
 
 static bool RunDirectFieldContactSelection(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
@@ -1553,7 +1552,7 @@ static bool RunDirectFieldFrameEnd(CpuState *cpu, uint32_t *pc, long *steps, lon
     return false;
 }
 
-static bool FinishDirectWait(CpuState *cpu, uint32_t pc, long steps, long step_cap, int *result) {
+bool FinishDirectWait(CpuState *cpu, uint32_t pc, long steps, long step_cap, int *result) {
     if (steps >= step_cap || !s_lle_master_deadline || cpu->master_cycles < s_lle_master_deadline)
         return false;
 
@@ -1725,7 +1724,7 @@ static int RunDirectMenuWindowRequestOpcode(Interp816 *registers, uint32_t site,
 }
 
 #if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
-static bool RunDirectSpan(CpuState *cpu, uint32_t *pc, uint8_t opcode, long *steps,
+bool RunDirectSpan(CpuState *cpu, uint32_t *pc, uint8_t opcode, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, DirectSpanRunner span) {
     Interp816 registers = DirectFieldRegisters(cpu, *pc);
     const uint64_t saved_coprocessor = cpu->coprocessor_master_cycles;
@@ -3301,698 +3300,14 @@ static bool ResumeDirectBattleEffectDispatch(CpuState *cpu, uint32_t *pc, long *
 }
 #endif
 
+
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_DISPATCH_STEPS)
-static int RunDirectBattleSpriteRebuildCall(Interp816 *registers, uint32_t pc, uint8_t opcode) {
-    return Lufia2DecompRunDirectCallWithWidths(registers, pc, opcode, 0x858a2fu, true, true, false);
+int Lufia2DirectSpriteOwnerCrossed(uint16_t stack_after_return) {
+    return interp_owner_crossed(stack_after_return);
 }
 
-static int RunDirectBattleSpriteModeReturn(Interp816 *registers, uint32_t site, uint8_t opcode) {
-    return Lufia2DecompRunReturn(registers, site, opcode, true, true, false);
-}
-
-static bool ResumeDirectBattleSpriteMode(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint32_t entry = 0x858a2fu;
-    if (*pc != entry || cpu->PB != 0x85u || cpu->DB != 0x81u ||
-        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D || !cpu->ram ||
-        cpu->S < 0x1f03u || cpu->S > 0x1ffcu ||
-        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x819e05u)
-        return false;
-    static const uint8_t signature[] = {0xadu, 0xabu, 0x15u, 0x3au, 0xf0u, 0x37u, 0x3au, 0xf0u, 0x66u, 0x6bu};
-    static const uint8_t lengths[] = {3u, 1u, 2u, 1u, 2u, 1u};
-    static const uint8_t cycles[] = {4u, 2u, 2u, 2u, 2u, 6u};
-    Interp816 registers = DirectFieldRegisters(cpu, entry);
-    unsigned offset;
-    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
-        return false;
-    unsigned position = 0u;
-    for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
-        const uint32_t site = entry + position;
-        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, lengths[index], *steps, cap))
-            return false;
-        const uint8_t opcode = signature[position];
-        if (opcode == 0x6bu && interp_owner_crossed(cpu->S + 3u))
-            return false;
-        const unsigned clocks = cycles[index] + (opcode == 0xf0u && cpu->_flag_Z);
-        registers = DirectFieldRegisters(cpu, site);
-        RunDirectFieldBoundary(cpu, &registers, site, opcode, clocks, steps, write_epoch, dynamic_epoch,
-            opcode == 0x6bu ? RunDirectBattleSpriteModeReturn : Lufia2DecompRunNativeRomControl);
-        *pc = ((uint32_t)registers.k << 16) | registers.pc;
-        ++*steps;
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-        position += lengths[index];
-    }
-    return false;
-}
-
-static int RunDirectBattleSpriteRecordsCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
-    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x858b4bu, true, true, false);
-}
-
-static int RunDirectBattleSpriteRecordDrawOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
-    return Lufia2DecompRunDirectCall(registers, site, opcode, 0x81bd47u, true);
-}
-
-#if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
-static bool RunDirectBattleSpriteTileLoop(CpuState *cpu, uint32_t *pc, long *steps, long cap,
-    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    static const struct {
-        uint16_t address;
-        uint8_t opcode;
-        uint8_t length;
-        uint8_t min_steps;
-        DirectSpanRunner run;
-    } tiles[] = {
-        {0xbd74u, 0xa5u, 32u, 16u, RunBattleSpriteTileRecord},
-        {0xbd94u, 0xe6u, 31u, 16u, RunBattleSpriteTileAdvance},
-        {0xbdb3u, 0xa5u, 15u, 8u, RunBattleSpriteTileFinish},
-        {0xbd70u, 0xa5u, 4u, 2u, RunBattleSpriteTileSetup},
-        {0xbdc2u, 0x86u, 6u, 4u, RunBattleSpriteTileFinish},
-        {0xbd4au, 0x6bu, 1u, 1u, RunBattleSpriteTileFar},
-    };
-    for (;;) {
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-        const uint32_t site = *pc;
-        if (cpu->PB != 0x81u || site >> 16 != 0x81u ||
-            ((site == 0x81bdc2u || site == 0x81bd4au) && interp_owner_crossed(cpu->S + 3u)))
-            return false;
-        unsigned index = 0u;
-        while (index < sizeof tiles / sizeof tiles[0] && (uint16_t)site != tiles[index].address)
-            ++index;
-        if (index == sizeof tiles / sizeof tiles[0] || cap - *steps < tiles[index].min_steps ||
-            !DirectFieldBoundaryReady(cpu, site, tiles[index].length, *steps, cap) ||
-            !RunDirectSpan(cpu, pc, tiles[index].opcode, steps,
-                write_epoch, dynamic_epoch, tiles[index].run))
-            return false;
-    }
-}
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
-static bool RunDirectBattleSpriteTileDraw(CpuState *cpu, uint32_t *pc, long *steps, long cap,
-    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (*pc != 0x81bd47u || cpu->PB != 0x81u || cpu->DB ||
-        !DirectFieldBoundaryReady(cpu, *pc, 3u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0x20u, steps, write_epoch, dynamic_epoch, RunBattleSpriteTileFar))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    if (*pc != 0x81bd4bu || cap - *steps < 25 || !DirectFieldBoundaryReady(cpu, *pc, 41u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch, RunBattleSpriteTileSetup))
-        return false;
-    return RunDirectBattleSpriteTileLoop(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
-}
-
-static int RunDirectBattleSpriteRosterCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
-    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x858c27u, true, true, false);
-}
-
-static int RunDirectBattleSpriteSingleCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
-    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x858bc0u, true, true, false);
-}
-#endif
-
-
-static int RunDirectBattlePartyGridCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
-    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x00858d2eu, true, true, false);
-}
-
-static int RunDirectBattlePartyGridFill(Interp816 *registers, CpuState *cpu, uint32_t pc,
-    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
-    (void)dynamic_epoch;
-    (void)write_epoch;
-    /* Match the scheduler's step count after a port fill. */
-    *tail_steps = 2;
-    return Lufia2RunWramPortFill(registers, cpu, pc, opcode, probe_first);
-}
-
-static int RunDirectBattlePartyGridDrawCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
-    return Lufia2DecompRunDirectCall(registers, site, opcode, 0x81be54u, true);
-}
-
-static int RunDirectBattlePartyGridBlockCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
-    return Lufia2DecompRunDirectCall(registers, site, opcode, 0x81be58u, false);
-}
-
-static int RunDirectBattlePartyGridExitOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
-    return Lufia2DecompRunReturn(registers, site, opcode, true, true, false);
-}
-
-static int RunDirectBattleSpriteRefreshReturnOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
-    return Lufia2DecompRunReturn(registers, site, opcode, false, true, false);
-}
-
-static bool ResumeDirectBattleSpriteRefreshReturn(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t exit_site = 0x00858a95u;
-    const uint32_t caller = cpu->ram && cpu->S <= 0x1ffcu ?
-        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) : 0u;
-    if (*pc != exit_site || cpu->PB != 0x85u || cpu->DB != 0x81u ||
-        !cpu->m_flag || cpu->x_flag || (caller != 0x819e05u && caller != 0x8195abu) ||
-        interp_owner_crossed(cpu->S + 3u) ||
-        !DirectFieldBoundaryReady(cpu, exit_site, 1u, *steps, cap))
-        return false;
-    Interp816 registers = DirectFieldRegisters(cpu, exit_site);
-    unsigned offset;
-    if (!Lufia2DecompPlainRomOpcode(&registers, exit_site, 0x6bu, 1u, &offset))
-        return false;
-    RunDirectFieldBoundary(cpu, &registers, exit_site, 0x6bu, 6u,
-        steps, write_epoch, dynamic_epoch, RunDirectBattlePartyGridExitOpcode);
-    *pc = ((uint32_t)registers.k << 16) | registers.pc;
-    ++*steps;
-    if (caller == 0x8195abu)
-        return FinishDirectWait(cpu, *pc, *steps, cap, result);
-    static const struct {
-        uint32_t site;
-        uint16_t operand;
-        uint8_t opcode;
-        uint8_t length;
-        uint8_t cycles;
-    } requests[] = {
-        {0x00819e06u, 0x00ffu, 0xa9u, 2u, 2u},
-        {0x00819e08u, 0x15aeu, 0x8du, 3u, 4u},
-        {0x00819e0bu, 0x00ffu, 0xa9u, 2u, 2u},
-        {0x00819e0du, 0x12f3u, 0x8fu, 4u, 5u},
-    };
-    for (unsigned index = 0u; index < sizeof requests / sizeof requests[0]; ++index) {
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-        const uint32_t site = requests[index].site;
-        const unsigned length = requests[index].length;
-        if (*pc != site || cpu->PB != 0x81u || cpu->DB != 0x81u || !cpu->m_flag ||
-            !DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
-            return false;
-        Interp816 request = DirectFieldRegisters(cpu, site);
-        unsigned offset;
-        const uint8_t opcode = requests[index].opcode;
-        const Cart *cart = Lufia2DecompPlainRomOpcode(&request, site, opcode, length, &offset);
-        if (!cart)
-            return false;
-        for (unsigned byte = 1u; byte < length; ++byte) {
-            if (cart->rom[offset + byte] != (uint8_t)((uint32_t)requests[index].operand >> (8u * (byte - 1u))))
-                return false;
-        }
-        RunDirectFieldBoundary(cpu, &request, site, opcode, requests[index].cycles,
-            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
-        *pc = ((uint32_t)request.k << 16) | request.pc;
-        ++*steps;
-    }
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t restore_effect_index = 0x00819e11u;
-    if (*pc != restore_effect_index || cpu->PB != 0x81u || cpu->DB != 0x81u ||
-        !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->S > 0x1ffbu ||
-        cpu->ram[cpu->S + 3u] != 0xa6u || cpu->ram[cpu->S + 4u] != 0x8au ||
-        interp_owner_crossed(cpu->S + 4u) ||
-        !DirectFieldBoundaryReady(cpu, restore_effect_index, 1u, *steps, cap))
-        return false;
-    Interp816 return_regs = DirectFieldRegisters(cpu, restore_effect_index);
-    unsigned return_offset;
-    if (!Lufia2DecompPlainRomOpcode(&return_regs, restore_effect_index, 0x7au, 1u, &return_offset))
-        return false;
-    RunDirectFieldBoundary(cpu, &return_regs, restore_effect_index, 0x7au, 5u,
-        steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
-    *pc = ((uint32_t)return_regs.k << 16) | return_regs.pc;
-    ++*steps;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t effect_return = 0x00819e12u;
-    if (*pc != effect_return || !DirectFieldBoundaryReady(cpu, effect_return, 1u, *steps, cap))
-        return false;
-    return_regs = DirectFieldRegisters(cpu, effect_return);
-    if (!Lufia2DecompPlainRomOpcode(&return_regs, effect_return, 0x60u, 1u, &return_offset))
-        return false;
-    RunDirectFieldBoundary(cpu, &return_regs, effect_return, 0x60u, 6u,
-        steps, write_epoch, dynamic_epoch, RunDirectBattleSpriteRefreshReturnOpcode);
-    *pc = ((uint32_t)return_regs.k << 16) | return_regs.pc;
-    ++*steps;
-    return FinishDirectWait(cpu, *pc, *steps, cap, result);
-}
-
-static bool RunDirectBattleTimedTileBlock(CpuState *cpu, uint32_t *pc, long *steps, long cap,
-    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
-    uint8_t caller_bank, uint16_t saved_return) {
-    static const struct {
-        uint32_t site;
-        uint8_t opcode;
-        uint8_t length;
-        uint8_t instructions;
-        DirectSpanRunner span;
-    } tiles[] = {
-        {0x0081be58u, 0x8bu, 24u, 14u, RunBattleTileBlockBoundaries},
-        {0x0081be70u, 0xa5u, 9u, 5u, RunBattleTileBlockColumn},
-        {0x0081be79u, 0xc2u, 23u, 12u, RunBattleTilePair},
-        {0x0081be90u, 0x69u, 21u, 11u, RunBattleTilePairAdvance},
-        {0x0081bea5u, 0x85u, 21u, 11u, RunBattleTileBlockRow},
-        {0x0081bebau, 0xabu, 2u, 2u, RunBattleTileBlockBoundaries},
-    };
-    for (;;) {
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-        const uint32_t site = *pc;
-        const bool at_entry = site == 0x81be58u;
-        if (cpu->PB != 0x81u || cpu->DB != (at_entry ? caller_bank : 0x7eu))
-            return false;
-        if (at_entry || site == 0x81bebau) {
-            const unsigned return_slot = cpu->S + (at_entry ? 1u : 2u);
-            if (!cpu->ram || return_slot >= 0x1fffu || interp_owner_crossed(return_slot + 1u) ||
-                (cpu->ram[return_slot] | (uint16_t)cpu->ram[return_slot + 1u] << 8) != saved_return)
-                return false;
-        }
-        unsigned index = 0u;
-        while (index < sizeof tiles / sizeof tiles[0] && site != tiles[index].site)
-            ++index;
-        if (index == sizeof tiles / sizeof tiles[0] || cap - *steps < tiles[index].instructions ||
-            !DirectFieldBoundaryReady(cpu, site, tiles[index].length, *steps, cap) ||
-            !RunDirectSpan(cpu, pc, tiles[index].opcode, steps,
-                write_epoch, dynamic_epoch, tiles[index].span))
-            return false;
-    }
-}
-
-static bool ResumeDirectBattlePartyGridRecords(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t party_grid_select = 0x00858d4bu;
-    if (*pc != party_grid_select || cpu->PB != 0x85u || cpu->DB != 0x85u ||
-        cap - *steps < 8 ||
-        !DirectFieldBoundaryReady(cpu, party_grid_select, 16u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch,
-            RunBattlePartyGridSetup))
-        return false;
-    const uint32_t slot_check = 0x00858d5bu;
-    const uint32_t slot_advance = 0x00858db5u;
-    for (unsigned slot = 0u; slot < 6u && *pc == slot_check; ++slot) {
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-        if (cpu->PB != 0x85u || cpu->DB != 0x7eu || cap - *steps < 2 ||
-            !DirectFieldBoundaryReady(cpu, slot_check, 5u, *steps, cap) ||
-            !RunDirectSpan(cpu, pc, 0xb9u, steps, write_epoch, dynamic_epoch,
-                RunBattlePartyTilemapSlot))
-            return false;
-        if (*pc == 0x00858d60u) {
-            static const struct {
-                uint32_t site;
-                uint8_t opcode;
-                uint8_t length;
-                uint8_t instructions;
-                DirectSpanRunner span;
-            } record[] = {
-                {0x00858d60u, 0x5au, 32u, 17u, RunBattlePartyTilemapRecord},
-                {0x00858d80u, 0x8fu, 28u, 12u, RunBattlePartyTilemapMultiply},
-                {0x00858d9cu, 0xb9u, 20u, 10u, RunBattlePartyTilemapAttributes},
-            };
-            for (unsigned index = 0u; index < sizeof record / sizeof record[0]; ++index) {
-                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-                    return true;
-                const uint32_t site = record[index].site;
-                if (*pc != site || cpu->PB != 0x85u || cpu->DB != 0x7eu ||
-                    cap - *steps < record[index].instructions ||
-                    !DirectFieldBoundaryReady(cpu, site, record[index].length, *steps, cap) ||
-                    !RunDirectSpan(cpu, pc, record[index].opcode, steps,
-                        write_epoch, dynamic_epoch, record[index].span))
-                    return false;
-            }
-            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-                return true;
-            const uint32_t draw_call = 0x00858db0u;
-            if (*pc != draw_call || cpu->PB != 0x85u || cpu->DB != 0x7eu ||
-                !cpu->m_flag || cpu->x_flag || !lle_yield_bounce_enabled())
-                return false;
-            const DirectFieldCallFlow draw = RunDirectFieldCall(cpu, pc, 0x0081be54u, 3u,
-                steps, cap, write_epoch, dynamic_epoch, result, RunDirectBattlePartyGridDrawCall);
-            if (draw == DIRECT_FIELD_CALL_FINISHED ||
-                FinishDirectWait(cpu, *pc, *steps, cap, result))
-                return true;
-            if (draw == DIRECT_FIELD_CALL_HANDOFF) {
-                const uint32_t draw_entry = 0x0081be54u;
-                if (draw != DIRECT_FIELD_CALL_HANDOFF || *pc != draw_entry ||
-                    cpu->PB != 0x81u || cpu->DB != 0x7eu)
-                    return false;
-                const DirectFieldCallFlow block = RunDirectFieldCall(cpu, pc, 0x0081be58u, 2u,
-                    steps, cap, write_epoch, dynamic_epoch, result, RunDirectBattlePartyGridBlockCall);
-                if (block == DIRECT_FIELD_CALL_FINISHED ||
-                    FinishDirectWait(cpu, *pc, *steps, cap, result))
-                    return true;
-                const bool timed_block = block == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x0081be58u;
-                if (timed_block &&
-                    RunDirectBattleTimedTileBlock(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                        result, 0x7eu, 0xbe56u))
-                    return true;
-                const uint32_t tile_block_return = 0x0081be57u;
-                if ((!timed_block && block != DIRECT_FIELD_CALL_NEXT) || *pc != tile_block_return ||
-                    cpu->PB != 0x81u || cpu->DB != 0x7eu || interp_owner_crossed(cpu->S + 3u) ||
-                    !DirectFieldBoundaryReady(cpu, tile_block_return, 1u, *steps, cap) ||
-                    !RunDirectSpan(cpu, pc, 0x6bu, steps, write_epoch, dynamic_epoch,
-                        RunBattleSpriteTileFar))
-                    return false;
-                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-                    return true;
-            } else if (draw != DIRECT_FIELD_CALL_NEXT || *pc != 0x00858db4u) {
-                return false;
-            } else {
-                cpu->PB = (uint8_t)(*pc >> 16);
-            }
-            const uint32_t restore_slot_index = 0x00858db4u;
-            if (*pc != restore_slot_index || cpu->PB != 0x85u || cpu->DB != 0x7eu ||
-                cpu->x_flag || cpu->S > 0x1ffdu || interp_owner_crossed(cpu->S + 2u) ||
-                !DirectFieldBoundaryReady(cpu, restore_slot_index, 1u, *steps, cap))
-                return false;
-            Interp816 registers = DirectFieldRegisters(cpu, restore_slot_index);
-            unsigned offset;
-            if (!Lufia2DecompPlainRomOpcode(&registers, restore_slot_index, 0x7au, 1u, &offset))
-                return false;
-            RunDirectFieldBoundary(cpu, &registers, restore_slot_index, 0x7au, 5u,
-                steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
-            *pc = ((uint32_t)registers.k << 16) | registers.pc;
-            ++*steps;
-        }
-        if (*pc != slot_advance)
-            break;
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-        if (cap - *steps < 8 ||
-            !DirectFieldBoundaryReady(cpu, slot_advance, 14u, *steps, cap) ||
-            !RunDirectSpan(cpu, pc, 0xc2u, steps, write_epoch, dynamic_epoch,
-                RunBattlePartyTilemapSlot))
-            return false;
-    }
-
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t party_grid_return = 0x00858dc3u;
-    if (*pc != party_grid_return || cpu->PB != 0x85u ||
-        (cpu->DB != 0x85u && cpu->DB != 0x7eu) ||
-        cap - *steps < 2 || interp_owner_crossed(cpu->S + 4u) ||
-        !DirectFieldBoundaryReady(cpu, party_grid_return, 2u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0xabu, steps, write_epoch, dynamic_epoch,
-            RunBattleTilemapReturn))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t empty_grid_skip = 0x00858a81u;
-    if (*pc != empty_grid_skip || cpu->PB != 0x85u || cpu->DB != 0x81u ||
-        !DirectFieldBoundaryReady(cpu, empty_grid_skip, 2u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0x80u, steps, write_epoch, dynamic_epoch,
-            RunBattleSpriteSelection))
-        return false;
-    return ResumeDirectBattleSpriteRefreshReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
-}
-
-#if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
-static bool RunDirectSpriteSlotSpan(CpuState *cpu, uint32_t *pc, uint8_t opcode,
-    unsigned length, long min_steps, long *steps, long cap, uint64_t *write_epoch,
-    uint64_t *dynamic_epoch, DirectSpanRunner runner) {
-    return cpu->PB == 0x85u && !cpu->DB && cap - *steps >= min_steps &&
-        DirectFieldBoundaryReady(cpu, *pc, length, *steps, cap) &&
-        RunDirectSpan(cpu, pc, opcode, steps, write_epoch, dynamic_epoch, runner);
-}
-
-static DirectFieldCallFlow RunDirectSpriteSlotDraw(CpuState *cpu, uint32_t *pc, uint32_t target,
-    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (cpu->PB != 0x85u || cpu->DB || !cpu->m_flag || cpu->x_flag || !lle_yield_bounce_enabled())
-        return DIRECT_FIELD_CALL_DECLINED;
-    const uint32_t return_pc = *pc + 4u;
-    const DirectFieldCallFlow flow = RunDirectFieldCall(cpu, pc, target, 3u,
-        steps, cap, write_epoch, dynamic_epoch, result, RunDirectBattleSpriteRecordDrawOpcode);
-    if (flow == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return DIRECT_FIELD_CALL_FINISHED;
-    if (flow == DIRECT_FIELD_CALL_HANDOFF) {
-        if (RunDirectBattleSpriteTileDraw(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-            return DIRECT_FIELD_CALL_FINISHED;
-    } else if (flow == DIRECT_FIELD_CALL_NEXT && *pc == return_pc) {
-        cpu->PB = (uint8_t)(return_pc >> 16);
-    } else {
-        return DIRECT_FIELD_CALL_DECLINED;
-    }
-    return *pc == return_pc ? DIRECT_FIELD_CALL_NEXT : DIRECT_FIELD_CALL_DECLINED;
-}
-
-static const SpriteLoopRuntime sprite_loop_runtime = {
-    .finish_wait = FinishDirectWait,
-    .owner_crossed = interp_owner_crossed,
-    .run_span = RunDirectSpriteSlotSpan,
-    .draw_slot = RunDirectSpriteSlotDraw,
-};
-#endif
-
-static bool ResumeDirectBattleSpriteRecordsCall(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint32_t site = 0x858a6cu;
-    if (*pc != site || cpu->PB != 0x85u || cpu->DB != 0x81u || !cpu->m_flag ||
-        cpu->x_flag || !DirectFieldBoundaryReady(cpu, site, 4u, *steps, cap))
-        return false;
-    Interp816 registers = DirectFieldRegisters(cpu, site);
-    unsigned offset;
-    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x22u, 4u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x4bu ||
-        cart->rom[offset + 2u] != 0x8bu || cart->rom[offset + 3u] != 0x85u)
-        return false;
-    RunDirectFieldBoundary(cpu, &registers, site, 0x22u, 8u, steps, write_epoch, dynamic_epoch,
-        RunDirectBattleSpriteRecordsCall);
-    *pc = ((uint32_t)registers.k << 16) | registers.pc;
-    ++*steps;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-#if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
-    const uint32_t entry = 0x858b4bu;
-    if (*pc != entry || cpu->PB != 0x85u || cpu->DB != 0x81u ||
-        cap - *steps < 10 || !DirectFieldBoundaryReady(cpu, entry, 18u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch, RunBattleTilemapSetup))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t selection = 0x858b5du;
-    if (*pc != selection || cpu->PB != 0x85u || cpu->DB ||
-        cap - *steps < 4 || !DirectFieldBoundaryReady(cpu, selection, 10u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch, RunBattleSpriteSelection))
-        return false;
-    if (Lufia2RunSpriteSlotLoop(&sprite_loop_runtime, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-        return true;
-    const uint32_t single = 0x858a70u;
-    if (*pc != single || cpu->PB != 0x85u || cpu->DB != 0x81u || !cpu->m_flag ||
-        cpu->x_flag || !DirectFieldBoundaryReady(cpu, single, 4u, *steps, cap))
-        return false;
-    Interp816 single_registers = DirectFieldRegisters(cpu, single);
-    Interp816 called = single_registers;
-    called.sp -= 3u;
-    called.pc = 0x8bc0u;
-    if (!Lufia2DecompNeedsTimedCall(single, 0x858bc0u, &called))
-        return false;
-    unsigned single_offset;
-    const Cart *single_cart = Lufia2DecompPlainRomOpcode(&single_registers, single, 0x22u, 4u, &single_offset);
-    if (!single_cart || single_cart->rom[single_offset + 1u] != 0xc0u ||
-        single_cart->rom[single_offset + 2u] != 0x8bu || single_cart->rom[single_offset + 3u] != 0x85u)
-        return false;
-    RunDirectFieldBoundary(cpu, &single_registers, single, 0x22u, 8u, steps, write_epoch, dynamic_epoch,
-        RunDirectBattleSpriteSingleCall);
-    *pc = ((uint32_t)single_registers.k << 16) | single_registers.pc;
-    ++*steps;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t setup = 0x858bc0u;
-    if (*pc != setup || cpu->PB != 0x85u || cpu->DB != 0x81u || cap - *steps < 7 ||
-        !DirectFieldBoundaryReady(cpu, setup, 13u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch,
-            RunBattleTilemapSetup))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t select = 0x858bcdu;
-    if (*pc != select || cpu->PB != 0x85u || cpu->DB || cap - *steps < 4 ||
-        !DirectFieldBoundaryReady(cpu, select, 10u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch,
-            RunBattleSingleSpriteStart))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t layout_entry = 0x858bd7u;
-    if (*pc != layout_entry || cpu->PB != 0x85u || cpu->DB || cap - *steps < 16 ||
-        !DirectFieldBoundaryReady(cpu, layout_entry, 32u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0x7bu, steps, write_epoch, dynamic_epoch,
-            RunBattleTilemapLayout))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t style = 0x858bf7u;
-    if (*pc != style || cpu->PB != 0x85u || cpu->DB || cap - *steps < 12 ||
-        !DirectFieldBoundaryReady(cpu, style, 27u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch,
-            RunBattleTilemapFixedStyle))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t tile_select = 0x858c12u;
-    if (*pc != tile_select || cpu->PB != 0x85u || cpu->DB || cap - *steps < 3 ||
-        !DirectFieldBoundaryReady(cpu, tile_select, 6u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0xa5u, steps, write_epoch, dynamic_epoch,
-            RunBattleTilemapSelect))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t tile_call = 0x858c18u;
-    if (*pc != tile_call || cpu->PB != 0x85u || cpu->DB ||
-        !cpu->m_flag || cpu->x_flag || !lle_yield_bounce_enabled())
-        return false;
-    const DirectFieldCallFlow single_draw = RunDirectFieldCall(cpu, pc, 0x81bd47u, 3u,
-        steps, cap, write_epoch, dynamic_epoch, result, RunDirectBattleSpriteRecordDrawOpcode);
-    if (single_draw == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    if (single_draw == DIRECT_FIELD_CALL_HANDOFF) {
-        if (RunDirectBattleSpriteTileDraw(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-            return true;
-    } else if (single_draw != DIRECT_FIELD_CALL_NEXT || *pc != 0x858c1cu) {
-        return false;
-    } else {
-        cpu->PB = (uint8_t)(*pc >> 16);
-    }
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t skip = 0x858c1cu;
-    if (*pc != skip || cpu->PB != 0x85u || cpu->DB ||
-        !DirectFieldBoundaryReady(cpu, skip, 2u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0x80u, steps, write_epoch, dynamic_epoch,
-            RunBattleTilemapSelect))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t publish_entry = 0x858c22u;
-    if (*pc != publish_entry || cpu->PB != 0x85u || cpu->DB || cap - *steps < 3 ||
-        interp_owner_crossed(cpu->S + 4u) ||
-        !DirectFieldBoundaryReady(cpu, publish_entry, 5u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0x8du, steps, write_epoch, dynamic_epoch,
-            RunBattleTilemapReturn))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t roster_call = 0x858a74u;
-    if (*pc != roster_call || cpu->PB != 0x85u || cpu->DB != 0x81u ||
-        !cpu->m_flag || cpu->x_flag || !lle_yield_bounce_enabled())
-        return false;
-    const DirectFieldCallFlow roster = RunDirectFieldCall(cpu, pc, 0x858c27u, 3u,
-        steps, cap, write_epoch, dynamic_epoch, result, RunDirectBattleSpriteRosterCall);
-    if (roster == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t roster_setup = 0x858c27u;
-    if (roster != DIRECT_FIELD_CALL_HANDOFF || *pc != roster_setup || cpu->PB != 0x85u ||
-        cpu->DB != 0x81u || cap - *steps < 10 ||
-        !DirectFieldBoundaryReady(cpu, roster_setup, 20u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch,
-            RunBattleTilemapSetup))
-        return false;
-    if (Lufia2RunSpriteRosterLoop(&sprite_loop_runtime, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-        return true;
-    const uint32_t frame_select = 0x00858a78u;
-    if (*pc != frame_select || cpu->PB != 0x85u || cpu->DB != 0x81u ||
-        cap - *steps < 2 ||
-        !DirectFieldBoundaryReady(cpu, frame_select, 5u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0xadu, steps, write_epoch, dynamic_epoch,
-            RunBattleSpriteSelection))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t party_grid_call = 0x00858a7du;
-    if (*pc != party_grid_call || cpu->PB != 0x85u || cpu->DB != 0x81u ||
-        !cpu->m_flag || cpu->x_flag || !lle_yield_bounce_enabled())
-        return false;
-    const DirectFieldCallFlow party_grid = RunDirectFieldCall(cpu, pc, 0x00858d2eu, 3u,
-        steps, cap, write_epoch, dynamic_epoch, result, RunDirectBattlePartyGridCall);
-    if (party_grid == DIRECT_FIELD_CALL_FINISHED ||
-        FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    const uint32_t party_grid_setup = 0x00858d2eu;
-    if (party_grid != DIRECT_FIELD_CALL_HANDOFF || *pc != party_grid_setup ||
-        cpu->PB != 0x85u || cpu->DB != 0x81u || cap - *steps < 9 ||
-        !DirectFieldBoundaryReady(cpu, party_grid_setup, 20u, *steps, cap) ||
-        !RunDirectSpan(cpu, pc, 0x8bu, steps, write_epoch, dynamic_epoch,
-            RunBattlePartyGridSetup))
-        return false;
-    const uint32_t party_grid_fill = 0x00858d42u;
-    while (*pc == party_grid_fill) {
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-        if (!DirectFieldBoundaryReady(cpu, party_grid_fill, 9u, *steps, cap) ||
-            !RunDirectSpan(cpu, pc, 0x9cu, steps, write_epoch, dynamic_epoch,
-                RunDirectBattlePartyGridFill))
-            return false;
-    }
-    return ResumeDirectBattlePartyGridRecords(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
-#else
-    return false;
-#endif
-}
-
-static bool ResumeDirectBattleSpriteRebuild(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (*pc != 0x819df6u || cpu->PB != 0x81u || cpu->DB != 0x81u ||
-        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D || !cpu->ram ||
-        cpu->S < 0x1f03u || cpu->S > 0x1ffcu ||
-        cpu->ram[cpu->S + 1u] != 0xa6u || cpu->ram[cpu->S + 2u] != 0x8au)
-        return false;
-    static const struct {
-        uint32_t site;
-        uint16_t operand;
-        uint8_t opcode;
-        uint8_t length;
-        uint8_t cycles;
-    } rebuild[] = {
-        {0x819df6u, 0xc3u, 0xa7u, 2u, 6u},
-        {0x819df8u, 0x20u, 0xc2u, 2u, 3u},
-        {0x819dfau, 0xc3u, 0xe6u, 2u, 7u},
-        {0x819dfcu, 0x20u, 0xe2u, 2u, 3u},
-        {0x819dfeu, 0x00u, 0x5au, 1u, 4u},
-        {0x819dffu, 0x15abu, 0x8du, 3u, 4u},
-    };
-    for (unsigned index = 0u; index < sizeof rebuild / sizeof rebuild[0]; ++index) {
-        const uint32_t site = rebuild[index].site;
-        const unsigned length = rebuild[index].length;
-        if (*pc != site || !DirectFieldBoundaryReady(cpu, site, length, *steps, cap))
-            return false;
-        Interp816 registers = DirectFieldRegisters(cpu, site);
-        unsigned offset;
-        const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, rebuild[index].opcode, length, &offset);
-        if (!cart)
-            return false;
-        if (index == 0u) {
-            const uint32_t address = (uint32_t)cpu->ram[0xc5u] << 16 |
-                (uint16_t)cpu->ram[0xc4u] << 8 | cpu->ram[0xc3u];
-            if (!Lufia2DecompIsLoRomDataByte(cart, address))
-                return false;
-        }
-        for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(rebuild[index].operand >> (8u * (byte - 1u))))
-                return false;
-        RunDirectFieldBoundary(cpu, &registers, site, rebuild[index].opcode, rebuild[index].cycles,
-            steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
-        *pc = ((uint32_t)registers.k << 16) | registers.pc;
-        ++*steps;
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-    }
-    const uint32_t call = 0x819e02u;
-    if (*pc != call || !DirectFieldBoundaryReady(cpu, call, 4u, *steps, cap))
-        return false;
-    Interp816 registers = DirectFieldRegisters(cpu, call);
-    unsigned offset;
-    const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, call, 0x22u, 4u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x2fu ||
-        cart->rom[offset + 2u] != 0x8au || cart->rom[offset + 3u] != 0x85u)
-        return false;
-    RunDirectFieldBoundary(cpu, &registers, call, 0x22u, 8u, steps, write_epoch, dynamic_epoch,
-        RunDirectBattleSpriteRebuildCall);
-    *pc = ((uint32_t)registers.k << 16) | registers.pc;
-    ++*steps;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    if (ResumeDirectBattleSpriteMode(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-        return true;
-    return ResumeDirectBattleSpriteRecordsCall(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+int Lufia2DirectSpriteBounceEnabled(void) {
+    return lle_yield_bounce_enabled();
 }
 #endif
 
@@ -4101,7 +3416,7 @@ static bool ResumeDirectBattleEffectCommand(CpuState *cpu, uint32_t *pc, long *s
                 return true;
 #endif
             if (*pc == 0x819df6u) {
-                if (ResumeDirectBattleSpriteRebuild(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                if (Lufia2ResumeBattleSpriteRebuild(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                     return true;
                 if (*pc == site)
                     continue;
@@ -9720,7 +9035,7 @@ static bool ResumeDirectBattleDisplayCommandEntry(CpuState *cpu, uint32_t *pc, l
         return true;
     while (*pc >= 0x858a51u && *pc < 0x858a5au) {
         if (*pc == 0x858a51u && DirectFieldBoundaryReady(cpu, *pc, 9u, *steps, cap) &&
-            RunDirectSpan(cpu, pc, 0x9cu, steps, write_epoch, dynamic_epoch, RunDirectBattlePartyGridFill)) {
+            RunDirectSpan(cpu, pc, 0x9cu, steps, write_epoch, dynamic_epoch, Lufia2RunBattlePartyGridFill)) {
             if (FinishDirectWait(cpu, *pc, *steps, cap, result))
                 return true;
             continue;
@@ -9759,7 +9074,7 @@ static bool ResumeDirectBattleDisplayCommandEntry(CpuState *cpu, uint32_t *pc, l
         if (FinishDirectWait(cpu, *pc, *steps, cap, result))
             return true;
     }
-    if (ResumeDirectBattleSpriteRecordsCall(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+    if (Lufia2ResumeBattleSpriteRecords(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
     if (*pc != 0x8195acu || cpu->S != stack - 2u)
         return false;
@@ -11322,7 +10637,7 @@ static const BattleCommandContinuation battle_command_runtime = {
     .resume_presentation = ResumeDirectBattlePresentationReturn,
     .resume_upkeep = ResumeDirectBattleFrameUpkeep,
     .run_queue_rows = RunDirectBattleQueueRows,
-    .run_tile_block = RunDirectBattleTimedTileBlock,
+    .run_tile_block = Lufia2RunBattleTimedTileBlock,
     .resume_command_draw = ResumeDirectBattleCommandDraw,
     .boundary_ready = DirectFieldBoundaryReadyWithHook,
     .owns_multiply = Lufia2DecompBattleMultiplyHookOwned,
