@@ -91,7 +91,7 @@ static bool FieldTickClockSupported(const CpuState *cpu, unsigned reserve, uint3
         cpu->master_cycles > UINT64_MAX - reserve ||
         !ActorBridgeTimedStepSupportedWindow(cpu, 0x809c72u, 0x1ffcu,
             false, 1363u, reserve) ||
-        !g_snes->apu || (!g_snes->hdmaBeamOff && ActorBridgeHdmaMayTransfer()) ||
+        !g_snes->apu || (!g_snes->hdmaBeamOff && Lufia2BridgeHdmaMayTransfer()) ||
         g_snes->dma->hdmaPendingInit ||
         g_snes->vPos >= 262u || !g_snes->cart || !g_snes->cart->rom ||
         g_snes->cart->type != CART_LOROM || g_snes->cart->romSize < (end & 0xffffu) - 0x8000u ||
