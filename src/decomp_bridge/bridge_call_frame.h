@@ -20,6 +20,9 @@ uint32_t Lufia2BridgePushedReturnPc(uint32_t site, uint8_t frame_size);
 uint8_t Lufia2BridgePushedChild(void *context, struct Lufia2CpuState *state,
     uint32_t target, uint32_t site, uint8_t frame_size);
 
+uint8_t Lufia2BridgeEffectEngineChild(void *context, struct Lufia2CpuState *state,
+    uint32_t target, uint32_t site, uint8_t frame_size);
+
 RecompReturn Lufia2BridgeReturnTimedMenuCall(CpuState *cpu, const ActorBridgeFrame *frame, uint32_t source);
 RecompReturn Lufia2BridgeReturnTimedMenuCallWithProgress(CpuState *cpu, const ActorBridgeFrame *frame,
     uint32_t source, bool *progress);

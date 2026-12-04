@@ -13,6 +13,8 @@
 #include "card_score_timing.h"
 #include "bridge_call_frame.h"
 #include "scene_operation_timing.h"
+#include "battle_message_timing.h"
+#include "battle_oam_tile_timing.h"
 #include "cpu_state_adapter.h"
 #include "actor_scene_hooks.h"
 #include "card_table_round.h"
@@ -95,7 +97,6 @@
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
 #include "snes/dma.h"
 #include "snesrecomp_platform/beam_clock.h"
-static RecompReturn ActorBridgeTimedMessageCopy(CpuState *cpu);
 #include "common_cpu_infra.h"
 #include "decomp_bridge/frame_returns.h"
 #include "decomp_bridge/frame_return_timing.h"
@@ -166,20 +167,14 @@ static bool NativeFadeWaitHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_MULTIPLY_WINDOW)
 #endif
-static RecompReturn ActorBridgeTimedBattleLeaf(CpuState *cpu, uint32_t entry);
-static RecompReturn ActorBridgeTimedBattleSprites(CpuState *cpu, bool parent);
-static RecompReturn ActorBridgeTimedActionWork(CpuState *cpu, unsigned kind);
-static RecompReturn ActorBridgeTimedActionRecord(CpuState *cpu, unsigned kind);
 #endif
 
 static uint8_t ActorBridgeRead(void *context, uint32_t address) {
-    return cpu_read8(
-        (CpuState *)context, (uint8)(address >> 16), (uint16)address);
+    return Lufia2BridgeReadByte(context, address);
 }
 
 static void ActorBridgeWrite(void *context, uint32_t address, uint8_t value) {
-    cpu_write8(
-        (CpuState *)context, (uint8)(address >> 16), (uint16)address, value);
+    Lufia2BridgeWriteByte(context, address, value);
 }
 
 /* Same paired-return capture as a generated prologue. */
@@ -688,7 +683,7 @@ RecompReturn Lufia2DecompBridge_B54A(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_B5A3(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
-    return ActorBridgeTimedBattleSprites(cpu, false);
+    return Lufia2TimedBattleSprites(cpu, false);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, 0x81b5a3u);
@@ -729,7 +724,7 @@ RecompReturn Lufia2DecompBridge_C5CF(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_BE58(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
-    return ActorBridgeTimedBattleLeaf(cpu, 0x81be58u);
+    return Lufia2TimedBattleLeaf(cpu, 0x81be58u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81be58u);
@@ -2337,7 +2332,7 @@ RecompReturn Lufia2DecompBridge_EC81(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_B705(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
-    return ActorBridgeTimedBattleLeaf(cpu, 0x81b705u);
+    return Lufia2TimedBattleLeaf(cpu, 0x81b705u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81b705u);
@@ -2346,7 +2341,7 @@ RecompReturn Lufia2DecompBridge_B705(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_B5C4(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
-    return ActorBridgeTimedBattleSprites(cpu, true);
+    return Lufia2TimedBattleSprites(cpu, true);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, 0x81b5c4u);
@@ -2355,7 +2350,7 @@ RecompReturn Lufia2DecompBridge_B5C4(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_CCCE(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
-    return ActorBridgeTimedActionWork(cpu, 0u);
+    return Lufia2TimedActionWork(cpu, 0u);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, (uint32_t)cpu->PB << 16 | 0xccceu);
@@ -2364,7 +2359,7 @@ RecompReturn Lufia2DecompBridge_CCCE(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_CCE3(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
-    return ActorBridgeTimedActionWork(cpu, 1u);
+    return Lufia2TimedActionWork(cpu, 1u);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, (uint32_t)cpu->PB << 16 | 0xcce3u);
@@ -2373,7 +2368,7 @@ RecompReturn Lufia2DecompBridge_CCE3(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_CCF8(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
-    return ActorBridgeTimedActionWork(cpu, 2u);
+    return Lufia2TimedActionWork(cpu, 2u);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, (uint32_t)cpu->PB << 16 | 0xccf8u);
@@ -2382,7 +2377,7 @@ RecompReturn Lufia2DecompBridge_CCF8(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_CD8C(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
-    return ActorBridgeTimedActionWork(cpu, 3u);
+    return Lufia2TimedActionWork(cpu, 3u);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, (uint32_t)cpu->PB << 16 | 0xcd8cu);
@@ -2391,7 +2386,7 @@ RecompReturn Lufia2DecompBridge_CD8C(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_CD9B(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
-    return ActorBridgeTimedActionWork(cpu, 4u);
+    return Lufia2TimedActionWork(cpu, 4u);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, (uint32_t)cpu->PB << 16 | 0xcd9bu);
@@ -2400,7 +2395,7 @@ RecompReturn Lufia2DecompBridge_CD9B(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_CDFA(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
-    return ActorBridgeTimedActionRecord(cpu, 0u);
+    return Lufia2TimedActionRecord(cpu, 0u);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, (uint32_t)cpu->PB << 16 | 0xcdfau);
@@ -2409,7 +2404,7 @@ RecompReturn Lufia2DecompBridge_CDFA(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_CDAA(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
-    return ActorBridgeTimedActionRecord(cpu, 1u);
+    return Lufia2TimedActionRecord(cpu, 1u);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, (uint32_t)cpu->PB << 16 | 0xcdaau);
@@ -2418,7 +2413,7 @@ RecompReturn Lufia2DecompBridge_CDAA(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_CDD0(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
-    return ActorBridgeTimedActionRecord(cpu, 2u);
+    return Lufia2TimedActionRecord(cpu, 2u);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, (uint32_t)cpu->PB << 16 | 0xcdd0u);
@@ -6289,7 +6284,7 @@ RecompReturn Lufia2DecompBridge_81957B(CpuState *cpu) {
     return ActorBridgeEffectVideo(cpu, 0x81957bu, Lufia2BattleEffectLoopNext4);
 }
 
-static uint8_t ActorBridgeEffectEngineChild(
+uint8_t Lufia2BridgeEffectEngineChild(
     void *context, Lufia2CpuState *state, uint32_t target,
     uint32_t site, uint8_t frame_size) {
     ActorPushedCall *call = (ActorPushedCall *)context;
@@ -6335,7 +6330,7 @@ RecompReturn Lufia2DecompBridge_81895E(CpuState *cpu) {
     Lufia2CpuState state;
     ActorBridgeLoad(cpu, &state);
     Lufia2ExecutionResult result = Lufia2BattlePlayEffect(
-        &memory, &state, ActorBridgeEffectEngineChild, &call);
+        &memory, &state, Lufia2BridgeEffectEngineChild, &call);
     if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
         return (RecompReturn)((int)call.unwound - 1);
     ActorBridgeStore(cpu, &state);
@@ -9200,7 +9195,7 @@ RecompReturn Lufia2DecompBridge_859337(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_8594E7(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedMessageCopy(cpu);
+    return Lufia2TimedMessageCopy(cpu);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, 0x8594e7u);
@@ -20603,30 +20598,18 @@ RecompReturn Lufia2DecompBridge_80C1C3(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-#include "message_copy_clock.inc"
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MESSAGE_FORMAT)
-#include "message_format_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_85C5B5(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MESSAGE_FORMAT)
-    return ActorBridgeTimedMessageFormat(cpu);
+    return Lufia2TimedMessageFormat(cpu);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, 0x85c5b5u);
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIXED_MESSAGE_WAITS)
-#include "fixed_message_wait_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_81AD96(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIXED_MESSAGE_WAITS)
-    return ActorBridgeFixedMessageWait(cpu, 0x81ad96u, Lufia2BattleRepeatFixedMessage);
+    return Lufia2TimedFixedMessageWait(cpu, 0x81ad96u);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, 0x81ad96u);
@@ -20635,7 +20618,7 @@ RecompReturn Lufia2DecompBridge_81AD96(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_81AEEA(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIXED_MESSAGE_WAITS)
-    return ActorBridgeFixedMessageWait(cpu, 0x81aeeau, Lufia2BattleDisplayFixedMessage);
+    return Lufia2TimedFixedMessageWait(cpu, 0x81aeeau);
 #else
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     return ActorBridgeFallback(cpu, &frame, 0x81aeeau);
@@ -20755,15 +20738,6 @@ RecompReturn Lufia2DecompBridge_81E7A6(CpuState *cpu) {
 bool Lufia2DecompBattleMultiplyHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return Lufia2BattleMultiplyHookOwned(pc, hook);
 }
-static RecompReturn ActorBridgeTimedFixedOamAppend(CpuState *cpu);
-static RecompReturn ActorBridgeTimedFixedTileBlock(CpuState *cpu);
-#include "battle_leaf_clock.inc"
-#include "fixed_oam_append_clock.inc"
-#include "fixed_tile_block_clock.inc"
-#include "fixed_oam_clear_clock.inc"
-#include "battle_sprite_clock.inc"
-#include "battle_action_work_clock.inc"
-#include "battle_action_record_clock.inc"
 #endif
 
 bool Lufia2DecompCommandRenderingHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {

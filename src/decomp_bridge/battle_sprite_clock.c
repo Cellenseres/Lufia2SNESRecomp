@@ -1,3 +1,22 @@
+#include "battle_oam_tile_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
+#include "bridge_call_frame.h"
+#include "common_cpu_infra.h"
+#include "common_rtl.h"
+#include "cpu_state_adapter.h"
+#include "frame_returns.h"
+#include "lufia2/battle.h"
+#include "snes/interp_bridge.h"
+#include "snes/snes.h"
+
+extern Snes *g_snes;
+
+#include "battle_clock_common.h"
+#include "snes/apu.h"
+#include <assert.h>
+#include "battle_graphics_hooks.h"
+
 typedef struct BattleSpriteClockGroup {
     uint16_t enabled, count, source;
     bool indirect;
@@ -40,7 +59,7 @@ static bool BattleSpriteBuildCost(const uint8_t *ram, BattleLeafCost *cost) {
             : group->indirect ? (BattleLeafCost){21u, 14u, 7u}
                              : (BattleLeafCost){19u, 14u, 5u};
         BattleSpriteAddCost(cost, setup);
-        BattleSpriteAddCost(cost, BattleOamCost(count, used & 3u));
+        BattleSpriteAddCost(cost, Lufia2BattleOamCost(count, used & 3u));
         used += count;
     }
     if (!overlays)
@@ -126,28 +145,26 @@ static bool BattleSpriteClockSupported(const CpuState *cpu, uint32_t entry,
     );
 }
 
-static RecompReturn ActorBridgeTimedBattleSprites(CpuState *cpu, bool parent) {
+RecompReturn Lufia2TimedBattleSprites(CpuState *cpu, bool parent) {
     if (!parent && !rtl_apu_extended_frame_timing())
-        return ActorBridgeTimedFixedOamClear(cpu);
+        return Lufia2TimedFixedOamClear(cpu);
     const uint32_t entry = parent ? 0x81b5c4u : 0x81b5a3u;
     ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     BattleLeafCost cost;
     if (!BattleSpriteClockSupported(cpu, entry, &cost))
-        return ActorBridgeFallback(cpu, &frame, entry);
-    frame = ActorBridgeEnter(cpu);
-    Lufia2Memory memory = {ActorBridgeRead, ActorBridgeWrite, cpu, NULL, NULL};
+        return Lufia2BridgeFallback(cpu, &frame, entry);
+    frame = Lufia2BridgeEnterFrame(cpu);
+    Lufia2Memory memory = {Lufia2BridgeReadByte, Lufia2BridgeWriteByte, cpu, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = parent
         ? Lufia2BattleBuildSprites(&memory, &state, BattleSpriteInlineChild, &memory)
         : Lufia2BattleHideOam(&memory, &state);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED &&
         result.pc == (parent ? 0x81b704u : 0x81b5c3u));
-    ActorBridgeStore(cpu, &state);
-    cost.cycles -= 6u;
-    --cost.rom_bytes;
-    cost.ram_bytes -= parent ? 3u : 2u;
-    Lufia2DecompFrameReturnAccountOpcode(cpu, cost.cycles, BattleLeafMaster(entry, cost), true);
-    return parent ? ReturnTimedLongCall(cpu, &frame, result.pc)
-                  : ReturnTimedMenuCall(cpu, &frame, result.pc);
+    Lufia2BridgeStoreCpuState(cpu, &state);
+    AccountBattleLeafBeforeReturn(cpu, entry, cost, parent ? 3u : 2u);
+    return parent ? Lufia2BridgeReturnTimedLongCall(cpu, &frame, result.pc)
+                  : Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
+#endif

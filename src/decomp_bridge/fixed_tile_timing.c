@@ -1,3 +1,20 @@
+#include "battle_oam_tile_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
+#include "bridge_call_frame.h"
+#include "common_cpu_infra.h"
+#include "common_rtl.h"
+#include "cpu_state_adapter.h"
+#include "frame_returns.h"
+#include "lufia2/battle.h"
+#include "snes/interp_bridge.h"
+#include "snes/snes.h"
+
+extern Snes *g_snes;
+
+#include "battle_clock_common.h"
+#include "paired_span_clock.h"
+
 enum { FIXED_TILE_MAX_OPCODES = 256u };
 
 _Static_assert(FIXED_TILE_MAX_OPCODES + 2u <= LUFIA2_BATTLE_FIXED_TILE_OPCODE_BUDGET,
@@ -144,12 +161,12 @@ static bool FixedTileCallerSupported(uint32_t return_pc) {
         return_pc == 0x81ccafu || return_pc == 0x81ccdbu;
 }
 
-static RecompReturn ActorBridgeTimedFixedTileBlock(CpuState *cpu) {
+RecompReturn Lufia2TimedFixedTileBlock(CpuState *cpu) {
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid,
         Lufia2DecompFramePairedReturnPc(cpu, 0x81be58u)};
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \
     (defined(SNESRECOMP_REVERSE_DEBUG) && SNESRECOMP_REVERSE_DEBUG)
-    return ActorBridgeFallback(cpu, &frame, 0x81be58u);
+    return Lufia2BridgeFallback(cpu, &frame, 0x81be58u);
 #endif
     if (rtl_apu_extended_frame_timing() || cpu != &g_cpu || !cpu->ram ||
         cpu->emulation || cpu->m_flag != 1u || cpu->x_flag || cpu->_flag_D || cpu->D ||
@@ -164,32 +181,33 @@ static RecompReturn ActorBridgeTimedFixedTileBlock(CpuState *cpu) {
         g_snes->cart->romSize <= 0xbebbu || g_snes->cart->superfx ||
         g_snes->cart->cx4 || g_snes->cart->dsp1 || g_snes->cart->sdd1 || g_snes->cart->sa1 ||
         (g_snes->vPos < 225u && !g_snes->hdmaBeamOff) || g_snes->dma->hdmaPendingInit)
-        return ActorBridgeFallback(cpu, &frame, 0x81be58u);
+        return Lufia2BridgeFallback(cpu, &frame, 0x81be58u);
     const unsigned destination = cpu->ram[8] | (unsigned)cpu->ram[9] << 8u;
     FixedTilePlan plan;
     if (destination < 0x2000u ||
         destination + (unsigned)cpu->ram[3] * 128u + (unsigned)cpu->ram[2] * 4u + 0x43u >= 0x10000u ||
         !PlanFixedTileBlock(cpu->ram, &plan) ||
         plan.count + 1u > LUFIA2_BATTLE_FIXED_TILE_OPCODE_BUDGET)
-        return ActorBridgeFallback(cpu, &frame, 0x81be58u);
+        return Lufia2BridgeFallback(cpu, &frame, 0x81be58u);
     BattleLeafCost cost = plan.cost;
     cost.cycles += 6u;
     ++cost.rom_bytes;
     cost.ram_bytes += 2u;
     if (!BattleClockAllows(cpu, 0x81be58u, 0x81bebcu, 2u, false,
             BattleLeafClockRoom(0x81be58u, cost), false, NULL))
-        return ActorBridgeFallback(cpu, &frame, 0x81be58u);
+        return Lufia2BridgeFallback(cpu, &frame, 0x81be58u);
     PairedSpanClock clock = BeginPairedSpanClock(cpu, 0x81be58u, plan.opcodes, plan.count);
     const Lufia2Memory memory = {PairedSpanRead, PairedSpanWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2BattleTileBlock(&memory, &state);
     PreparePairedSpan(&clock);
     assert(clock.offset == plan.count && !clock.span.remaining &&
         result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x81bebbu);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     bool progress = false;
-    const RecompReturn returned = ReturnTimedMenuCallWithProgress(cpu, &frame, result.pc, &progress);
+    const RecompReturn returned = Lufia2BridgeReturnTimedMenuCallWithProgress(cpu, &frame, result.pc, &progress);
     Lufia2DecompFramePairedAccountSpan(cpu, 0x81be58u, 1u, progress);
     return returned;
 }
+#endif

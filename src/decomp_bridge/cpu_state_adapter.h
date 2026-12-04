@@ -42,4 +42,12 @@ static inline void Lufia2BridgeStoreCpuState(
     cpu_mirrors_to_p(cpu);
 }
 
+static inline uint8_t Lufia2BridgeReadByte(void *context, uint32_t address) {
+    return cpu_read8(context, (uint8_t)(address >> 16), (uint16_t)address);
+}
+
+static inline void Lufia2BridgeWriteByte(void *context, uint32_t address, uint8_t value) {
+    cpu_write8(context, (uint8_t)(address >> 16), (uint16_t)address, value);
+}
+
 #endif

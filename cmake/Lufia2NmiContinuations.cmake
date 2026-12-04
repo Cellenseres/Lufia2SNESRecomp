@@ -525,6 +525,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 if(_sprite_overlays)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
                         "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_sprite_clock.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_SPRITE_OVERLAYS=1>")
                 endif()
@@ -911,6 +912,7 @@ function(lufia2_add_nmi_continuations target core_root)
         if(_action_copy_spans)
             set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
                 "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_action_hooks.c"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_action_timing.c"
                 APPEND PROPERTY COMPILE_DEFINITIONS
                     "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_ACTION_COPY_SPANS=1>")
         endif()

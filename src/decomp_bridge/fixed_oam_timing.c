@@ -1,3 +1,20 @@
+#include "battle_oam_tile_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
+#include "bridge_call_frame.h"
+#include "common_cpu_infra.h"
+#include "common_rtl.h"
+#include "cpu_state_adapter.h"
+#include "frame_returns.h"
+#include "lufia2/battle.h"
+#include "snes/interp_bridge.h"
+#include "snes/snes.h"
+
+extern Snes *g_snes;
+
+#include "battle_clock_common.h"
+#include "paired_span_clock.h"
+
 enum { FIXED_OAM_APPEND_MAX_SPRITES = 32u, FIXED_OAM_APPEND_MAX_RUNS = 128u };
 
 enum FixedOamAppendOpcodeIndex {
@@ -169,33 +186,88 @@ static bool PlanFixedOamAppend(unsigned count, unsigned used,
 _Static_assert(LUFIA2_BATTLE_FIXED_OAM_APPEND_OPCODE_BUDGET >= 719u + 2u,
     "reserve the original JSR and RTS");
 
-typedef struct FixedOamAppendClock {
-    FixedSpanClock span;
-    const FixedOamAppendPlan *plan;
-    FixedSpanOpcode timing[32];
-    unsigned next_run, run_offset, completed;
-} FixedOamAppendClock;
+enum { FIXED_OAM_CLEAR_OPCODES = 838u };
 
-static void PrepareFixedOamAppendClock(FixedOamAppendClock *clock) {
+static FixedSpanOpcode FixedOamClearOpcode(unsigned index) {
+    static const FixedSpanOpcode prefix[] = {
+        {0xb5a3u, 2u, 3u, 0u}, {0xb5a5u, 3u, 3u, 0u},
+        {0xb5a8u, 3u, 3u, 0u}
+    };
+    static const FixedSpanOpcode high_table[] = {
+        {0xb5abu, 3u, 7u, 2u}, {0xb5aeu, 1u, 2u, 0u},
+        {0xb5afu, 1u, 2u, 0u}, {0xb5b0u, 2u, 3u, 0u}
+    };
+    static const FixedSpanOpcode low_table[] = {
+        {0xb5b8u, 3u, 7u, 2u}, {0xb5bbu, 1u, 2u, 0u},
+        {0xb5bcu, 1u, 2u, 0u}, {0xb5bdu, 1u, 2u, 0u},
+        {0xb5beu, 1u, 2u, 0u}, {0xb5bfu, 2u, 3u, 0u}
+    };
+    assert(index < FIXED_OAM_CLEAR_OPCODES);
+    if (index < 3u)
+        return prefix[index];
+    if (index < 67u) {
+        FixedSpanOpcode opcode = high_table[(index - 3u) % 4u];
+        if (index == 66u)
+            --opcode.cycles;
+        return opcode;
+    }
+    if (index == 67u)
+        return (FixedSpanOpcode){0xb5b2u, 3u, 3u, 0u};
+    if (index == 68u)
+        return (FixedSpanOpcode){0xb5b5u, 3u, 3u, 0u};
+    if (index < 837u) {
+        FixedSpanOpcode opcode = low_table[(index - 69u) % 6u];
+        if (index == 836u)
+            --opcode.cycles;
+        return opcode;
+    }
+    return (FixedSpanOpcode){0xb5c1u, 2u, 3u, 0u};
+}
+
+_Static_assert(FIXED_OAM_CLEAR_OPCODES + 2u == LUFIA2_BATTLE_FIXED_OAM_OPCODE_BUDGET,
+    "reserve the original JSR and RTS");
+
+typedef struct FixedOamClock {
+    FixedSpanClock span;
+    const FixedOamAppendPlan *append_plan;
+    FixedSpanOpcode timing[PAIRED_SPAN_MAX_OPCODES];
+    unsigned next_run, run_offset, completed;
+    uint32_t entry;
+} FixedOamClock;
+
+static unsigned FillFixedOamChunk(FixedOamClock *clock) {
+    if (!clock->append_plan) {
+        const unsigned remaining = FIXED_OAM_CLEAR_OPCODES - clock->completed;
+        const unsigned count = remaining < PAIRED_SPAN_MAX_OPCODES ? remaining : PAIRED_SPAN_MAX_OPCODES;
+        for (unsigned index = 0u; index < count; ++index)
+            clock->timing[index] = FixedOamClearOpcode(clock->completed + index);
+        return count;
+    }
+
+    unsigned count = 0u;
+    while (count < PAIRED_SPAN_MAX_OPCODES && clock->next_run < clock->append_plan->run_count) {
+        const FixedOamAppendRun *run = &clock->append_plan->runs[clock->next_run];
+        FixedSpanOpcode opcode = fixed_oam_append_timing[run->first + clock->run_offset];
+        opcode.cycles += run->extra_cycles;
+        clock->timing[count++] = opcode;
+        if (++clock->run_offset == run->count) {
+            clock->run_offset = 0u;
+            ++clock->next_run;
+        }
+    }
+    return count;
+}
+
+static void PrepareFixedOamClock(FixedOamClock *clock) {
     for (;;) {
         BeginFixedSpanOpcode(&clock->span);
         if (clock->span.index < clock->span.count)
             return;
         if (clock->span.count)
-            Lufia2DecompFramePairedAccountSpan(clock->span.cpu, 0x81b705u,
+            Lufia2DecompFramePairedAccountSpan(clock->span.cpu, clock->entry,
                 clock->span.count, clock->span.progress_mask);
         clock->completed += clock->span.count;
-        unsigned count = 0u;
-        while (count < 32u && clock->next_run < clock->plan->run_count) {
-            const FixedOamAppendRun *run = &clock->plan->runs[clock->next_run];
-            FixedSpanOpcode opcode = fixed_oam_append_timing[run->first + clock->run_offset];
-            opcode.cycles += run->extra_cycles;
-            clock->timing[count++] = opcode;
-            if (++clock->run_offset == run->count) {
-                clock->run_offset = 0u;
-                ++clock->next_run;
-            }
-        }
+        const unsigned count = FillFixedOamChunk(clock);
         clock->span = (FixedSpanClock){.cpu = clock->span.cpu, .bank = 0x810000u,
             .timing = clock->timing, .count = count};
         if (!count)
@@ -203,15 +275,15 @@ static void PrepareFixedOamAppendClock(FixedOamAppendClock *clock) {
     }
 }
 
-static uint8_t FixedOamAppendRead(void *context, uint32_t address) {
-    FixedOamAppendClock *clock = context;
-    PrepareFixedOamAppendClock(clock);
+static uint8_t FixedOamRead(void *context, uint32_t address) {
+    FixedOamClock *clock = context;
+    PrepareFixedOamClock(clock);
     return FixedSpanRead(&clock->span, address);
 }
 
-static void FixedOamAppendWrite(void *context, uint32_t address, uint8_t value) {
-    FixedOamAppendClock *clock = context;
-    PrepareFixedOamAppendClock(clock);
+static void FixedOamWrite(void *context, uint32_t address, uint8_t value) {
+    FixedOamClock *clock = context;
+    PrepareFixedOamClock(clock);
     FixedSpanWrite(&clock->span, address, value);
 }
 
@@ -226,7 +298,7 @@ static bool FixedOamAppendCallerSupported(uint32_t return_pc) {
     return false;
 }
 
-static RecompReturn ActorBridgeTimedFixedOamAppend(CpuState *cpu) {
+RecompReturn Lufia2TimedFixedOamAppend(CpuState *cpu) {
     const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid,
         Lufia2DecompFramePairedReturnPc(cpu, 0x81b705u)};
     if (rtl_apu_extended_frame_timing() || cpu != &g_cpu || !cpu->ram ||
@@ -241,7 +313,7 @@ static RecompReturn ActorBridgeTimedFixedOamAppend(CpuState *cpu) {
         !g_snes->cart->rom || g_snes->cart->type != CART_LOROM ||
         g_snes->cart->romSize <= 0xb7d8u ||
         (g_snes->vPos < 225u && !g_snes->hdmaBeamOff) || g_snes->dma->hdmaPendingInit)
-        return ActorBridgeFallback(cpu, &frame, 0x81b705u);
+        return Lufia2BridgeFallback(cpu, &frame, 0x81b705u);
     const unsigned count = cpu->A & 0xffu;
     const unsigned used = cpu->ram[0x58u];
     FixedOamAppendPlan plan;
@@ -250,20 +322,55 @@ static RecompReturn ActorBridgeTimedFixedOamAppend(CpuState *cpu) {
         !PlanFixedOamAppend(count, used, &plan) ||
         plan.opcode_count + 2u > LUFIA2_BATTLE_FIXED_OAM_APPEND_OPCODE_BUDGET ||
         !BattleClockAllows(cpu, 0x81b705u, 0x81b7d9u, 2u, false,
-            BattleLeafClockRoom(0x81b705u, BattleOamCost(count, used & 3u)), false, NULL))
-        return ActorBridgeFallback(cpu, &frame, 0x81b705u);
-    FixedOamAppendClock clock = {.span = {.cpu = cpu}, .plan = &plan};
-    const Lufia2Memory memory = {FixedOamAppendRead, FixedOamAppendWrite, &clock, NULL, NULL};
+            BattleLeafClockRoom(0x81b705u, Lufia2BattleOamCost(count, used & 3u)), false, NULL))
+        return Lufia2BridgeFallback(cpu, &frame, 0x81b705u);
+    FixedOamClock clock = {.span = {.cpu = cpu}, .append_plan = &plan, .entry = 0x81b705u};
+    const Lufia2Memory memory = {FixedOamRead, FixedOamWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2BattleAppendOamSprites(&memory, &state);
-    PrepareFixedOamAppendClock(&clock);
+    PrepareFixedOamClock(&clock);
     assert(clock.completed == plan.opcode_count && !clock.span.remaining &&
         result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == plan.landing);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     bool progress = false;
-    const RecompReturn returned = ReturnTimedMenuCallWithProgress(
+    const RecompReturn returned = Lufia2BridgeReturnTimedMenuCallWithProgress(
         cpu, &frame, result.pc, &progress);
     Lufia2DecompFramePairedAccountSpan(cpu, 0x81b705u, 1u, progress);
     return returned;
 }
+
+RecompReturn Lufia2TimedFixedOamClear(CpuState *cpu) {
+    const ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, 0x81b5c9u};
+    const BattleLeafCost cost = {2550u, 1281u, 290u};
+    const unsigned reserve = BattleLeafClockRoom(0x81b5a3u, cost);
+    if (rtl_apu_extended_frame_timing() || cpu != &g_cpu || !cpu->ram ||
+        cpu->emulation || cpu->m_flag != 1u || cpu->x_flag || cpu->_flag_D || cpu->D ||
+        cpu->PB != 0x81u || cpu->S < 0x1f20u || cpu->S > 0x1ffdu ||
+        cpu->host_return_valid != 2u ||
+        !((cpu->DB & 0x7fu) < 0x40u || cpu->DB == 0x7eu) ||
+        !Lufia2DecompFramePairedCallReady(cpu, 0x81b5a3u) ||
+        Lufia2DecompFramePairedReturnPc(cpu, 0x81b5a3u) != frame.host_return_pc24 ||
+        (cpu->ram[cpu->S + 1u] | (unsigned)cpu->ram[cpu->S + 2u] << 8) != 0xb5c8u ||
+        !g_snes || !g_snes->apu || !g_snes->dma || !g_snes->cart ||
+        !g_snes->cart->rom || g_snes->cart->type != CART_LOROM ||
+        g_snes->cart->romSize <= 0xd5c3u ||
+        (g_snes->vPos < 225u && !g_snes->hdmaBeamOff) || g_snes->dma->hdmaPendingInit ||
+        !BattleClockAllows(cpu, 0x81b5a3u, 0x81b5c4u, 2u, false, reserve, false, NULL))
+        return Lufia2BridgeFallback(cpu, &frame, 0x81b5a3u);
+    FixedOamClock clock = {.span = {.cpu = cpu}, .entry = 0x81b5a3u};
+    const Lufia2Memory memory = {FixedOamRead, FixedOamWrite, &clock, NULL, NULL};
+    Lufia2CpuState state;
+    Lufia2BridgeLoadCpuState(cpu, &state);
+    const Lufia2ExecutionResult result = Lufia2BattleHideOam(&memory, &state);
+    PrepareFixedOamClock(&clock);
+    assert(clock.completed == FIXED_OAM_CLEAR_OPCODES && !clock.span.remaining &&
+        result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x81b5c3u);
+    Lufia2BridgeStoreCpuState(cpu, &state);
+    bool progress = false;
+    const RecompReturn returned = Lufia2BridgeReturnTimedMenuCallWithProgress(
+        cpu, &frame, result.pc, &progress);
+    Lufia2DecompFramePairedAccountSpan(cpu, 0x81b5a3u, 1u, progress);
+    return returned;
+}
+#endif

@@ -1,11 +1,20 @@
-#include "common_rtl.h"
-#include "snes/apu.h"
+#include "battle_oam_tile_timing.h"
 
-typedef struct BattleLeafCost {
-    unsigned cycles;
-    unsigned rom_bytes;
-    unsigned ram_bytes;
-} BattleLeafCost;
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
+#include "bridge_call_frame.h"
+#include "common_cpu_infra.h"
+#include "common_rtl.h"
+#include "cpu_state_adapter.h"
+#include "frame_returns.h"
+#include "lufia2/battle.h"
+#include "snes/interp_bridge.h"
+#include "snes/snes.h"
+
+extern Snes *g_snes;
+
+#include "battle_clock_common.h"
+#include "snes/apu.h"
+#include <assert.h>
 
 static const BattleLeafCost battle_oam_costs[4][11] = {
     {
@@ -62,7 +71,7 @@ static const BattleLeafCost battle_oam_costs[4][11] = {
     },
 };
 
-static BattleLeafCost BattleOamCost(unsigned count, unsigned alignment) {
+BattleLeafCost Lufia2BattleOamCost(unsigned count, unsigned alignment) {
     const unsigned base = count <= 10u ? count : 7u + (count - 7u) % 4u;
     const unsigned groups = (count - base) / 4u;
     BattleLeafCost cost = battle_oam_costs[alignment][base];
@@ -108,17 +117,6 @@ static BattleLeafCost BattleTileCost(unsigned columns, unsigned rows, unsigned w
     return cost;
 }
 
-static uint64_t BattleLeafMaster(uint32_t entry, BattleLeafCost cost) {
-    const unsigned internal = cost.cycles - cost.rom_bytes - cost.ram_bytes;
-    return (uint64_t)cost.rom_bytes * cpu_region_speed(entry) +
-        (uint64_t)cost.ram_bytes * 8u + (uint64_t)internal * 6u;
-}
-
-static unsigned BattleLeafClockRoom(uint32_t entry, BattleLeafCost cost) {
-    const uint64_t master = BattleLeafMaster(entry, cost);
-    return (unsigned)(master + 40u * (master / 1324u + 2u));
-}
-
 static bool BattleLeafClockWindowSupported(const CpuState *cpu, uint32_t entry,
                                           uint32_t end, unsigned room) {
     if (!g_snes || (g_snes->vPos < 225u && !g_snes->hdmaBeamOff))
@@ -145,7 +143,7 @@ static bool BattleLeafClockSupported(const CpuState *cpu, uint32_t entry,
             (used + count > 128u || cpu->Y != used * 4u || cpu->X < 0x4000u ||
              cpu->X + count * 5u > 0x10000u)))
             return false;
-        *cost = BattleOamCost(count, used & 3u);
+        *cost = Lufia2BattleOamCost(count, used & 3u);
     } else if (entry == 0x81be58u) {
         columns = cpu->ram[2] ? cpu->ram[2] : 256u;
         rows = cpu->ram[3] ? cpu->ram[3] : 256u;
@@ -178,36 +176,33 @@ static void BattleLeafFetch(CpuState *cpu, uint32_t pc, unsigned bytes) {
     }
 }
 
-static RecompReturn ActorBridgeTimedBattleLeaf(CpuState *cpu, uint32_t entry) {
+RecompReturn Lufia2TimedBattleLeaf(CpuState *cpu, uint32_t entry) {
     if (entry == 0x81be58u && !rtl_apu_extended_frame_timing())
-        return ActorBridgeTimedFixedTileBlock(cpu);
+        return Lufia2TimedFixedTileBlock(cpu);
     if (entry == 0x81b705u && !rtl_apu_extended_frame_timing())
-        return ActorBridgeTimedFixedOamAppend(cpu);
+        return Lufia2TimedFixedOamAppend(cpu);
     ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     BattleLeafCost cost;
     if (!BattleLeafClockSupported(cpu, entry, &cost))
-        return ActorBridgeFallback(cpu, &frame, entry);
-    frame = ActorBridgeEnter(cpu);
+        return Lufia2BridgeFallback(cpu, &frame, entry);
+    frame = Lufia2BridgeEnterFrame(cpu);
     const unsigned count = cpu->A & 0xffu;
     if (entry == 0x81be58u)
         BattleLeafFetch(cpu, 0x81bebau, 1u);
-    const Lufia2Memory memory = {ActorBridgeRead, ActorBridgeWrite, cpu, NULL, NULL};
+    const Lufia2Memory memory = {Lufia2BridgeReadByte, Lufia2BridgeWriteByte, cpu, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = entry == 0x81b705u
         ? Lufia2BattleAppendOamSprites(&memory, &state)
         : Lufia2BattleTileBlock(&memory, &state);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     if (entry == 0x81b705u) {
         const uint32_t branch = !count ? 0x81b709u :
             result.pc == 0x81b77fu ? 0x81b77du : 0x81b7d3u;
         BattleLeafFetch(cpu, branch, 2u);
     }
-    cost.cycles -= 6u;
-    --cost.rom_bytes;
-    cost.ram_bytes -= 2u;
-    Lufia2DecompFrameReturnAccountOpcode(cpu, cost.cycles,
-        BattleLeafMaster(entry, cost), true);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
+    AccountBattleLeafBeforeReturn(cpu, entry, cost, 2u);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
+#endif
