@@ -2280,6 +2280,17 @@ function(lufia2_add_nmi_continuations target core_root)
                         "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_rebuild_spans.inc\"\n")
                 endif()
                 if(_manifest_calls)
+                    set(_sprite_loop_script "${CMAKE_SOURCE_DIR}/scripts/native_sprite_slot_loop.py")
+                    set(_sprite_loop "${CMAKE_BINARY_DIR}/generated/decomp-nmi/sprite_slot_loop.h")
+                    add_custom_command(OUTPUT "${_sprite_loop}"
+                        COMMAND "${CMAKE_COMMAND}" -E env "PYTHONDONTWRITEBYTECODE=1"
+                            "${Python3_EXECUTABLE}" "${_sprite_loop_script}" "${LUFIA2_ROM}" "${_sprite_loop}"
+                        DEPENDS "${_sprite_loop_script}" "${CMAKE_SOURCE_DIR}/scripts/native_continuations.py"
+                            "${CMAKE_SOURCE_DIR}/scripts/cfg65816.py" "${LUFIA2_ROM}"
+                        COMMENT "Generating native sprite slot continuation"
+                        VERBATIM)
+                    set_property(SOURCE "${_output}" APPEND PROPERTY OBJECT_DEPENDS "${_sprite_loop}")
+                    string(PREPEND _text "#define LUFIA2_GENERATED_SPRITE_SLOT_LOOP \"${_sprite_loop}\"\n")
                     string(PREPEND _text
                         "#include \"interp816.h\"\nstatic int Lufia2DecompRunEffectSlotCursorOpcode(Interp816 *, uint32_t, uint8_t);\n")
                     string(APPEND _native_opcode
