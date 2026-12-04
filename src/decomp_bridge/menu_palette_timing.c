@@ -4,7 +4,7 @@
 #include "bridge_call_frame.h"
 #include "common_rtl.h"
 #include "cpu_state_adapter.h"
-#include "menu_span_window.h"
+#include "fixed_span_window.h"
 
 enum { PALETTE_ENTRY_CLOCK_CAPACITY = 544u };
 
@@ -31,7 +31,7 @@ static bool PaletteEntryWindow(const PaletteEntryClock *clock) {
     const CpuState *cpu = clock->call.cpu;
     const unsigned resume_master = clock->return_pc ? cpu_region_speed(clock->return_pc) + 34u : 0u;
     return cpu->coprocessor_master_cycles == cpu->master_cycles &&
-        Lufia2MenuSpanFits(&clock->span, resume_master);
+        Lufia2FixedSpanFitsOutsideHdma(&clock->span, resume_master);
 }
 
 static bool PreparePaletteEntry(PaletteEntryClock *clock, uint32_t pc) {

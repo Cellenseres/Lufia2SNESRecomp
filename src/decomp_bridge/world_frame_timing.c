@@ -1,5 +1,16 @@
-#include "lufia2/world_scene_returns.h"
 #include "world_frame_owner.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_LOOP)
+#include "bridge_call_frame.h"
+#include "common_rtl.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "frame_decision_clock.h"
+#include "lufia2/world_scene_returns.h"
+#include "runtime_timing.h"
+#include "snes/snes.h"
+
+extern Snes *g_snes;
 
 typedef enum WorldClockReadKind {
     WORLD_READ_MOVEMENT,
@@ -114,22 +125,29 @@ static void WorldClockFinish(WorldFrameClock *clock, uint32_t landing) {
     }
 }
 
-
 /* Bound the prefix through its next JSR, including one refresh stall. */
 static unsigned WorldClockPrefixBudget(uint32_t entry) {
     unsigned code_bytes = 3u, data_bytes = 2u, internal_cycles = 1u;
     switch (entry) {
     case 0x86925cu:
-        code_bytes = 26u; data_bytes = 5u; internal_cycles = 3u;
+        code_bytes = 26u;
+        data_bytes = 5u;
+        internal_cycles = 3u;
         break;
     case 0x869264u:
-        code_bytes = 21u; data_bytes = 4u; internal_cycles = 2u;
+        code_bytes = 21u;
+        data_bytes = 4u;
+        internal_cycles = 2u;
         break;
     case 0x869288u:
-        code_bytes = 11u; data_bytes = 4u; internal_cycles = 2u;
+        code_bytes = 11u;
+        data_bytes = 4u;
+        internal_cycles = 2u;
         break;
     case 0x86929fu:
-        code_bytes = 28u; data_bytes = 5u; internal_cycles = 4u;
+        code_bytes = 28u;
+        data_bytes = 5u;
+        internal_cycles = 4u;
         break;
     case 0x869276u: case 0x869279u: case 0x86927cu:
     case 0x86927fu: case 0x869282u: case 0x869285u:
@@ -140,7 +158,7 @@ static unsigned WorldClockPrefixBudget(uint32_t entry) {
         return 0u;
     }
     return code_bytes * cpu_region_speed(entry) + data_bytes * 8u +
-        internal_cycles * 6u + 40u;
+        internal_cycles * 6u + LUFIA2_WRAM_REFRESH_CLOCKS;
 }
 
 static bool WorldClockWindow(CpuState *cpu, uint32_t entry, unsigned budget) {
@@ -157,7 +175,7 @@ static bool WorldClockWindow(CpuState *cpu, uint32_t entry, unsigned budget) {
         return false;
     uint64_t phase, charged;
     snes_refresh_state_get(&phase, &charged);
-    return g_snes->vPos < 262u && phase < 1364u && charged == cpu->master_cycles;
+    return g_snes->vPos < 262u && phase < LUFIA2_SCANLINE_CLOCKS && charged == cpu->master_cycles;
 }
 
 static bool WorldClockContext(const CpuState *cpu) {
@@ -172,7 +190,7 @@ static uint8_t WorldClockChild(void *context, Lufia2CpuState *state,
     WorldFrameClock *clock = context;
     assert((uint16_t)site == clock->next_call);
     assert(!clock->span.remaining && clock->span.index == clock->span.count);
-    if (!ActorBridgePushedChild(&clock->child, state, target, site, frame))
+    if (!Lufia2BridgePushedChild(&clock->child, state, target, site, frame))
         return 0u;
     const uint32_t landing = site + 3u;
     if (!WorldClockContext(clock->child.cpu) || !g_snes ||
@@ -210,7 +228,7 @@ static RecompReturn WorldFrameResumeAt(
         WorldClockCall(&clock, (uint16_t)entry);
     const Lufia2Memory memory = {WorldClockRead, WorldClockWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     Lufia2ExecutionResult result;
 #if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_TAIL)
     if (entry != 0x86925cu)
@@ -225,7 +243,7 @@ static RecompReturn WorldFrameResumeAt(
         return clock.child.unwound;
     }
     WorldClockFinish(&clock, result.pc);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     cpu->PB = state.program_bank;
     *next_pc = result.pc;
     return RECOMP_RETURN_NORMAL;
@@ -241,4 +259,5 @@ RecompReturn Lufia2DecompWorldFrameResumeFrom(
     assert(Lufia2DecompWorldFrameEntry(entry));
     return WorldFrameResumeAt(cpu, entry, next_pc);
 }
+#endif
 #endif

@@ -4,7 +4,7 @@
 #include "bridge_call_frame.h"
 #include "common_rtl.h"
 #include "cpu_state_adapter.h"
-#include "menu_span_window.h"
+#include "fixed_span_window.h"
 #include "lufia2/special_menu.h"
 
 typedef struct SpecialWindowOpcode {
@@ -278,7 +278,7 @@ static bool PrepareSpecialWindowClock(SpecialWindowClock *clock, uint32_t pc) {
             SpecialWindowRange(clock, 0xa363u, 0xa369u, 0u, 0u, false);
         } else return false;
     }
-    return Lufia2MenuSpanFits(&clock->span, 64u);
+    return Lufia2FixedSpanFitsOutsideHdma(&clock->span, 64u);
 }
 
 static uint8_t SpecialWindowChild(void *context, Lufia2CpuState *state,
