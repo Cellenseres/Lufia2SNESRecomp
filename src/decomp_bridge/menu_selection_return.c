@@ -68,6 +68,19 @@ static bool ResumeSelectCaller(const MenuSelectionHost *host, CpuState *cpu, uin
     return true;
 }
 
+static bool SelectPollCallerSupported(const CpuState *cpu, uint16_t stack) {
+    if (stack != 0x1fe7u)
+        return false;
+    const uint8_t *saved = cpu->ram + stack + 1u;
+    if (saved[1] != 0x82u)
+        return false;
+    if (saved[0] == 0x13u)
+        return true;
+    return (saved[0] == 0x23u || saved[0] == 0x33u) &&
+        saved[2] == 0xe9u && saved[3] == 0x81u && saved[4] == 0x87u && saved[5] == 0x2du &&
+        !lufia2_direct_continuation_runtime.owner_crossed(stack + 2u);
+}
+
 bool Lufia2ResumeMenuSelection(const MenuSelectionHost *host, CpuState *cpu, uint32_t *pc, long *steps, long cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const bool fade = *pc == 0x868333u;
@@ -79,8 +92,7 @@ bool Lufia2ResumeMenuSelection(const MenuSelectionHost *host, CpuState *cpu, uin
                      cpu->ram[stack + 2u] != 0x81u) &&
                 (stack != 0x1fe7u || cpu->ram[stack + 1u] != 0x95u ||
                      cpu->ram[stack + 2u] != 0x82u) : input ? stack != 0x1fe5u :
-            (*pc != 0x8682fcu || stack != 0x1fe7u ||
-                cpu->ram[stack + 1u] != 0x13u || cpu->ram[stack + 2u] != 0x82u)))
+            (*pc != 0x8682fcu || !SelectPollCallerSupported(cpu, stack))))
         return false;
 
     const uint32_t begin = fade ? 0x868317u : input ? 0x868339u : 0x8682c8u;
