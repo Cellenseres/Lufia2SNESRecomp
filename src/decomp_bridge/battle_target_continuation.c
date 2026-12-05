@@ -112,8 +112,10 @@ bool Lufia2ResumeBattleTargetCursorTail(CpuState *cpu, uint32_t *pc, long *steps
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     const BattleTargetCursorHost *host) {
     const bool resume_text = *pc == 0x81d5e3u;
+    const bool resume_marker = *pc == 0x81d603u;
     const uint16_t stack = cpu->S;
-    if ((!resume_text && *pc != 0x81d5b8u) || !cpu->ram || stack != (resume_text ? 0x1fd2u : 0x1fcfu) ||
+    if ((!resume_text && !resume_marker && *pc != 0x81d5b8u) || !cpu->ram ||
+        stack != (resume_marker ? 0x1fd1u : resume_text ? 0x1fd2u : 0x1fcfu) ||
         cpu->PB != 0x81u || cpu->DB != 0x7eu || !cpu->m_flag ||
         cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
@@ -125,19 +127,28 @@ bool Lufia2ResumeBattleTargetCursorTail(CpuState *cpu, uint32_t *pc, long *steps
             lufia2_direct_continuation_runtime.owner_crossed(stack + 11u))
             return false;
     }
-    if (!resume_text && lufia2_direct_continuation_runtime.run_instructions(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, result, 0x81d5b8u, 0x81d5e3u))
-        return true;
-    if (*pc != 0x81d5e3u)
-        return false;
-    const DirectFieldCallFlow text = lufia2_direct_continuation_runtime.run_call(cpu, pc, 0x808878u, 3u,
-        steps, cap, write_epoch, dynamic_epoch, result, host->frame_opcode);
-    if (text == DIRECT_FIELD_CALL_FINISHED || lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result))
-        return true;
-    if (text != DIRECT_FIELD_CALL_NEXT || *pc != 0x81d5e7u)
-        return false;
-    if (resume_text)
-        cpu->PB = (uint8_t)(*pc >> 16);
+    if (resume_marker) {
+        const uint8_t *saved = cpu->ram + stack;
+        const uint16_t caller = saved[4] | (uint16_t)saved[5] << 8;
+        if (saved[1] != 0x97u || (caller != 0xcf2au && caller != 0xce60u) ||
+            saved[8] != 0xbfu || saved[9] != 0xcau ||
+            lufia2_direct_continuation_runtime.owner_crossed(stack + 9u))
+            return false;
+    } else {
+        if (!resume_text && lufia2_direct_continuation_runtime.run_instructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x81d5b8u, 0x81d5e3u))
+            return true;
+        if (*pc != 0x81d5e3u)
+            return false;
+        const DirectFieldCallFlow text = lufia2_direct_continuation_runtime.run_call(cpu, pc, 0x808878u, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, host->frame_opcode);
+        if (text == DIRECT_FIELD_CALL_FINISHED || lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (text != DIRECT_FIELD_CALL_NEXT || *pc != 0x81d5e7u)
+            return false;
+        if (resume_text)
+            cpu->PB = (uint8_t)(*pc >> 16);
+    }
     while (*pc >= 0x81d5e7u && *pc < 0x81d635u) {
         const uint32_t site = *pc;
         if ((site == 0x81d5e7u || site == 0x81d603u || site == 0x81d623u) &&
@@ -173,7 +184,7 @@ bool Lufia2ResumeBattleTargetCursorTail(CpuState *cpu, uint32_t *pc, long *steps
         if (*pc == site)
             return false;
     }
-    if (*pc != 0x81d635u || cpu->S != stack + 2u)
+    if (*pc != 0x81d635u || cpu->S != stack + (resume_marker ? 0u : 2u))
         return false;
     const DirectFieldCallFlow draw = lufia2_direct_continuation_runtime.run_call(cpu, pc, 0x81d9d0u, 2u,
         steps, cap, write_epoch, dynamic_epoch, result, host->frame_opcode);
@@ -210,15 +221,16 @@ bool Lufia2ResumeBattleTargetCursorTail(CpuState *cpu, uint32_t *pc, long *steps
         if (Lufia2RunDirectRomTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, &narrow, 1u))
             return true;
     }
-    if (*pc != 0x81d64au)
+    if (*pc != 0x81d64au || cpu->S < 3u)
         return false;
+    const uint16_t frame_stack = cpu->S - 3u;
     const DirectFieldCallFlow frame = lufia2_direct_continuation_runtime.run_call(cpu, pc, 0x85ec81u, 3u,
         steps, cap, write_epoch, dynamic_epoch, result, host->frame_opcode);
     if (frame == DIRECT_FIELD_CALL_FINISHED || lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result))
         return true;
     if (frame == DIRECT_FIELD_CALL_HANDOFF &&
         host->frame_upkeep(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, result, stack - 1u, 0x81d64du, 0x7eu))
+            write_epoch, dynamic_epoch, result, frame_stack, 0x81d64du, 0x7eu))
         return true;
     if (frame == DIRECT_FIELD_CALL_HANDOFF && host->counter_hook &&
         RunBattleCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, host->counter_hook))

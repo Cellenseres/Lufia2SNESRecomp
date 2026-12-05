@@ -7,7 +7,7 @@ bool Lufia2RunBattleScheduler(const BattleSchedulerHost *host, uint32_t entry, C
         if ((*pc == 0x81cc93u || *pc == 0x81ccacu) && host->resume_party_tiles &&
             host->resume_party_tiles(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
-        if (*pc == 0x81d5e3u && host->resume_target_text &&
+        if ((*pc == 0x81d5e3u || *pc == 0x81d603u) && host->resume_target_text &&
             host->resume_target_text(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
         if (host->resume_actor && host->resume_actor(&host->effects, cpu, pc, steps,
