@@ -2268,6 +2268,7 @@ const NativeSpanBusHost lufia2_native_span_bus = {
                         "#include \"interp816.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE 1\n#include \"decomp_bridge/render_prep.h\"\n#include \"decomp_bridge/inventory_span_dispatch.h\"\n#include \"decomp_bridge/menu_buffer_operations.h\"\n#include \"decomp_bridge/sprite_slot_operations.h\"\n#include \"decomp_bridge/menu_text_position_spans.h\"\n#include \"decomp_bridge/spell_record_spans.h\"\n")
                     list(APPEND _result
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/inventory_span_dispatch.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_script_steps.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_render_batches.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_buffer_operations.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/sprite_slot_operations.c"
