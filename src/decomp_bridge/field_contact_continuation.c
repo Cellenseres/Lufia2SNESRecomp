@@ -304,6 +304,9 @@ FieldRegionRouteFlow Lufia2RunFieldRegionRoutes(const FieldRegionRoutes *routes,
     const FieldContactRuntime *contact = routes->contact;
     const DirectContinuationRuntime *timing = contact->timing;
     if (routes->run_script_call) {
+        if (*pc == 0x83b747u || *pc == 0x83b711u)
+            return FieldRegionResult(routes->run_script_call(cpu, pc, steps, timing->step_cap(),
+                write_epoch, dynamic_epoch, result));
         if (contact->region_tail && (*pc == 0x83827du || *pc == 0x838281u || *pc == 0x838285u ||
             *pc == 0x83828cu || *pc == 0x838295u || *pc == 0x83829bu || *pc == 0x83829eu))
             return FieldRegionResult(contact->region_tail(cpu, pc, steps, timing->step_cap(),
