@@ -68,6 +68,7 @@
 #include "battle_effect_hooks.h"
 #include "battle_target_hooks.h"
 #include "battle_target_effect_timing.h"
+#include "gray_palette_timing.h"
 #include "battle_command_hooks.h"
 #include "native_opcode_window.h"
 #include "action_clear_clock.h"
@@ -1937,14 +1938,10 @@ RecompReturn Lufia2DecompBridge_85E5C2(CpuState *cpu) {
                                   3u, BATTLE_BRIDGE_ANY_WIDTH, 0, BATTLE_BRIDGE_ANY_BANK, 0);
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_GRAY_BUFFER_API)
-static bool TryTimedGrayPalette(CpuState *cpu, unsigned output, RecompReturn *returned);
-#endif
-
 RecompReturn Lufia2DecompBridge_81B336(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_GRAY_BUFFER_API)
     RecompReturn returned;
-    if (TryTimedGrayPalette(cpu, 1u, &returned))
+    if (Lufia2TryTimedGrayPalette(cpu, LUFIA2_GRAY_PALETTE_TO_BUFFER, &returned))
         return returned;
 #endif
     return ActorBridgeBattleEntry(cpu, 0x81b336u, Lufia2BattleGrayPaletteToBuffer, 0,
@@ -1954,7 +1951,7 @@ RecompReturn Lufia2DecompBridge_81B336(CpuState *cpu) {
 RecompReturn Lufia2DecompBridge_81B367(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_GRAY_BUFFER_API)
     RecompReturn returned;
-    if (TryTimedGrayPalette(cpu, 2u, &returned))
+    if (Lufia2TryTimedGrayPalette(cpu, LUFIA2_GRAY_PALETTE_SOURCE, &returned))
         return returned;
 #endif
     return ActorBridgeBattleEntry(cpu, 0x81b367u, Lufia2BattleGraySourcePalette, 0,
@@ -20415,14 +20412,10 @@ RecompReturn Lufia2DecompBridge_82FBC6(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_GRAY_BUFFER_API)
-#include "gray_palette_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_81B308(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_GRAY_BUFFER_API)
     RecompReturn returned;
-    if (TryTimedGrayPalette(cpu, 0u, &returned))
+    if (Lufia2TryTimedGrayPalette(cpu, LUFIA2_GRAY_PALETTE_WRITE_BUFFER, &returned))
         return returned;
 #endif
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
