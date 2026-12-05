@@ -84,11 +84,17 @@ def entries(manifest, rom, semantic_targets=None):
     return [(pc, targets_by_site[pc], modes) for pc, modes in sorted(modes_by_site.items())]
 
 
+def write_if_changed(path, content):
+    if not path.is_file() or path.read_text(encoding="utf-8") != content:
+        path.write_text(content, encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("rom", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("header", type=Path)
     parser.add_argument("--decomp-functions", type=Path)
     parser.add_argument("--decomp-coverage", type=Path)
     args = parser.parse_args()
@@ -98,10 +104,6 @@ def main():
                         if args.decomp_functions else None)
     data = entries(json.loads(args.manifest.read_text(encoding="utf-8")),
                    args.rom.read_bytes(), semantic_targets)
-    lines = ["static const struct Lufia2AotCallSite { uint32_t pc, target_and_widths; } lufia2_aot_call_sites[] = {\n"]
-    for pc, target, modes in data:
-        lines.append(f"    {{0x{pc:06x}u, 0x{modes:02x}{target:06x}u}},\n")
-    lines.append("    {0u, 0u}\n};\n")
     page_bits = 12
     sites = [pc for pc, _, _ in data]
     first_page = (sites[0] >> page_bits) if sites else 0
@@ -109,15 +111,34 @@ def main():
     index_type = "uint16_t" if len(sites) <= 0xffff else "uint32_t"
     offsets = [bisect_left(sites, page << page_bits)
                for page in range(first_page, last_page + 2)]
-    lines.append(f"\n#define LUFIA2_AOT_CALL_SITE_PAGE_BITS {page_bits}u\n")
-    lines.append(f"#define LUFIA2_AOT_CALL_SITE_FIRST_PAGE 0x{first_page:x}u\n")
-    lines.append(f"static const {index_type} lufia2_aot_call_page_offsets[] = {{\n")
+
+    header = (
+        "#ifndef LUFIA2_AOT_CALL_SITE_TABLE_H\n"
+        "#define LUFIA2_AOT_CALL_SITE_TABLE_H\n\n"
+        "#include <stdint.h>\n\n"
+        "struct Lufia2AotCallSite {\n"
+        "    uint32_t pc;\n"
+        "    uint32_t target_and_widths;\n"
+        "};\n\n"
+        f"#define LUFIA2_AOT_CALL_SITE_PAGE_BITS {page_bits}u\n"
+        f"#define LUFIA2_AOT_CALL_SITE_FIRST_PAGE 0x{first_page:x}u\n\n"
+        f"extern const struct Lufia2AotCallSite lufia2_aot_call_sites[{len(data) + 1}];\n"
+        f"extern const {index_type} lufia2_aot_call_page_offsets[{len(offsets)}];\n\n"
+        "#endif\n"
+    )
+    lines = [
+        f'#include "{args.header.name}"\n\n',
+        "const struct Lufia2AotCallSite lufia2_aot_call_sites[] = {\n",
+    ]
+    for pc, target, modes in data:
+        lines.append(f"    {{0x{pc:06x}u, 0x{modes:02x}{target:06x}u}},\n")
+    lines.append("    {0u, 0u}\n};\n\n")
+    lines.append(f"const {index_type} lufia2_aot_call_page_offsets[] = {{\n")
     for index in range(0, len(offsets), 12):
         lines.append("    " + ", ".join(f"{value}u" for value in offsets[index:index + 12]) + ",\n")
     lines.append("};\n")
-    generated = "".join(lines)
-    if not args.output.is_file() or args.output.read_text(encoding="utf-8") != generated:
-        args.output.write_text(generated, encoding="utf-8")
+    write_if_changed(args.header, header)
+    write_if_changed(args.output, "".join(lines))
 
 
 if __name__ == "__main__":

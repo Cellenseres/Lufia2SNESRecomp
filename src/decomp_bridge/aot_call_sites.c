@@ -2,7 +2,7 @@
 
 #include "native_span_bus.h"
 
-#include "decomp-nmi/aot_call_site_table.inc"
+#include "decomp-nmi/aot_call_site_table.h"
 
 int Lufia2DecompRunAotCallSite(Interp816 *registers, uint32_t pc, uint8_t opcode) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \

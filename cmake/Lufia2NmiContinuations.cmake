@@ -1308,7 +1308,8 @@ const NmiClockHost lufia2_nmi_clock_host = {
                 set(_aot_call_manifest "${LUFIA2_GENERATED_DIR}/program_manifest.json")
                 if(LUFIA2_ENABLE_REVIEWED_AOT AND EXISTS "${_aot_call_manifest}" AND EXISTS "${LUFIA2_ROM}")
                     set(_aot_call_script "${CMAKE_SOURCE_DIR}/scripts/aot_call_sites.py")
-                    set(_aot_call_table "${CMAKE_BINARY_DIR}/generated/decomp-nmi/aot_call_site_table.inc")
+                    set(_aot_call_table "${CMAKE_BINARY_DIR}/generated/decomp-nmi/aot_call_site_table.c")
+                    set(_aot_call_header "${CMAKE_BINARY_DIR}/generated/decomp-nmi/aot_call_site_table.h")
                     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_aot_call_script}")
                     set(_aot_call_decomp_args)
                     if(LUFIA2_ENABLE_DECOMP AND NOT LUFIA2_DECOMP_REFERENCE_ONLY)
@@ -1320,7 +1321,7 @@ const NmiClockHost lufia2_nmi_clock_host = {
                     endif()
                     execute_process(COMMAND "${CMAKE_COMMAND}" -E env "PYTHONDONTWRITEBYTECODE=1"
                         "${Python3_EXECUTABLE}" "${_aot_call_script}"
-                        "${_aot_call_manifest}" "${LUFIA2_ROM}" "${_aot_call_table}"
+                        "${_aot_call_manifest}" "${LUFIA2_ROM}" "${_aot_call_table}" "${_aot_call_header}"
                         ${_aot_call_decomp_args}
                         RESULT_VARIABLE _aot_call_result)
                     if(NOT _aot_call_result EQUAL 0)
@@ -2191,6 +2192,7 @@ const NativeSpanBusHost lufia2_native_span_bus = {
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_rom_control.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/timed_call_policy.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/aot_call_sites.c"
+                        "${_aot_call_table}"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_metatile_span.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_oam_pack_span.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_vector_span.c"
