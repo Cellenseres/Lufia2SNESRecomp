@@ -2,12 +2,9 @@
 
 #include <stdlib.h>
 
-#include "common_cpu_infra.h"
-#include "common_rtl.h"
+#include "guest_cpu_clock.h"
 #include "native_opcode_fetch.h"
 #include "patches/native_patches.h"
-#include "snes/interp_bridge.h"
-#include "snes/snes.h"
 #include "src/lufia2_logo_wait.h"
 
 static uint64_t s_logo_wait_pairs;
@@ -61,15 +58,8 @@ bool Lufia2ApplyLogoWaitBatch(CpuState *cpu, Interp816 *registers, long *steps,
     Lufia2LogoWaitState(registers, value);
     g_interp816_cur_pc = 0x808086u;
     const uint64_t master = pairs * pair_master;
-    cpu->cycles += pairs * 6u;
-    cpu->master_cycles += master;
-    snes_refresh_charge();
-    cpu->coprocessor_master_cycles = cpu->master_cycles;
-    snes_sync_master_clock(g_snes, cpu->master_cycles);
-    cart_sync_coprocessors(g_snes->cart, cpu->master_cycles);
-    if (rtl_apu_extended_frame_timing() ||
-        !interp_bridge_use_absolute_apu_timeline(
-            rtl_apu_frame_timeline_active(), cart_has_sa1(g_snes->cart), false))
+    Lufia2AdvanceGuestCpuClock(cpu, pairs * 6u, master);
+    if (Lufia2GuestClockQueuesApuTime())
         *host->apu_pending_master += master;
     host->flush_apu(cpu);
     s_logo_wait_pairs += pairs;

@@ -1261,12 +1261,24 @@ function(lufia2_add_nmi_continuations target core_root)
         get_filename_component(_name "${_source}" NAME)
         if(_name STREQUAL "interp_bridge.c")
             file(READ "${_source}" _text)
-            if(_text MATCHES "Lufia2DecompNmiAccountCycles|decomp_bridge/nmi_cycles[.]inc")
+            if(_text MATCHES "lufia2_nmi_clock_host =")
                 message(FATAL_ERROR "Native NMI timing was already installed")
             endif()
             set(_output "${CMAKE_BINARY_DIR}/generated/decomp-nmi/interp_bridge.c")
             file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated/decomp-nmi")
-            set(_timing_suffix "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_cycles.inc\"\n")
+            list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_clock.c")
+            set(_timing_suffix [=[
+
+#include "decomp_bridge/nmi_clock_host.h"
+
+const NmiClockHost lufia2_nmi_clock_host = {
+    .apu_pending_master = &s_apu_pending_master,
+    .flush_threshold = bridge_bounce_flush_thresh,
+    .flush_apu = bridge_apu_flush,
+    .read = bridge_bus_read,
+    .write = bridge_bus_write,
+};
+]=])
             if(_boot_controller OR _scene_operation OR _continuation_entries)
                 set(_boot_entry_marker "        /* IRQs are sampled between instructions.")
                 string(FIND "${_text}" "${_boot_entry_marker}" _boot_entry_offset)
