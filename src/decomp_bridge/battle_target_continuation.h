@@ -27,7 +27,7 @@ typedef struct BattleTargetCursorHost {
 } BattleTargetCursorHost;
 
 static inline bool Lufia2BattleTargetCursorResumeSite(uint32_t site) {
-    return site == 0x81d5b8u || site == 0x81d5e3u || site == 0x81d603u;
+    return site == 0x81d5b8u || site == 0x81d5e3u || site == 0x81d603u || site == 0x81d7bbu;
 }
 
 static inline uint16_t Lufia2BattleTargetCursorFrameCaller(const CpuState *cpu, uint16_t stack) {

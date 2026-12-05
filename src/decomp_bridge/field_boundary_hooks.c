@@ -59,7 +59,7 @@ FieldBoundaryHook Lufia2FieldBoundaryHookFor(uint32_t site) {
         return FIELD_BOUNDARY_BATTLE_PARTY_INPUT;
     case 0x81d638u: case 0x81d648u: case 0x81d64eu:
         return FIELD_BOUNDARY_BATTLE_TARGET_INPUT;
-    case 0x81d58du:
+    case 0x81d58du: case 0x81d7c5u:
         return FIELD_BOUNDARY_TARGET_NAME;
     case 0x818a8cu: case 0x818acfu:
         return FIELD_BOUNDARY_BEGIN_EFFECT_SLOT;

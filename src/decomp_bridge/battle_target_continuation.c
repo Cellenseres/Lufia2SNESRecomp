@@ -1,7 +1,10 @@
 #include "battle_target_continuation.h"
+#include "battle_target_input.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "battle_counter_continuation.h"
+#include "battle_target_name_clock.h"
+#include "battle_result_continuation.h"
 #include "direct_rom_tail.h"
 #include "native_rom_control.h"
 
@@ -108,6 +111,51 @@ bool Lufia2ResumeBattleTargetFrame(CpuState *cpu, uint32_t *pc, long *steps,
     return false;
 }
 
+static bool ResumeBattleTargetConfirmation(const BattleTargetCursorHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint16_t stack = cpu->S;
+    if (stack != 0x1fd5u || !Lufia2BattleTargetNameFrameCaller(cpu, stack))
+        return false;
+    if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, 0x81d7bbu, 0x81d7bdu))
+        return true;
+    if (*pc != 0x81d7bdu || cpu->S != stack)
+        return false;
+    const DirectFieldCallFlow sound = timing->run_call(cpu, pc, 0x80953bu, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+    if (sound == DIRECT_FIELD_CALL_NEXT)
+        cpu->PB = 0x81u;
+    if (sound == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (sound != DIRECT_FIELD_CALL_NEXT || *pc != 0x81d7c1u || cpu->S != stack)
+        return false;
+    if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, 0x81d7c1u, 0x81d7c5u))
+        return true;
+    while (*pc == 0x81d7c5u) {
+        if (!timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompTargetNameHookOwned) &&
+            !Lufia2RunDirectBattleTargetNameByte(cpu, pc, steps, cap, write_epoch, dynamic_epoch))
+            return false;
+        if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    if (*pc != 0x81d7cbu)
+        return false;
+    if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, 0x81d7cbu, 0x81d7cdu))
+        return true;
+    if (*pc != 0x81d7cdu || cpu->S != stack || !host->display_upload)
+        return false;
+    if (host->display_upload(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc != 0x81d7d1u || cpu->S != stack)
+        return false;
+    if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, 0x81d7d1u, 0x81d8c2u))
+        return true;
+    if ((*pc != 0x81d876u && *pc != 0x81d8c1u) || cpu->S != stack + 3u ||
+        !Lufia2RunBattleResultReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x60u))
+        return false;
+    return timing->finish_wait(cpu, *pc, *steps, cap, result);
+}
+
 bool Lufia2ResumeBattleTargetCursorTail(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     const BattleTargetCursorHost *host) {
@@ -119,6 +167,8 @@ bool Lufia2ResumeBattleTargetCursorTail(CpuState *cpu, uint32_t *pc, long *steps
         cpu->PB != 0x81u || cpu->DB != 0x7eu || !cpu->m_flag ||
         cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
+    if (*pc == 0x81d7bbu)
+        return ResumeBattleTargetConfirmation(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     if (resume_text || party_name) {
         if (resume_text && stack != 0x1fd2u)
             return false;

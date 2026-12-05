@@ -116,7 +116,7 @@ bool Lufia2ResumeBattleEffectDisplayCommand(CpuState *cpu, uint32_t *pc, long *s
         children);
 }
 
-static bool ResumeDirectBattleDisplayModeUploads(CpuState *cpu, uint32_t *pc, long *steps,
+static bool FinishBattleDisplayModeQueue(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     const BattleDisplayChildren *children, uint16_t stack) {
     if (*pc != 0x85ecdbu || cpu->S != stack - 5u || cpu->DB != 0x97u ||
@@ -150,8 +150,18 @@ static bool ResumeDirectBattleDisplayModeUploads(CpuState *cpu, uint32_t *pc, lo
         if (lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result))
             return true;
     }
+    return false;
+}
+
+static bool ResumeDirectBattleDisplayModeUploads(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    const BattleDisplayChildren *children, uint16_t stack) {
+    if (*pc == 0x85ecdbu &&
+        FinishBattleDisplayModeQueue(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, children, stack))
+        return true;
     if (*pc != 0x81b18au || cpu->S != stack + 4u)
         return false;
+    cpu->PB = 0x81u;
     const DirectFieldCallFlow setup = lufia2_direct_continuation_runtime.run_call(cpu, pc, 0x81bae8u, 3u,
         steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
     if (setup == DIRECT_FIELD_CALL_FINISHED || lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result))
@@ -284,11 +294,12 @@ bool Lufia2ResumeBattleDisplayMode(CpuState *cpu, uint32_t *pc, long *steps,
         steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
     if (child == DIRECT_FIELD_CALL_FINISHED || lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result))
         return true;
-    if (child != DIRECT_FIELD_CALL_HANDOFF)
-        return false;
-    if (site == 0x81b186u)
+    if (site == 0x81b186u &&
+        (child == DIRECT_FIELD_CALL_HANDOFF || (child == DIRECT_FIELD_CALL_NEXT && *pc == 0x81b18au)))
         return ResumeDirectBattleDisplayModeUploads(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
             result, children, stack);
+    if (child != DIRECT_FIELD_CALL_HANDOFF)
+        return false;
     if (children->frame_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
             result, stack - 3u, 0x818a5bu, 0x7eu))
         return true;

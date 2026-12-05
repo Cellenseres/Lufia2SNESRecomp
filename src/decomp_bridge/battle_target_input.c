@@ -87,10 +87,10 @@ bool Lufia2RunBattleTargetInput(CpuState *cpu, uint32_t *pc, long *steps,
     return false;
 }
 
-static bool RunDirectBattleTargetNameByte(CpuState *cpu, uint32_t *pc, long *steps,
+bool Lufia2RunDirectBattleTargetNameByte(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
-    const uint32_t entry = 0x81d58du;
-    if (*pc != entry || cpu->Y > 127u)
+    const uint32_t entry = *pc;
+    if ((entry != 0x81d58du && entry != 0x81d7c5u) || cpu->Y > 127u)
         return false;
     static const uint8_t signature[] = {0x99u, 0u, 0x38u, 0x88u, 0x10u, 0xfau};
     static const uint8_t lengths[] = {3u, 1u, 2u};
@@ -211,7 +211,7 @@ bool Lufia2RunBattleTargetName(const BattleTargetNameHost *host, CpuState *cpu, 
         return true;
     while (host->name_owned && *pc == 0x81d58du) {
         if (!lufia2_direct_continuation_runtime.run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, host->name_owned) &&
-            !RunDirectBattleTargetNameByte(cpu, pc, steps, cap, write_epoch, dynamic_epoch)) {
+            !Lufia2RunDirectBattleTargetNameByte(cpu, pc, steps, cap, write_epoch, dynamic_epoch)) {
             return false;
         }
         if (lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result))

@@ -271,9 +271,11 @@ bool Lufia2ResumeSecondBattleQueue(const BattleQueueUploadHost *host, CpuState *
 bool Lufia2ResumeTargetDisplayUpload(const BattleQueueUploadHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
-    const bool first = *pc == 0x81d640u;
+    const uint32_t site = *pc;
+    const bool confirmation = site == 0x81d7cdu;
+    const bool first = site == 0x81d640u || confirmation;
     const uint16_t stack = cpu->S;
-    if (!cpu->ram || (!first && *pc != 0x81d644u) ||
+    if (!cpu->ram || (!first && site != 0x81d644u) || (confirmation && stack != 0x1fd5u) ||
         (stack != 0x1fd1u && stack != 0x1fd4u && stack != 0x1fd5u) ||
         cpu->PB != 0x81u || cpu->DB != 0x7eu || cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
@@ -284,12 +286,15 @@ bool Lufia2ResumeTargetDisplayUpload(const BattleQueueUploadHost *host, CpuState
         return false;
     const uint32_t target = first ? 0x859cc0u : 0x859c64u;
     const DirectFieldCallFlow call = timing->run_call(cpu, pc, target, 3u,
-        steps, cap, write_epoch, dynamic_epoch, result, host->frame_opcode);
+        steps, cap, write_epoch, dynamic_epoch, result,
+        confirmation ? Lufia2DecompRunRomCall : host->frame_opcode);
+    if (confirmation && call == DIRECT_FIELD_CALL_NEXT)
+        cpu->PB = 0x81u;
     if (call == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
         return true;
     if (call != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x85ecdbu || cpu->S != stack - 6u ||
         Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != target + 3u ||
-        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 4u) != (first ? 0x81d643u : 0x81d647u))
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 4u) != site + 3u)
         return false;
     const DirectFieldCallFlow queued = RunBattleUploadQueue(host->queue, cpu, pc, steps, cap,
         write_epoch, dynamic_epoch, result);
