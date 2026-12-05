@@ -33,7 +33,7 @@ typedef enum FieldRegionOwnerFlow {
     FIELD_REGION_OWNER_FINISHED,
 } FieldRegionOwnerFlow;
 
-static FieldRegionOwnerFlow RunNativeFieldRegionOwner(CpuState *, uint32_t *,
+FieldRegionOwnerFlow RunNativeFieldRegionOwner(CpuState *, uint32_t *,
     long *, long, uint64_t *, uint64_t *, bool, bool, int *);
 #endif
 

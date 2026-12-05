@@ -5607,6 +5607,45 @@ void Lufia2DecompNmiInstallTickHook(void) {
                 lufia2_compose_native_call_owner(_text "${_text}")
                 list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_call_owner.c")
             endif()
+            if(_world_frame_loop OR _field_region_continuations OR _battle_upkeep)
+                set(_owner_runners "${CMAKE_SOURCE_DIR}/src/decomp_bridge/owner_runners.c")
+                list(APPEND _result "${_owner_runners}")
+                set(_owner_features)
+                if(_world_frame_loop)
+                    list(APPEND _owner_features LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER=1)
+                    if(_world_frame_tail)
+                        list(APPEND _owner_features LUFIA2_HAVE_NATIVE_WORLD_FRAME_TAIL=1)
+                    endif()
+                endif()
+                if(_field_region_continuations)
+                    list(APPEND _owner_features LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME=1)
+                endif()
+                if(_battle_upkeep)
+                    list(APPEND _owner_features LUFIA2_HAVE_NATIVE_BATTLE_UPKEEP_OWNER=1)
+                endif()
+                set_property(SOURCE "${_owner_runners}" APPEND PROPERTY COMPILE_DEFINITIONS
+                    "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:${_owner_features}>")
+                string(APPEND _timing_suffix [=[
+
+#include "decomp_bridge/owner_runner_host.h"
+
+const NativeOwnerRunnerHost lufia2_owner_runner_host = {
+    .bridge_depth = &s_interp_bridge_depth,
+    .apu_driving = &g_interp_apu_driving,
+    .bounce_stack_base = &s_interp_bounce_recomp_base,
+    .bounce_owner = &s_interp_bounce_owner_depth,
+    .next_deadline = &s_lle_next_unwind_is_deadline,
+    .unwind_active = &s_lle_unwind_active,
+    .unwind_owner = &s_lle_unwind_owner_depth,
+    .unwind_deadline = &s_lle_unwind_is_deadline,
+    .unwind_pc = &s_lle_unwind_pc24,
+    .resume_pc = &s_lle_resume_pc24,
+    .read_registers = sync_cpu_to_interp,
+    .write_registers = sync_interp_to_cpu,
+    .owner_crossed = interp_owner_crossed,
+};
+]=])
+            endif()
             if(_continuation_source)
                 set(_fetch "        const uint8_t  op = bridge_bus_read(cpu, pc_before);")
                 string(FIND "${_text}" "${_fetch}" _fetch_position)

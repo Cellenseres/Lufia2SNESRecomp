@@ -20,7 +20,7 @@ typedef enum BattleUpkeepOwnerFlow {
     BATTLE_UPKEEP_OWNER_FINISHED,
 } BattleUpkeepOwnerFlow;
 
-static BattleUpkeepOwnerFlow RunNativeBattleUpkeepOwner(CpuState *, Interp816 *,
+BattleUpkeepOwnerFlow RunNativeBattleUpkeepOwner(CpuState *, Interp816 *,
     uint32_t *, long *, uint64_t *, uint64_t *, long, bool, bool, int *);
 #endif
 

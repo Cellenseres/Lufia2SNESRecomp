@@ -11,6 +11,6 @@ typedef struct NativeCallOwnerContext {
     long step_cap;
 } NativeCallOwnerContext;
 
-extern const NativeCallOwnerContext *const lufia2_native_call_owner;
+extern NativeCallOwnerContext *const lufia2_native_call_owner;
 
 #endif

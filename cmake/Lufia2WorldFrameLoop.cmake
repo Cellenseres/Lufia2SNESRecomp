@@ -36,8 +36,6 @@ function(lufia2_compose_world_frame_loop output source)
         _text "${source}")
     string(PREPEND _text
         "#define LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER 1\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/world_frame_owner.h\"\n")
-    string(APPEND _text
-        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/world_frame_owner_runtime.inc\"\n")
     lufia2_world_frame_tail_available(_tail)
     if(_tail)
         string(PREPEND _text "#define LUFIA2_HAVE_NATIVE_WORLD_FRAME_TAIL 1\n")

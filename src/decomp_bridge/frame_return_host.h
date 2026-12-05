@@ -19,8 +19,8 @@ typedef struct FrameReturnHost {
     const uint64_t *continuous_read_epoch;
     const uint64_t *dynamic_progress_epoch;
     bool (*observers_active)(void);
-    const int *interrupt_blocked;
-    const int *auto_quiescent;
+    int *interrupt_blocked;
+    int *auto_quiescent;
     uint64_t *apu_pending_master;
     uint64_t (*apu_flush_threshold)(void);
     void (*flush_apu)(CpuState *);

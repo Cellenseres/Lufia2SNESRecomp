@@ -9,7 +9,7 @@ function(lufia2_compose_native_call_owner output source)
 #include "decomp_bridge/native_call_owner_context.h"
 
 static NativeCallOwnerContext s_native_call_owner;
-const NativeCallOwnerContext *const lufia2_native_call_owner = &s_native_call_owner;
+NativeCallOwnerContext *const lufia2_native_call_owner = &s_native_call_owner;
 
 ]=])
     set(${output} "${source}" PARENT_SCOPE)

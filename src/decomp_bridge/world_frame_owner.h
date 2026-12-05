@@ -41,7 +41,7 @@ typedef enum WorldFrameOwnerFlow {
     WORLD_FRAME_OWNER_FINISHED,
 } WorldFrameOwnerFlow;
 
-static WorldFrameOwnerFlow RunNativeWorldFrameOwner(
+WorldFrameOwnerFlow RunNativeWorldFrameOwner(
     CpuState *, Interp816 *, uint32_t *, long *, bool, bool, int *);
 #endif
 

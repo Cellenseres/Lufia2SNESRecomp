@@ -46,7 +46,5 @@ function(lufia2_compose_field_region_continuations output source)
         _text "${source}")
     string(PREPEND _text
         "#define LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME 1\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_region_owner.h\"\n")
-    string(APPEND _text
-        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_region_owner_runtime.inc\"\n")
     set(${output} "${_text}" PARENT_SCOPE)
 endfunction()
