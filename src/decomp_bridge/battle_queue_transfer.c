@@ -238,7 +238,8 @@ bool Lufia2ResumeSecondBattleQueue(const BattleQueueUploadHost *host, CpuState *
     if (host->resume_owner && frame == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x85ec81u &&
         host->resume_owner(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
-    if (host->resume_upkeep && frame == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x85ec85u &&
+    if (host->resume_upkeep && frame == DIRECT_FIELD_CALL_HANDOFF &&
+        (*pc == 0x85ec85u || (stack == 0x1fd5u && *pc == 0x85ec81u)) &&
         (cpu->DB == 0x97u || cpu->DB == 0x7eu) &&
         host->resume_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
             result, stack + 3u, 0x81ccebu, cpu->DB))
