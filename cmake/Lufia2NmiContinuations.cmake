@@ -5138,8 +5138,32 @@ static struct {
                 string(REPLACE "${_frame_hook_table}"
                     "static FrameReturnHook s_pre_opcode_hooks[kInterpPreOpcodeHookSlots];\n"
                     _text "${_text}")
-                string(APPEND _timing_suffix
-                    "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/frame_return_cycles.inc\"\n")
+                include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Lufia2FrameReturnBridge.cmake")
+                lufia2_frame_return_bridge(_frame_return_glue)
+                string(APPEND _timing_suffix "${_frame_return_glue}")
+                set(_frame_paired_source "${CMAKE_SOURCE_DIR}/src/decomp_bridge/frame_paired_calls.c")
+                list(APPEND _result "${_frame_paired_source}")
+                set(_frame_paired_features
+                    LUFIA2_HAVE_NATIVE_FIELD_TICK_CLOCK
+                    LUFIA2_HAVE_NATIVE_FIELD_CHILD_CLOCK
+                    LUFIA2_HAVE_NATIVE_EVENT_SLOT_CLOCK
+                    LUFIA2_HAVE_NATIVE_FIELD_IDLE_CLOCK
+                    LUFIA2_HAVE_NATIVE_FIELD_STAIR_CLOCK
+                    LUFIA2_HAVE_NATIVE_FIELD_RECTANGLE_CLOCK
+                    LUFIA2_HAVE_NATIVE_FIELD_TRIGGER_CLOCK
+                    LUFIA2_HAVE_NATIVE_FIELD_REQUEST_CLOCK)
+                foreach(_feature IN ITEMS battle_status second_battler_stat filled_windows
+                        field_map_clock item_region_clock vehicle_terrain nmi_callback_clock nmi_display_clock)
+                    string(TOUPPER "${_feature}" _feature_name)
+                    set(_definition "LUFIA2_HAVE_NATIVE_${_feature_name}")
+                    if(_${_feature} OR "${_definition}=1" IN_LIST _definitions)
+                        list(APPEND _frame_paired_features "${_definition}")
+                    endif()
+                endforeach()
+                foreach(_feature IN LISTS _frame_paired_features)
+                    set_property(SOURCE "${_frame_paired_source}" APPEND PROPERTY COMPILE_DEFINITIONS
+                        "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:${_feature}=1>")
+                endforeach()
                 list(APPEND _result
                     "${CMAKE_SOURCE_DIR}/src/decomp_bridge/certified_frame_clock.c"
                     "${CMAKE_SOURCE_DIR}/src/decomp_bridge/frame_hook_admission.c"
@@ -5224,7 +5248,12 @@ static struct {
                     "                if (paired_tracked) {\n                    s_frame_paired_call = paired_previous;\n                    s_frame_paired_return_pc = paired_previous_return_pc;\n                    s_frame_return_auto_quiescent = paired_auto_quiescent;\n                }\n${_paired_end}"
                     _text "${_text}")
                 string(PREPEND _text
-                    "#define LUFIA2_HAVE_NATIVE_FIELD_TICK_CLOCK 1\n#define LUFIA2_HAVE_NATIVE_FIELD_CHILD_CLOCK 1\n#define LUFIA2_HAVE_NATIVE_EVENT_SLOT_CLOCK 1\n#define LUFIA2_HAVE_NATIVE_FIELD_IDLE_CLOCK 1\n#define LUFIA2_HAVE_NATIVE_FIELD_STAIR_CLOCK 1\n#define LUFIA2_HAVE_NATIVE_FIELD_RECTANGLE_CLOCK 1\n${_field_map_clock_definition}${_item_region_definition}${_vehicle_terrain_definition}#define LUFIA2_HAVE_NATIVE_FIELD_TRIGGER_CLOCK 1\n#define LUFIA2_HAVE_NATIVE_FIELD_REQUEST_CLOCK 1\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/paired_call_context.inc\"\n")
+                    "#define LUFIA2_HAVE_NATIVE_FIELD_TICK_CLOCK 1\n#define LUFIA2_HAVE_NATIVE_FIELD_CHILD_CLOCK 1\n#define LUFIA2_HAVE_NATIVE_EVENT_SLOT_CLOCK 1\n#define LUFIA2_HAVE_NATIVE_FIELD_IDLE_CLOCK 1\n#define LUFIA2_HAVE_NATIVE_FIELD_STAIR_CLOCK 1\n#define LUFIA2_HAVE_NATIVE_FIELD_RECTANGLE_CLOCK 1\n${_field_map_clock_definition}${_item_region_definition}${_vehicle_terrain_definition}#define LUFIA2_HAVE_NATIVE_FIELD_TRIGGER_CLOCK 1\n#define LUFIA2_HAVE_NATIVE_FIELD_REQUEST_CLOCK 1\n#include \"decomp_bridge/frame_paired_calls.h\"\n")
+                string(PREPEND _text [=[
+#include "decomp_bridge/frame_paired_calls.h"
+static FramePairedCallContext s_frame_paired_call;
+static uint32_t s_frame_paired_return_pc = UINT32_MAX;
+]=])
                 if(_battle_status)
                     string(PREPEND _text "#define LUFIA2_HAVE_NATIVE_BATTLE_STATUS 1\n")
                 endif()

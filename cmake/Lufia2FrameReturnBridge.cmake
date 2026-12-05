@@ -1,8 +1,8 @@
+function(lufia2_frame_return_bridge output)
+    set("${output}" [=[
 #include "decomp_bridge/frame_returns.h"
 #include <assert.h>
 #include <stddef.h>
-#include "decomp_bridge/certified_frame_clock.h"
-#include "decomp_bridge/runtime_timing.h"
 
 static bool FrameReturnObserversActive(void) {
     return Lufia2NativeObserversActive();
@@ -19,11 +19,12 @@ const FrameReturnHost lufia2_frame_return_host = {
     .continuous_read_epoch = &s_interp_continuous_read_epoch,
     .dynamic_progress_epoch = &s_interp_dynamic_progress_epoch,
     .observers_active = FrameReturnObserversActive,
+    .interrupt_blocked = &s_frame_return_interrupt_blocked,
+    .auto_quiescent = &s_frame_return_auto_quiescent,
+    .apu_pending_master = &s_apu_pending_master,
+    .apu_flush_threshold = bridge_bounce_flush_thresh,
+    .flush_apu = bridge_apu_flush,
 };
-
-bool Lufia2DecompFrameReturnCpuReady(void) {
-    return !s_frame_return_interrupt_blocked;
-}
 
 void Lufia2DecompFrameReturnWriteByte(CpuState *cpu, uint32_t address, uint8_t value,
                                       bool *progress) {
@@ -78,96 +79,7 @@ void Lufia2DecompFrameReturnAccountOpcode(CpuState *cpu, unsigned cycles,
         bridge_apu_flush(cpu);
 }
 
-bool Lufia2FrameClockBatchAllowed(bool require_quiescence) {
-    return s_frame_return_batch_allowed && (!require_quiescence || s_frame_return_auto_quiescent) &&
-        !s_interp_bus_timing_active && !Lufia2NativeObserversActive();
-}
-
-bool Lufia2FrameClockApuBudgetFits(unsigned budget) {
-    return s_apu_pending_master <= UINT64_MAX - budget;
-}
-
-bool Lufia2FrameClockCanJoinApu(uint64_t first) {
-    if (Lufia2RuntimePlainCartUsesApuFlushEdges()) {
-        const uint64_t threshold = bridge_bounce_flush_thresh();
-        if (s_apu_pending_master >= threshold || first >= threshold - s_apu_pending_master)
-            return false;
-    }
-    return true;
-}
-
-void Lufia2FrameClockAccountApu(CpuState *cpu, uint64_t master, bool progress) {
-    /* Same APU accounting as NmiAccountCycles for a certified no-SA1 cart.
-     * In particular, relative floating credit is still updated at every
-     * original progress flush, never merged across WRAM writes. */
-    if (Lufia2RuntimePlainCartUsesApuFlushEdges()) {
-        s_apu_pending_master += master;
-        if (s_apu_pending_master >= bridge_bounce_flush_thresh())
-            bridge_apu_flush(cpu);
-    }
-    if (progress && s_frame_return_auto_quiescent)
-        bridge_apu_flush(cpu);
-}
-
-void Lufia2DecompFramePairedAccountSpan(const CpuState *cpu, uint32_t entry,
-    unsigned count, unsigned progress_mask) {
-    assert(Lufia2DecompFramePairedCallReady(cpu, entry) && count && count <= 32u);
-    assert(s_frame_paired_call.steps && s_frame_paired_call.write_epoch &&
-        s_frame_paired_call.dynamic_epoch);
-    /* Preserve the owning interpreter's checkpoint before a child can yield. */
-    *s_frame_paired_call.steps += (long)count;
-    if (s_frame_return_auto_quiescent) {
-        for (unsigned opcode = 0u; opcode < count && progress_mask;
-             ++opcode, progress_mask >>= 1u)
-            if (progress_mask & 1u)
-                *s_frame_paired_call.steps = (long)(count - opcode - 1u);
-        *s_frame_paired_call.write_epoch = g_interp_bridge_write_epoch;
-        *s_frame_paired_call.dynamic_epoch = s_interp_dynamic_progress_epoch;
-    }
-}
-
-int Lufia2DecompFramePairedFieldChild(CpuState *cpu, uint32_t target,
-    uint32_t site, uint8_t frame_size, uint32_t *return_pc) {
-    _Static_assert(LUFIA2_FIELD_TICK_OPCODES + LUFIA2_FIELD_EFFECT_OPCODES +
-        LUFIA2_FIELD_TIMER_MAX_OPCODES + 1u <= LUFIA2_FIELD_CALL_OPCODE_BUDGET,
-        "review composed field opcode budget");
-    _Static_assert(LUFIA2_FIELD_TRIGGER_OWN_OPCODES + LUFIA2_EVENT_SLOT_OPCODE_BUDGET +
-        LUFIA2_FIELD_IDLE_OPCODE_BUDGET + 1u <= LUFIA2_FIELD_TRIGGER_OPCODE_BUDGET,
-        "review composed field trigger budget");
-    const bool effects = site == 0x809c72u && target == 0x848000u && frame_size == 3u;
-    const bool timer = site == 0x809c76u && target == 0x80c21au && frame_size == 2u;
-    const bool event_timer = site == 0x8381cbu && target == 0x80cbaeu && frame_size == 3u;
-    const bool idle = site == 0x8381d8u && target == 0x8380cdu && frame_size == 2u;
-    const bool trigger = event_timer || idle;
-    const uint32_t parent = trigger ? 0x8381c6u : 0x809c72u;
-    const uint32_t caller_return = trigger ? 0x83808fu : 0x838077u;
-    if ((!effects && !timer && !trigger) ||
-        !Lufia2DecompFramePairedCallReady(cpu, parent) ||
-        s_frame_paired_return_pc != caller_return)
-        return (int)cpu_dispatch_call_pc_pushed(cpu, target, site, frame_size, return_pc);
-    const FramePairedCallContext previous = s_frame_paired_call;
-    const uint32_t previous_return = s_frame_paired_return_pc;
-    const int previous_auto = s_frame_return_auto_quiescent;
-    /* Each certified parent reserves its complete bounded call tree. */
-    const unsigned preceding_opcodes = event_timer ? 4u : idle
-        ? 9u + LUFIA2_EVENT_SLOT_OPCODE_BUDGET
-        : effects ? 1u : LUFIA2_FIELD_EFFECT_OPCODES + 2u;
-    const unsigned parent_budget = trigger
-        ? LUFIA2_FIELD_TRIGGER_OPCODE_BUDGET : LUFIA2_FIELD_CALL_OPCODE_BUDGET;
-    s_frame_paired_call.entry = target & 0x7fffffu;
-    s_frame_paired_call.blocked = FramePairedCallBlocked(target, false,
-        previous_auto, g_interp_bridge_pc_hook || Lufia2NativeObserversActive(),
-        (long)(parent_budget - preceding_opcodes));
-    s_frame_paired_return_pc = site + (uint32_t)frame_size + 1u;
-    const RecompReturn result = cpu_dispatch_call_pc_pushed(
-        cpu, target, site, frame_size, return_pc);
-    s_frame_paired_call = previous;
-    s_frame_paired_return_pc = previous_return;
-    s_frame_return_auto_quiescent = previous_auto;
-    return (int)result;
-}
-
-#include "native_frame_poll_idle.h"
+#include "decomp_bridge/native_frame_poll_idle.h"
 
 static const uint8_t *FramePollRecordedValue(uint32_t address, uint8_t expected) {
     const BridgeDynamicValue *known =
@@ -186,8 +98,8 @@ const FramePollIdleRuntime lufia2_frame_poll_idle_runtime = {
 
 
 #if defined(LUFIA2_HAVE_NATIVE_WAIT_RUNTIME)
-#include "native_wait.h"
-#include "native_wait_runtime.h"
+#include "decomp_bridge/native_wait.h"
+#include "decomp_bridge/native_wait_runtime.h"
 
 static bool NativeWaitAdmissionBlocked(void) {
     return s_interp_bus_timing_active || !s_lle_master_deadline || Lufia2NativeObserversActive();
@@ -247,3 +159,11 @@ const NativeWaitRuntime lufia2_native_wait_runtime = {
     .resume_stopped = NativeWaitResumeStopped,
 };
 #endif
+
+const FramePairedCallHost lufia2_paired_call_host = {
+    .context = &s_frame_paired_call,
+    .return_pc = &s_frame_paired_return_pc,
+    .auto_quiescent = &s_frame_return_auto_quiescent,
+};
+]=] PARENT_SCOPE)
+endfunction()

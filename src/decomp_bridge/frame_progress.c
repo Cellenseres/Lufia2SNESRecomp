@@ -1,5 +1,7 @@
 #include "frame_return_host.h"
 #include "frame_returns.h"
+#include "certified_frame_clock.h"
+#include "runtime_timing.h"
 
 extern uint64_t g_interp_bridge_write_epoch;
 
@@ -38,4 +40,39 @@ void Lufia2DecompFrameReturnContinue(long *steps, int auto_quiescent,
     s_frame_return_opcodes = 0u;
     s_frame_return_progress_mask = 0u;
     s_frame_return_last_progress = 0u;
+}
+
+bool Lufia2DecompFrameReturnCpuReady(void) {
+    return !*lufia2_frame_return_host.interrupt_blocked;
+}
+
+bool Lufia2FrameClockBatchAllowed(bool require_quiescence) {
+    return *lufia2_frame_return_host.batch_allowed && (!require_quiescence || *lufia2_frame_return_host.auto_quiescent) &&
+        !*lufia2_frame_return_host.bus_timing_active && !lufia2_frame_return_host.observers_active();
+}
+
+bool Lufia2FrameClockApuBudgetFits(unsigned budget) {
+    return *lufia2_frame_return_host.apu_pending_master <= UINT64_MAX - budget;
+}
+
+bool Lufia2FrameClockCanJoinApu(uint64_t first) {
+    if (Lufia2RuntimePlainCartUsesApuFlushEdges()) {
+        const uint64_t threshold = lufia2_frame_return_host.apu_flush_threshold();
+        if (*lufia2_frame_return_host.apu_pending_master >= threshold || first >= threshold - *lufia2_frame_return_host.apu_pending_master)
+            return false;
+    }
+    return true;
+}
+
+void Lufia2FrameClockAccountApu(CpuState *cpu, uint64_t master, bool progress) {
+    /* Same APU accounting as NmiAccountCycles for a certified no-SA1 cart.
+     * In particular, relative floating credit is still updated at every
+     * original progress flush, never merged across WRAM writes. */
+    if (Lufia2RuntimePlainCartUsesApuFlushEdges()) {
+        *lufia2_frame_return_host.apu_pending_master += master;
+        if (*lufia2_frame_return_host.apu_pending_master >= lufia2_frame_return_host.apu_flush_threshold())
+            lufia2_frame_return_host.flush_apu(cpu);
+    }
+    if (progress && *lufia2_frame_return_host.auto_quiescent)
+        lufia2_frame_return_host.flush_apu(cpu);
 }

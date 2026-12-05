@@ -1,19 +1,14 @@
-#include "decomp_bridge/frame_returns.h"
+#include "frame_paired_calls.h"
+#include "frame_return_host.h"
+#include "frame_returns.h"
+
+#include <assert.h>
+
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
 #include "common_rtl.h"
 #endif
 
-typedef struct FramePairedCallContext {
-    const struct CpuState *cpu;
-    uint32_t entry;
-    bool blocked;
-    long *steps;
-    uint64_t *write_epoch;
-    uint64_t *dynamic_epoch;
-} FramePairedCallContext;
-
-static FramePairedCallContext s_frame_paired_call;
-static uint32_t s_frame_paired_return_pc = UINT32_MAX;
+extern uint64_t g_interp_bridge_write_epoch;
 
 static unsigned FramePairedFieldBudget(uint32_t entry) {
     entry &= 0x7fffffu;
@@ -75,7 +70,7 @@ static unsigned FramePairedFieldBudget(uint32_t entry) {
     return 0u;
 }
 
-static bool FramePairedActionCopyBlocked(uint32_t entry, bool automatic,
+bool FramePairedActionCopyBlocked(uint32_t entry, bool automatic,
     bool observed, long opcodes_left) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
     entry &= 0x7fffffu;
@@ -92,7 +87,7 @@ static bool FramePairedActionCopyBlocked(uint32_t entry, bool automatic,
     return false;
 }
 
-static bool FramePairedCallBlocked(uint32_t entry, bool interrupt_owner,
+bool FramePairedCallBlocked(uint32_t entry, bool interrupt_owner,
     bool auto_quiescent, bool observed, long opcodes_left) {
     const unsigned field_budget = FramePairedFieldBudget(entry);
     if (field_budget)
@@ -119,7 +114,7 @@ static bool FramePairedCallBlocked(uint32_t entry, bool interrupt_owner,
 #endif
 }
 
-static bool FramePairedBattleCall(uint32_t entry) {
+bool FramePairedBattleCall(uint32_t entry) {
     entry &= 0x7fffffu;
 #if defined(LUFIA2_HAVE_NATIVE_SECOND_BATTLER_STAT)
     if (entry == 0x05c07cu)
@@ -146,7 +141,7 @@ static bool FramePairedBattleCall(uint32_t entry) {
 #endif
 }
 
-static bool FramePairedCallTracks(uint32_t entry) {
+bool FramePairedCallTracks(uint32_t entry) {
     entry &= 0x7fffffu;
     if (FramePairedFieldBudget(entry))
         return true;
@@ -159,7 +154,7 @@ static bool FramePairedCallTracks(uint32_t entry) {
     if (entry == 0x008703u)
         return true;
 #endif
-    return s_frame_paired_call.cpu || FramePairedBattleCall(entry) || entry == 0x0594e7u ||
+    return lufia2_paired_call_host.context->cpu || FramePairedBattleCall(entry) || entry == 0x0594e7u ||
         entry == 0x01ad96u || entry == 0x01aeeau || entry == 0x05c5b5u || entry == 0x008866u ||
         entry == 0x008af7u || entry == 0x02f4d7u || entry == 0x02a00fu ||
         entry == 0x02f46cu || entry == 0x02f6bcu || entry == 0x05eb5fu ||
@@ -167,16 +162,77 @@ static bool FramePairedCallTracks(uint32_t entry) {
 }
 
 bool Lufia2DecompFramePairedCallReady(const struct CpuState *cpu, uint32_t entry) {
-    if (!cpu || s_frame_paired_call.cpu != cpu ||
-        s_frame_paired_call.entry != (entry & 0x7fffffu) || s_frame_paired_call.blocked)
+    const FramePairedCallContext *call = lufia2_paired_call_host.context;
+    if (!cpu || call->cpu != cpu ||
+        call->entry != (entry & 0x7fffffu) || call->blocked)
         return false;
     if (FramePairedFieldBudget(entry))
-        return s_frame_paired_call.steps && s_frame_paired_call.write_epoch &&
-            s_frame_paired_call.dynamic_epoch;
+        return call->steps && call->write_epoch &&
+            call->dynamic_epoch;
     return true;
 }
 
 uint32_t Lufia2DecompFramePairedReturnPc(const struct CpuState *cpu, uint32_t entry) {
     return Lufia2DecompFramePairedCallReady(cpu, entry)
-        ? s_frame_paired_return_pc : UINT32_MAX;
+        ? *lufia2_paired_call_host.return_pc : UINT32_MAX;
+}
+
+void Lufia2DecompFramePairedAccountSpan(const CpuState *cpu, uint32_t entry,
+    unsigned count, unsigned progress_mask) {
+    const FramePairedCallContext *call = lufia2_paired_call_host.context;
+    assert(Lufia2DecompFramePairedCallReady(cpu, entry) && count && count <= 32u);
+    assert(call->steps && call->write_epoch &&
+        call->dynamic_epoch);
+    /* Preserve the owning interpreter's checkpoint before a child can yield. */
+    *call->steps += (long)count;
+    if (*lufia2_frame_return_host.auto_quiescent) {
+        for (unsigned opcode = 0u; opcode < count && progress_mask;
+             ++opcode, progress_mask >>= 1u)
+            if (progress_mask & 1u)
+                *call->steps = (long)(count - opcode - 1u);
+        *call->write_epoch = g_interp_bridge_write_epoch;
+        *call->dynamic_epoch = *lufia2_frame_return_host.dynamic_progress_epoch;
+    }
+}
+
+int Lufia2DecompFramePairedFieldChild(CpuState *cpu, uint32_t target,
+    uint32_t site, uint8_t frame_size, uint32_t *return_pc) {
+    _Static_assert(LUFIA2_FIELD_TICK_OPCODES + LUFIA2_FIELD_EFFECT_OPCODES +
+        LUFIA2_FIELD_TIMER_MAX_OPCODES + 1u <= LUFIA2_FIELD_CALL_OPCODE_BUDGET,
+        "review composed field opcode budget");
+    _Static_assert(LUFIA2_FIELD_TRIGGER_OWN_OPCODES + LUFIA2_EVENT_SLOT_OPCODE_BUDGET +
+        LUFIA2_FIELD_IDLE_OPCODE_BUDGET + 1u <= LUFIA2_FIELD_TRIGGER_OPCODE_BUDGET,
+        "review composed field trigger budget");
+    const bool effects = site == 0x809c72u && target == 0x848000u && frame_size == 3u;
+    const bool timer = site == 0x809c76u && target == 0x80c21au && frame_size == 2u;
+    const bool event_timer = site == 0x8381cbu && target == 0x80cbaeu && frame_size == 3u;
+    const bool idle = site == 0x8381d8u && target == 0x8380cdu && frame_size == 2u;
+    const bool trigger = event_timer || idle;
+    const uint32_t parent = trigger ? 0x8381c6u : 0x809c72u;
+    const uint32_t caller_return = trigger ? 0x83808fu : 0x838077u;
+    if ((!effects && !timer && !trigger) ||
+        !Lufia2DecompFramePairedCallReady(cpu, parent) ||
+        *lufia2_paired_call_host.return_pc != caller_return)
+        return (int)cpu_dispatch_call_pc_pushed(cpu, target, site, frame_size, return_pc);
+    FramePairedCallContext *call = lufia2_paired_call_host.context;
+    const FramePairedCallContext previous = *call;
+    const uint32_t previous_return = *lufia2_paired_call_host.return_pc;
+    const int previous_auto = *lufia2_paired_call_host.auto_quiescent;
+    /* Each certified parent reserves its complete bounded call tree. */
+    const unsigned preceding_opcodes = event_timer ? 4u : idle
+        ? 9u + LUFIA2_EVENT_SLOT_OPCODE_BUDGET
+        : effects ? 1u : LUFIA2_FIELD_EFFECT_OPCODES + 2u;
+    const unsigned parent_budget = trigger
+        ? LUFIA2_FIELD_TRIGGER_OPCODE_BUDGET : LUFIA2_FIELD_CALL_OPCODE_BUDGET;
+    call->entry = target & 0x7fffffu;
+    call->blocked = FramePairedCallBlocked(target, false,
+        previous_auto, g_interp_bridge_pc_hook || lufia2_frame_return_host.observers_active(),
+        (long)(parent_budget - preceding_opcodes));
+    *lufia2_paired_call_host.return_pc = site + (uint32_t)frame_size + 1u;
+    const RecompReturn result = cpu_dispatch_call_pc_pushed(
+        cpu, target, site, frame_size, return_pc);
+    *call = previous;
+    *lufia2_paired_call_host.return_pc = previous_return;
+    *lufia2_paired_call_host.auto_quiescent = previous_auto;
+    return (int)result;
 }
