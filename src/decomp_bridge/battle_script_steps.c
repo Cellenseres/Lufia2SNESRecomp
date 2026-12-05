@@ -34,7 +34,7 @@ static int RunDirectBattleBrightnessSpan(Interp816 *registers, CpuState *cpu, ui
     int (*run)(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);
     unsigned required;
     switch (site) {
-    case 0x819935u: run = Lufia2DecompRunBrightnessCommandRead; required = 10u; break;
+    case 0x819853u: case 0x819935u: run = Lufia2DecompRunBrightnessCommandRead; required = 10u; break;
     case 0x819947u: run = Lufia2DecompRunBrightnessCommandClamp; required = 11u; break;
     case 0x81995fu: run = Lufia2DecompRunBrightnessCommandApply; required = 3u; break;
     case 0x81b396u: run = Lufia2DecompRunPaletteBrightnessFrame; required = 11u; break;
@@ -46,7 +46,7 @@ static int RunDirectBattleBrightnessSpan(Interp816 *registers, CpuState *cpu, ui
     case 0x81b3b1u: case 0x81b3beu: case 0x81b3d5u: case 0x81b3e4u:
     case 0x81b3f8u: case 0x81b414u: case 0x81b42du:
         run = NULL; required = 0u; break;
-    case 0x819966u: case 0x819967u: case 0x81b3f7u:
+    case 0x81986cu: case 0x81986du: case 0x819966u: case 0x819967u: case 0x81b3f7u:
         run = Lufia2DecompRunBattleEffectDispatchReturn; required = 1u; break;
     default: return 0;
     }
@@ -78,9 +78,12 @@ bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, Dire
         return false;
     DirectAccountedSpan span = Lufia2DecompRunInventorySpriteSpan;
     uint32_t return_site;
-    if (entry == 0x819935u) {
-        return_site = 0x819967u;
+    if (entry == 0x819853u || entry == 0x819935u) {
+        return_site = entry == 0x819853u ? 0x81986du : 0x819967u;
         span = RunDirectBattleBrightnessSpan;
+    } else if (entry == 0x81986eu) {
+        return_site = 0x819934u;
+        span = NULL;
     } else if (entry == 0x8196feu || entry == 0x81a40bu) {
         return_site = entry == 0x8196feu ? 0x819737u : 0x81a430u;
         span = NULL;
@@ -136,7 +139,8 @@ bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, Dire
         return false;
 
     const bool portrait = entry == 0x819b56u || entry == 0x819cccu || entry == 0x819dc9u;
-    const bool brightness = entry == 0x819935u;
+    const bool brightness = entry == 0x819853u || entry == 0x819935u;
+    const uint16_t palette_caller = entry == 0x819853u ? 0x986bu : 0x9965u;
     for (;;) {
         const uint32_t site = *pc;
         const bool copy = portrait && site >= 0x81bb75u && site <= 0x81bbdfu;
@@ -154,7 +158,8 @@ bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, Dire
         const bool enemy_script = entry == 0x81940eu;
         const bool target_spawn = entry == 0x81920fu;
         const bool early_return = (entry == 0x8194cau && site == 0x8194e9u) ||
-            (entry == 0x819a54u && (site == 0x819a90u || site == 0x819a97u));
+            (entry == 0x819a54u && (site == 0x819a90u || site == 0x819a97u)) ||
+            (entry == 0x81986eu && site == 0x819933u);
         const bool enemy_target = enemy_script && site >= 0x81b2b5u && site <= 0x81b2dau;
         const bool enemy_slot = (enemy_script || target_spawn) && site >= 0x818fabu && site <= 0x818fc4u;
         const bool saved_child = saved_actor && ((site >= 0x818fabu && site <= 0x818fc4u) ||
@@ -177,7 +182,7 @@ bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, Dire
                 return false;
         }
         if (site == 0x81b396u && (cpu->S != stack - 4u ||
-            cpu->ram[cpu->S + 1u] != 0x65u || cpu->ram[cpu->S + 2u] != 0x99u))
+            (cpu->ram[cpu->S + 1u] | (uint16_t)cpu->ram[cpu->S + 2u] << 8) != palette_caller))
             return false;
         if (site == 0x81b3f8u && (cpu->S != stack - 6u || cpu->ram[cpu->S + 2u] != 0xb3u ||
             (cpu->ram[cpu->S + 1u] != 0xbdu && cpu->ram[cpu->S + 1u] != 0xe3u)))
@@ -232,7 +237,7 @@ bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, Dire
         uint8_t opcode;
         if (!runtime->read_accounted_opcode(cpu, site, &registers, &opcode) ||
             (opcode == 0x20u && !portrait_call && !popup && !saved_call && !target_call && !enemy_allocate && !(brightness &&
-                (site == 0x819963u || site == 0x81b3bbu || site == 0x81b3e1u))) ||
+                (site == 0x819869u || site == 0x819963u || site == 0x81b3bbu || site == 0x81b3e1u))) ||
             (opcode == 0x22u && !enemy_lookup &&
                 (entry != 0x819cccu || site != 0x819cf0u)) || opcode == 0xfcu ||
             (opcode == 0x60u && !child_return &&

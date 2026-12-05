@@ -16,6 +16,9 @@ typedef struct BattlePreparedDisplayHost {
 
 bool Lufia2RunBattleCommandBoundary(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, uint8_t opcode, uint32_t target);
+bool Lufia2ResumeBattleTilemapQueue(BattleDisplayChild queue_rows, CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    uint16_t stack, uint32_t target, uint32_t call_site);
 bool Lufia2ResumeBattleDisplayCommand(const BattlePreparedDisplayHost *host, CpuState *cpu,
     uint32_t *pc, long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 bool Lufia2ResumeBattlePreparedCommand(const BattlePreparedDisplayHost *host, CpuState *cpu,

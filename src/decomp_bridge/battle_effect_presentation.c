@@ -302,7 +302,8 @@ static bool BattleScriptSchedulerSite(uint32_t site) {
     switch (site) {
     case 0x81917fu: case 0x81918fu: case 0x819198u: case 0x8191adu:
     case 0x81920fu: case 0x8192e9u: case 0x819393u: case 0x81940eu:
-    case 0x8194cau: case 0x8194ebu: case 0x8196feu: case 0x819968u:
+    case 0x8194cau: case 0x8194ebu: case 0x8196feu:
+    case 0x819853u: case 0x81986eu: case 0x819935u: case 0x819968u:
     case 0x819976u: case 0x819a54u:
     case 0x819af7u: case 0x819c76u: case 0x819cccu: case 0x819e13u:
     case 0x819e22u: case 0x819f8bu: case 0x81a40bu: case 0x81a455u:

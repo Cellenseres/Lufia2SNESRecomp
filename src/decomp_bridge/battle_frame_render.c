@@ -1,5 +1,6 @@
 #include "battle_frame_render.h"
 #include "battle_frame_upkeep.h"
+#include "battle_result_continuation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "battle_counter_continuation.h"
@@ -102,10 +103,19 @@ bool Lufia2ResumeBattleFrameSprites(const BattleFrameRenderHost *host, CpuState 
          setup_caller == 0x81c7d7u || setup_caller == 0x81cb75u) &&
         cpu->ram[parent + 7u] == 0xa0u &&
         cpu->ram[parent + 8u] == 0x88u;
+    const bool opening = (setup_caller == 0x81c75fu || command) &&
+        Lufia2DecompStackLongReturn(cpu->ram + parent + 7u) == 0x5488a0u &&
+        Lufia2DecompStackLongReturn(cpu->ram + parent + 10u) == 0xff0088u;
+    const bool queued = setup_caller == 0x81cbf0u &&
+        Lufia2DecompStackLongReturn(cpu->ram + parent + 7u) == 0xa0c7fau &&
+        Lufia2DecompStackLongReturn(cpu->ram + parent + 10u) == 0x885488u;
     const bool setup = cpu->DB == 0x97u &&
         ((parent == 0x1fd8u && setup_caller == 0x8181e2u) ||
          (parent == 0x1fd6u && (setup_caller == 0x81c75fu || setup_caller == 0x818745u ||
-             setup_caller == 0x818917u || command)));
+             setup_caller == 0x818917u || command)) ||
+         (parent == 0x1fd9u && opening) || (parent == 0x1fd7u && queued));
+    const bool animation = setup_caller == 0x85e684u &&
+        Lufia2BattleAnimationWaitCaller(cpu, parent + 6u, setup_caller + 1u);
     const bool dimming = setup_caller == 0x81c354u;
     const bool fade = (parent == 0x1fd8u || parent == 0x1fd9u) &&
         (dimming || setup_caller == 0x81c333u) &&
@@ -121,7 +131,11 @@ bool Lufia2ResumeBattleFrameSprites(const BattleFrameRenderHost *host, CpuState 
             (cpu->DB != 0x97u || setup_caller != 0x81c354u) && !command_tile)
             return false;
     }
-    if ((!display && !party && !fade && (parent < 0x1fc3u || (cpu->DB != 0x7eu && cpu->DB != 0x97u))) ||
+    const bool script = parent == 0x1faeu && cpu->DB == 0x7eu && setup_caller == 0x818bcau &&
+        cpu->ram[parent + 7u] == 0x85u &&
+        Lufia2DecompStackLongReturn(cpu->ram + parent + 8u) == 0x81b185u &&
+        Lufia2DecompStackLongReturn(cpu->ram + parent + 11u) == 0x81b0a1u;
+    if ((!display && !party && !fade && !animation && !script && (parent < 0x1fc3u || (cpu->DB != 0x7eu && cpu->DB != 0x97u))) ||
         Lufia2DecompStackLongReturn(cpu->ram + parent + 1u) != 0x85ec8eu)
         return false;
     const long cap = timing->step_cap();

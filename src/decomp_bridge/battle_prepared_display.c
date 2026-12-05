@@ -31,16 +31,60 @@ bool Lufia2RunBattleCommandBoundary(CpuState *cpu, uint32_t *pc, long *steps,
     return true;
 }
 
+bool Lufia2ResumeBattleTilemapQueue(BattleDisplayChild queue_rows, CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    uint16_t stack, uint32_t target, uint32_t call_site) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    if (*pc != 0x85ecdbu || cpu->S != stack - 6u ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != target + 3u ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 4u) != call_site + 3u)
+        return false;
+    if (queue_rows(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc != 0x85ecefu ||
+        !Lufia2RunBattleCommandBoundary(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x6bu, 0u))
+        return false;
+    if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != target + 4u || cpu->S != stack - 3u)
+        return false;
+    const uint32_t return_site = target + 22u;
+    if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, target + 4u, return_site))
+        return true;
+    return *pc == return_site && cpu->S == stack - 3u &&
+        Lufia2RunBattleCommandBoundary(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x6bu, 0u) &&
+        timing->finish_wait(cpu, *pc, *steps, cap, result);
+}
+
+static bool BattlePreparedCommandCallerMatches(const CpuState *cpu, uint16_t stack) {
+    if (!cpu->ram || stack < 0x1fafu || stack > 0x1fc9u)
+        return false;
+    const uint8_t *saved = cpu->ram + stack;
+    if (saved[1] != 0xa6u || saved[2] != 0x8au || saved[3] != 0xa8u || saved[4] != 0x8au)
+        return false;
+    if (stack == 0x1fc4u)
+        return true;
+    if (saved[5] != 0x7eu || lufia2_direct_continuation_runtime.owner_crossed(stack + 12u))
+        return false;
+    const bool effect = (stack == 0x1fc7u || stack == 0x1fc8u) && (saved[6] == 0x97u || saved[6] == 0x84u);
+    const bool action = (stack == 0x1fc8u || stack == 0x1fc9u) && saved[6] == 0x97u;
+    const bool script = (stack == 0x1fafu || stack == 0x1fb0u) && saved[6] == 0x85u;
+    const uint32_t caller = Lufia2DecompStackLongReturn(saved + 7u);
+    const uint32_t parent = Lufia2DecompStackLongReturn(saved + 10u);
+    return ((effect || (script && stack == 0x1fafu)) &&
+            ((caller == 0x81b15bu && parent == 0x81b097u) || (caller == 0x81b185u && parent == 0x81b0a1u))) ||
+        ((action || (script && stack == 0x1fb0u)) && caller == 0x81b03du && (uint16_t)parent == 0xb08cu);
+}
+
 bool Lufia2ResumeBattleDisplayCommand(const BattlePreparedDisplayHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
     const long cap = timing->step_cap();
-    if (!host->resume_sprite_records || *pc != 0x81958fu || !cpu->ram || stack != 0x1fc4u ||
+    if (!host->resume_sprite_records || *pc != 0x81958fu ||
         cpu->PB != 0x81u || cpu->DB != 0x81u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D || cpu->_flag_D || cpu->ram[stack + 1u] != 0xa6u ||
-        cpu->ram[stack + 2u] != 0x8au || cpu->ram[stack + 3u] != 0xa8u ||
-        cpu->ram[stack + 4u] != 0x8au)
+        cpu->D || cpu->_flag_D || !BattlePreparedCommandCallerMatches(cpu, stack))
         return false;
 
     if (timing->run_instructions(cpu, pc, steps, cap,
@@ -159,10 +203,9 @@ bool Lufia2ResumeBattlePreparedCommand(const BattlePreparedDisplayHost *host, Cp
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
     const long cap = timing->step_cap();
-    if (!cpu->ram || stack != 0x1fc2u || cpu->PB != 0x81u || cpu->DB != 0x81u ||
+    if (cpu->PB != 0x81u || cpu->DB != 0x81u ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
-        cpu->ram[stack + 3u] != 0xa6u || cpu->ram[stack + 4u] != 0x8au ||
-        cpu->ram[stack + 5u] != 0xa8u || cpu->ram[stack + 6u] != 0x8au)
+        !BattlePreparedCommandCallerMatches(cpu, stack + 2u))
         return false;
     const bool late = *pc == 0x819602u || *pc == 0x819628u;
     const uint32_t prepare = late ? 0x819624u : 0x8195e6u;
@@ -205,24 +248,8 @@ bool Lufia2ResumeBattlePreparedCommand(const BattlePreparedDisplayHost *host, Cp
         return false;
     if (timing->finish_wait(cpu, *pc, *steps, cap, result))
         return true;
-    if (*pc != 0x85ecdbu || cpu->S != stack - 6u)
-        return false;
-    if (host->queue_rows(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-        return true;
-    if (*pc != 0x85ecefu || !Lufia2RunBattleCommandBoundary(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, 0x6bu, 0u))
-        return false;
-    if (timing->finish_wait(cpu, *pc, *steps, cap, result))
-        return true;
-    if (*pc != target + 4u || cpu->S != stack - 3u)
-        return false;
-    if (timing->run_instructions(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, result, target + 4u, target + 22u))
-        return true;
-    if (*pc != target + 22u || !Lufia2RunBattleCommandBoundary(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, 0x6bu, 0u))
-        return false;
-    if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+    if (Lufia2ResumeBattleTilemapQueue(host->queue_rows, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, stack, target, upload))
         return true;
     if (*pc != upload + 4u || cpu->S != stack)
         return false;

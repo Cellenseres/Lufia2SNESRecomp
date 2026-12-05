@@ -288,7 +288,10 @@ static bool ResumeBattleBrightFadeExit(const BattleOpeningHost *host, CpuState *
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
-    if ((cpu->DB != 0x81u && cpu->DB != 0x97u) || !BattleSetupNestedCallerMatches(cpu, stack, 0x8863u))
+    const bool nested = BattleSetupNestedCallerMatches(cpu, stack, 0x8863u);
+    const bool opening = stack == 0x1fdeu && BattleOpeningCallerMatches(cpu, stack, 0x8863u) &&
+        cpu->ram[stack + 3u] == 0xc1u && !timing->owner_crossed(stack + 3u);
+    if ((cpu->DB != 0x81u && cpu->DB != 0x97u) || (!nested && !opening))
         return false;
 
     const long cap = timing->step_cap();
@@ -317,8 +320,15 @@ static bool ResumeBattleBrightFadeExit(const BattleOpeningHost *host, CpuState *
         if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x8187a4u && *pc == 0x85ec81u)
             return ResumeBattleOpeningFrameWithBank(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
                 result, stack - 3u, 0x8187a7u, data_bank);
-        if (child != DIRECT_FIELD_CALL_NEXT)
+        if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x81879eu) {
+            if (Lufia2ResumeBattleTilemapQueue(host->queue_rows, cpu, pc, steps, cap,
+                    write_epoch, dynamic_epoch, result, stack, 0x859bc3u, site))
+                return true;
+            if (*pc != 0x8187a2u || cpu->S != stack)
+                return false;
+        } else if (child != DIRECT_FIELD_CALL_NEXT) {
             return false;
+        }
         cpu->PB = 0x81u;
     }
     return false;
