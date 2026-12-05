@@ -101,7 +101,7 @@ bool Lufia2RunFieldFrameServices(const FieldFrameServicesHost *host, CpuState *c
 
 static bool FieldTextExpirySite(const CpuState *cpu, uint32_t site) {
     return site == 0x809d00u || site == 0x809d3bu || site == 0x80a936u ||
-        site == 0x80a288u || site == 0x80ab1du || site == 0x80afe7u || (site == 0x80a812u && cpu->_flag_N);
+        site == 0x80a288u || site == 0x80b4c4u || site == 0x80ab1du || site == 0x80afe7u || (site == 0x80a812u && cpu->_flag_N);
 }
 
 static FieldFramePreludeFlow FieldPreludeWait(const FieldFrameServicesHost *services, CpuState *cpu,
