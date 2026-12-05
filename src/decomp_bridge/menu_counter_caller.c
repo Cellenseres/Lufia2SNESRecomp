@@ -4,6 +4,7 @@
 #include "boundary_opcode.h"
 #include "native_rom_control.h"
 #include "native_span_bus.h"
+#include "palette_counter_continuation.h"
 
 bool Lufia2SaveEraseFadeCaller(const CpuState *cpu, uint16_t stack) {
     if (!cpu->ram || stack < 0x1fedu || stack > 0x1ff2u)
@@ -21,14 +22,18 @@ bool Lufia2SaveEraseFadeCaller(const CpuState *cpu, uint16_t stack) {
 }
 
 bool Lufia2SaveSelectionUploadCaller(const CpuState *cpu, uint16_t stack) {
-    if (!cpu->ram || !((stack == 0x1ff4u && cpu->DB == 0x83u) ||
+    const bool field_save = stack == 0x1fefu && cpu->DB == 0x83u;
+    if (!cpu->ram || !(field_save || (stack == 0x1ff4u && cpu->DB == 0x83u) ||
                        (stack == 0x1fedu && cpu->DB == 0x87u)))
         return false;
     const uint8_t *saved = cpu->ram + stack + 1u;
+    if (field_save && (Lufia2DecompStackLongReturn(saved + 8u) != 0x838393u ||
+        saved[11] != 0x9du || saved[12] != 0x82u))
+        return false;
     const uint32_t upload_return = Lufia2DecompStackLongReturn(saved);
     const uint32_t menu_return = Lufia2DecompStackLongReturn(saved + 3u);
     const uint16_t title_return = saved[6] | (uint16_t)saved[7] << 8;
-    return title_return == (stack == 0x1ff4u ? 0xe75fu : 0xe78fu) &&
+    return title_return == (field_save ? 0xe863u : stack == 0x1ff4u ? 0xe75fu : 0xe78fu) &&
         (((upload_return == 0x868ec6u || upload_return == 0x868eefu) &&
           menu_return == 0x82e8f1u) ||
          (upload_return == 0x868f43u && menu_return == 0x82e8f5u) ||
@@ -104,9 +109,11 @@ bool Lufia2ResumeMenuCounterCaller(const MenuCounterHost *host, CpuState *cpu, u
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) == 0x8eb014u)
         return host->counter_child(cpu, pc, steps, cap,
             write_epoch, dynamic_epoch, result);
-    if (*pc == 0x828068u && cpu->DB == 0x83u && cpu->S == 0x1ff2u)
-        return host->palette_caller(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, result);
+    const bool palette_caller = *pc == 0x828068u && cpu->DB == 0x83u && cpu->S == 0x1ff2u;
+    const bool primary_palette = palette_caller && cpu->ram && Lufia2PaletteCounterCaller(cpu) &&
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff6u) == 0x829a65u;
+    if (palette_caller && !primary_palette)
+        return host->palette_caller(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     if (host->map_reload && *pc == 0x8283b4u) {
         if (host->status_layer && Lufia2StatusLayerCaller(cpu, cpu->S))
             return host->status_layer(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
@@ -121,8 +128,9 @@ bool Lufia2ResumeMenuCounterCaller(const MenuCounterHost *host, CpuState *cpu, u
     if (host->name_field && *pc == 0x82e8c6u)
         return host->name_field(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     const bool save_selection = *pc == 0x828068u && Lufia2SaveSelectionUploadCaller(cpu, cpu->S);
+    const bool field_save_selection = save_selection && cpu->S == 0x1fefu;
     const bool erase_fade = *pc == 0x82f00cu && Lufia2SaveEraseFadeCaller(cpu, cpu->S);
-    if (!cpu->ram || (cpu->DB != 0x87u && !save_selection && !erase_fade) || !cpu->m_flag || cpu->x_flag ||
+    if (!cpu->ram || (cpu->DB != 0x87u && !save_selection && !erase_fade && !primary_palette) || !cpu->m_flag || cpu->x_flag ||
         cpu->D || cpu->_flag_D)
         return false;
     const bool nested_menu = *pc == 0x828068u && cpu->S == 0x1fedu &&
@@ -134,11 +142,13 @@ bool Lufia2ResumeMenuCounterCaller(const MenuCounterHost *host, CpuState *cpu, u
         const uint32_t saved_return = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u);
         select_graphics = saved_return == 0x868103u || saved_return == 0x86812cu || saved_return == 0x868155u;
     }
-    if (!nested_menu && !erase_fade && !select_graphics && !save_selection &&
+    if (!nested_menu && !erase_fade && !select_graphics && !save_selection && !primary_palette &&
         ((*pc != 0x828068u && *pc != 0x8280a4u) || cpu->S != 0x1ff1u))
         return false;
     for (;;) {
         const uint32_t site = *pc;
+        if (site == 0x829a66u && primary_palette)
+            return host->palette_caller(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
         uint32_t target = 0u;
         uint8_t call_frame = 3u;
         switch (site) {
@@ -179,6 +189,8 @@ bool Lufia2ResumeMenuCounterCaller(const MenuCounterHost *host, CpuState *cpu, u
         case 0x82e760u: if (save_selection) target = 0x8ee6eau; break;
         case 0x82e76au: if (save_selection) { target = 0x828069u; call_frame = 2u; } break;
         case 0x82e796u: if (save_selection) { target = 0x828069u; call_frame = 2u; } break;
+        case 0x82e86au: if (field_save_selection) { target = 0x828069u; call_frame = 2u; } break;
+        case 0x82e872u: if (field_save_selection) { target = 0x82e8b2u; call_frame = 2u; } break;
         case 0x82d6c2u: target = 0x868f1bu; break;
         case 0x82d6c6u: target = 0x868f45u; break;
         case 0x82d6cau: target = 0x868f6fu; break;
@@ -201,6 +213,12 @@ bool Lufia2ResumeMenuCounterCaller(const MenuCounterHost *host, CpuState *cpu, u
                 steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
             if (child == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
                 return true;
+            if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x868ed5u && primary_palette) {
+                if (host->counter_child(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                    return true;
+                if (*pc == 0x868ed9u)
+                    continue;
+            }
             if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x82daa7u && *pc == 0x82faf4u)
                 return host->shop_quantity(cpu, pc, steps, cap,
                     write_epoch, dynamic_epoch, result);
@@ -234,7 +252,8 @@ bool Lufia2ResumeMenuCounterCaller(const MenuCounterHost *host, CpuState *cpu, u
             (site == 0x82d720u && cpu->S == 0x1ff3u &&
              cpu->ram[0x1ff4u] == 0xa0u && cpu->ram[0x1ff5u] == 0xdau);
         const bool long_return = site == 0x828068u || site == 0x868ef0u ||
-            site == 0x868f44u || site == 0x868f6eu || site == 0x868ff5u;
+            site == 0x868f44u || site == 0x868f6eu || site == 0x868ff5u ||
+            (site == 0x82e87au && field_save_selection);
         const bool setup = (site >= 0x868ec7u && site < 0x868ed5u) ||
             (site >= 0x868ed9u && site < 0x868eecu) ||
             (site >= 0x82d6deu && site < 0x82d6ebu) || site == 0x82d71bu ||
@@ -245,10 +264,13 @@ bool Lufia2ResumeMenuCounterCaller(const MenuCounterHost *host, CpuState *cpu, u
         const bool selection_setup = save_selection &&
             ((site >= 0x82e906u && site < 0x82e90au) || (site >= 0x82e911u && site < 0x82e916u) ||
              (site >= 0x82e764u && site < 0x82e76au) || (site >= 0x82e790u && site < 0x82e796u));
+        const bool field_selection_setup = field_save_selection &&
+            ((site >= 0x82e864u && site < 0x82e86au) || (site >= 0x82e86du && site < 0x82e872u) ||
+             (site >= 0x82e875u && site < 0x82e87au));
         const unsigned pulls = long_return ? 3u : short_return ? 2u : 0u;
         const uint8_t fade_opcode = !erase_fade ? 0u :
             site == 0x82f00cu ? 0xadu : site == 0x82f00fu ? 0xd0u : 0u;
-        if ((!pulls && !setup && !selection_setup && !fade_opcode) || (pulls && (cpu->S > 0x1fffu - pulls ||
+        if ((!pulls && !setup && !selection_setup && !field_selection_setup && !fade_opcode) || (pulls && (cpu->S > 0x1fffu - pulls ||
              timing->owner_crossed(cpu->S + pulls))) ||
             !timing->boundary_ready(cpu, site, 1u, *steps, cap))
             return false;
@@ -259,7 +281,7 @@ bool Lufia2ResumeMenuCounterCaller(const MenuCounterHost *host, CpuState *cpu, u
             (fade_opcode && opcode != fade_opcode) ||
             (!pulls && !fade_opcode && opcode != 0xa9u && opcode != 0x85u &&
                 opcode != 0xa2u && opcode != 0x86u &&
-             !(selection_setup && (opcode == 0x8du || opcode == 0x8eu))))
+             !((selection_setup || field_selection_setup) && (opcode == 0x8du || opcode == 0x8eu))))
             return false;
         timing->run_accounted_span(cpu, &registers, pc, opcode, steps, cap,
             write_epoch, dynamic_epoch, NULL);

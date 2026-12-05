@@ -118,11 +118,12 @@ bool Lufia2RunPaletteCounterChild(const PaletteCounterHost *host, CpuState *cpu,
         if (site >= 0x808eefu && site <= 0x808f92u) {
             if (host->resume_decompression(cpu, pc, steps, write_epoch, dynamic_epoch, result))
                 return true;
-            if (*pc != 0x868f57u)
+            if (*pc != 0x868f57u && *pc != 0x868f2du)
                 return false;
             continue;
         }
-        const bool staged_upload = (site >= 0x868f2du && site <= 0x868f44u) ||
+        const bool staged_upload = (site >= 0x868ed9u && site <= 0x868ef0u) ||
+            (site >= 0x868f1bu && site <= 0x868f44u) ||
             (site >= 0x868f57u && site <= 0x868f6eu);
         const bool images = staged_upload || (site >= 0x868f6fu && site <= 0x869021u) ||
             (site >= 0x828044u && site <= 0x828068u) || site == 0x86057du || site == 0x860580u;
@@ -159,7 +160,7 @@ bool Lufia2RunPaletteCounterChild(const PaletteCounterHost *host, CpuState *cpu,
         uint8_t opcode;
         if (!timing->read_accounted_opcode(cpu, site, &registers, &opcode) ||
             opcode == 0x40u || opcode == 0xfcu ||
-            (opcode == 0x22u && site != 0x868ff1u && site != 0x868f40u &&
+            (opcode == 0x22u && site != 0x868eecu && site != 0x868ff1u && site != 0x868f29u && site != 0x868f40u &&
                 site != 0x868f53u && site != 0x868f6au && site != 0x8289b0u &&
                 site != 0x829a92u && site != 0x82a43au && site != 0x8293d6u && site != 0x829af6u) ||
             (opcode == 0x20u && site != 0x828080u && site != 0x8280a1u && site != 0x828065u &&
@@ -181,7 +182,8 @@ bool Lufia2PaletteCounterCaller(const CpuState *cpu) {
     const uint32_t menu_caller = Lufia2DecompStackLongReturn(cpu->ram + 0x1ff6u);
     if (Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) != 0x8eb014u)
         return false;
-    return (palette_caller == 0x868f43u && menu_caller == 0x829a69u) ||
+    return ((palette_caller == 0x868ec6u || palette_caller == 0x868eefu) && menu_caller == 0x829a65u) ||
+           (palette_caller == 0x868f43u && menu_caller == 0x829a69u) ||
            (palette_caller == 0x868f6du && menu_caller == 0x829a6du) ||
            (palette_caller == 0x868ff4u && menu_caller == 0x829a71u);
 }
@@ -189,15 +191,21 @@ bool Lufia2PaletteCounterCaller(const CpuState *cpu) {
 bool Lufia2ResumePaletteCounterCaller(const PaletteCounterHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = host->timing;
-    if (*pc != 0x828068u || !cpu->ram || cpu->PB != 0x82u || cpu->DB != 0x83u ||
-        cpu->S != 0x1ff2u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
-        !Lufia2PaletteCounterCaller(cpu))
+    if (!cpu->ram || cpu->DB != 0x83u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
+    if (*pc == 0x828068u) {
+        if (cpu->PB != 0x82u || cpu->S != 0x1ff2u || !Lufia2PaletteCounterCaller(cpu))
+            return false;
+    } else if (*pc != 0x829a66u || cpu->PB != 0x82u || cpu->S != 0x1ff8u ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) != 0x8eb014u) {
+        return false;
+    }
     for (;;) {
         const uint32_t site = *pc;
         uint32_t target = 0u;
         uint8_t call_frame = 3u;
         switch (site) {
+        case 0x829a66u: target = 0x868f1bu; break;
         case 0x829a6au: target = 0x868f45u; break;
         case 0x829a6eu: target = 0x868f6fu; break;
         case 0x829a72u: target = 0x8690c0u; break;
@@ -213,7 +221,7 @@ bool Lufia2ResumePaletteCounterCaller(const PaletteCounterHost *host, CpuState *
                 steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
             if (child == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
                 return true;
-            if (child == DIRECT_FIELD_CALL_HANDOFF && site >= 0x829a6au && site <= 0x829a8cu) {
+            if (child == DIRECT_FIELD_CALL_HANDOFF && site >= 0x829a66u && site <= 0x829a8cu) {
                 if (Lufia2RunPaletteCounterChild(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                     return true;
                 if (*pc == site + call_frame + 1u && cpu->S == 0x1ff8u)
@@ -251,9 +259,13 @@ bool Lufia2ResumePaletteUpload(const PaletteCounterHost *host, CpuState *cpu, ui
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) != 0x8eb014u)
         return false;
     const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + 0x1ff6u);
-    if ((*pc != 0x868f2du || caller != 0x829a69u) &&
+    const bool primary_upload = *pc == 0x868ed9u && caller == 0x829a65u;
+    if (!primary_upload && (*pc != 0x868f2du || caller != 0x829a69u) &&
         (*pc != 0x868f57u || caller != 0x829a6du))
         return false;
-    return Lufia2RunPaletteCounterChild(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    if (Lufia2RunPaletteCounterChild(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+    return primary_upload && *pc == 0x829a66u &&
+        Lufia2ResumePaletteCounterCaller(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 #endif
