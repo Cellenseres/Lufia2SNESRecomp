@@ -19,6 +19,7 @@ typedef struct BattleMotionCommand {
 } BattleMotionCommand;
 
 static const BattleMotionCommand battle_motion_commands[] = {
+    {0x81a0f4u, 0x81a10eu, 0x81a128u},
     {0x81a598u, 0x81a5aau, 0x81a5bcu},
     {0x81a69au, 0x81a6a9u, 0x81a6c5u},
     {0x81a6c6u, 0x81a6d5u, 0x81a6f1u},
@@ -86,6 +87,25 @@ bool Lufia2ResumeBattleActorMotion(const BattleActorEffectsHost *host, CpuState 
         return true;
     return ResumeBattleDecelerationVector(cpu, pc, steps, write_epoch, dynamic_epoch, result,
         host->timed_multiply);
+}
+
+uint32_t Lufia2BattleActorLeafReturnSite(uint32_t entry) {
+    if (entry >= 0x81a605u && entry <= 0x81a655u && (entry - 0x81a605u) % 10u == 0u)
+        return entry + 9u;
+    switch (entry) {
+    case 0x81918fu: return 0x819197u;
+    case 0x819198u: return 0x8191acu;
+    case 0x8191adu: return 0x8191b6u;
+    case 0x8194ebu: return 0x8194ffu;
+    case 0x819500u: return 0x819514u;
+    case 0x819515u: return 0x819529u;
+    case 0x81952au: return 0x81953eu;
+    case 0x81a3e9u: return 0x81a40au;
+    case 0x81a40bu: return 0x81a430u;
+    case 0x81a567u: return 0x81a587u;
+    case 0x81a588u: return 0x81a597u;
+    default: return 0u;
+    }
 }
 
 bool Lufia2ResumeBattleActorLeaf(const BattleActorEffectsHost *host, CpuState *cpu, uint32_t *pc,
@@ -198,36 +218,13 @@ bool Lufia2ResumeBattleActorCommands(const BattleActorEffectsHost *host, CpuStat
             if (*pc == 0x818b18u)
                 continue;
         }
-        if (*pc == 0x81a598u || (*pc >= 0x81a69au && *pc <= 0x81a770u)) {
+        if (FindBattleMotionCommand(*pc, false)) {
             if (Lufia2ResumeBattleActorMotion(host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
                 return true;
             if (*pc == 0x818b18u)
                 continue;
         }
-        if (*pc == 0x81a567u || *pc == 0x81918fu) {
-            const uint32_t return_site = *pc == 0x81a567u ? 0x81a587u : 0x819197u;
-            if (Lufia2ResumeBattleActorLeaf(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, return_site))
-                return true;
-            if (*pc == 0x818b18u)
-                continue;
-        }
-        if (*pc >= 0x81a605u && *pc <= 0x81a655u && (*pc - 0x81a605u) % 10u == 0u) {
-            if (Lufia2ResumeBattleActorLeaf(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, *pc + 9u))
-                return true;
-            if (*pc == 0x818b18u)
-                continue;
-        }
-        uint32_t leaf_return = 0u;
-        switch (*pc) {
-            case 0x8191adu: leaf_return = 0x8191b6u; break;
-            case 0x8194ebu: leaf_return = 0x8194ffu; break;
-            case 0x819500u: leaf_return = 0x819514u; break;
-            case 0x819515u: leaf_return = 0x819529u; break;
-            case 0x81952au: leaf_return = 0x81953eu; break;
-            case 0x81a3e9u: leaf_return = 0x81a40au; break;
-            case 0x81a40bu: leaf_return = 0x81a430u; break;
-            case 0x81a588u: leaf_return = 0x81a597u; break;
-        }
+        const uint32_t leaf_return = Lufia2BattleActorLeafReturnSite(*pc);
         if (leaf_return) {
             if (Lufia2ResumeBattleActorLeaf(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, leaf_return))
                 return true;

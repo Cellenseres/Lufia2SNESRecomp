@@ -98,6 +98,8 @@ bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, Dire
         return_site = 0x8191acu;
     else if (entry == 0x8191adu)
         return_site = 0x8191b6u;
+    else if (entry == 0x81a588u)
+        return_site = 0x81a597u;
     else if (entry == 0x81a5d5u || entry == 0x81a5edu)
         return_site = 0x81915au;
     else if (entry == 0x8192e9u)

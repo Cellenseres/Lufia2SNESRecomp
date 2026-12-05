@@ -651,7 +651,7 @@ int Lufia2DecompRunBattleDecelerationSpan(Interp816 *registers, CpuState *cpu, u
             cycles = Lufia2DecompRunBattleVelocityAxisStore(registers, cpu, site, opcode,
                 dynamic_epoch, write_epoch, &tail_steps);
         break;
-    case 0x81a6adu: case 0x81a6d9u:
+    case 0x81a112u: case 0x81a6adu: case 0x81a6d9u:
         if (budget >= 11u)
             cycles = Lufia2DecompRunBattleEffectPosition(registers, cpu, site, opcode,
                 dynamic_epoch, write_epoch, &tail_steps);
@@ -664,11 +664,16 @@ int Lufia2DecompRunBattleDecelerationSpan(Interp816 *registers, CpuState *cpu, u
 
 int Lufia2DecompRunBattleMotionSetup(Interp816 *registers, CpuState *cpu, uint32_t site, uint8_t opcode,
     uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
-    if ((site != 0x81a69au && site != 0x81a6c6u) || budget < 8u)
-        return 0;
     long tail_steps;
-    const int cycles = Lufia2DecompRunBattleEffectDisplacementSetup(registers, cpu, site, opcode,
-        dynamic_epoch, write_epoch, &tail_steps);
+    int cycles;
+    if (site == 0x81a100u && budget >= 7u)
+        cycles = Lufia2DecompRunBattleEffectStreamParameter(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, &tail_steps);
+    else if ((site == 0x81a0f4u || site == 0x81a69au || site == 0x81a6c6u) && budget >= 8u)
+        cycles = Lufia2DecompRunBattleEffectDisplacementSetup(registers, cpu, site, opcode,
+            dynamic_epoch, write_epoch, &tail_steps);
+    else
+        return 0;
     if (cycles)
         *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
     return cycles;

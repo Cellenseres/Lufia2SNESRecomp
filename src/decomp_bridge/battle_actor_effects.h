@@ -18,6 +18,7 @@ typedef struct BattleActorEffectsHost {
 
 bool Lufia2ResumeBattleActorMotion(const BattleActorEffectsHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+uint32_t Lufia2BattleActorLeafReturnSite(uint32_t entry);
 bool Lufia2ResumeBattleActorLeaf(const BattleActorEffectsHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result, uint32_t return_site);
 bool Lufia2ResumeBattleActorPackedDraw(CpuState *cpu, uint32_t *pc,
