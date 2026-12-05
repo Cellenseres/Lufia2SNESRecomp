@@ -716,10 +716,11 @@ static bool ResumeDirectPlayerInteraction(CpuState *cpu, uint32_t *pc, long *ste
             if (Lufia2RunDirectRomTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, &tail, 1u))
                 return true;
         } else if (site == 0x83ab4fu) {
-            if (cpu->S != 0x1fecu ||
-                Lufia2DecompStackLongReturn(cpu->ram + 0x1fedu) != 0x83c333u ||
+            const uint16_t record_stack = selected_item ? 0x1ff1u : 0x1fecu;
+            if (cpu->S != record_stack ||
+                Lufia2DecompStackLongReturn(cpu->ram + record_stack + 1u) != 0x83c333u ||
                 !lufia2_field_player_continuation_host.resume_record(cpu, pc, steps, cap,
-                    write_epoch, dynamic_epoch, 0x1fefu, 0x83c334u))
+                    write_epoch, dynamic_epoch, record_stack + 3u, 0x83c334u))
                 return false;
         } else if (site == 0x83fb71u) {
             if (ResumeDirectPlayerMapCell(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))

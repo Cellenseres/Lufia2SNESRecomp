@@ -204,7 +204,8 @@ void Lufia2ResumeFieldPlayerProbe(CpuState *cpu, uint32_t *pc, long *steps,
         ((uint16_t)((cpu->ram[stack + 2u] << 8 | cpu->ram[stack + 1u]) + 1u));
     if (landing != 0x83822du &&
         landing != 0x83be04u && landing != 0x83bd2bu && landing != 0x83bc64u &&
-        landing != 0x83c252u && landing != 0x83c41au && landing != 0x83c3e6u &&
+        landing != 0x83c252u && landing != 0x83c2b9u &&
+        landing != 0x83c41au && landing != 0x83c3e6u &&
         landing != 0x83c01fu && landing != 0x83c033u &&
         landing != 0x83bf36u && landing != 0x83bda2u &&
         landing != 0x83bf41u && landing != 0x83bcf2u && landing != 0x838526u &&
