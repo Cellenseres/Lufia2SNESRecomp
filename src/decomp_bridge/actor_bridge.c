@@ -41,6 +41,7 @@
 #include "text_scene_timing.h"
 #include "battle_hud_hooks.h"
 #include "boot_controller_timing.h"
+#include "owned_entry_dispatch.h"
 #include "boot_nmi_wait.h"
 #include "idle_return_timing.h"
 #include "menu_rectangle_timing.h"

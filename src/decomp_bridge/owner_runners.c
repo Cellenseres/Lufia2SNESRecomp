@@ -4,16 +4,85 @@
 
 #include "frame_return_host.h"
 #include "native_call_owner_context.h"
+#include "owned_entry_dispatch.h"
 #include "owner_runner_host.h"
+
+#include <stdio.h>
 
 extern int g_recomp_stack_top;
 
 typedef struct OwnerBounceScope {
-    int auto_quiescent;
     int apu_driving;
     int stack_base;
     int owner;
 } OwnerBounceScope;
+
+static OwnerBounceScope EnterOwnerBounce(void) {
+    const NativeOwnerRunnerHost *host = &lufia2_owner_runner_host;
+    const OwnerBounceScope saved = {*host->apu_driving, *host->bounce_stack_base, *host->bounce_owner};
+    *host->apu_driving = 0;
+    *host->bounce_stack_base = g_recomp_stack_top;
+    *host->bounce_owner = *host->bridge_depth;
+    return saved;
+}
+
+static void LeaveOwnerBounce(OwnerBounceScope saved) {
+    const NativeOwnerRunnerHost *host = &lufia2_owner_runner_host;
+    *host->bounce_owner = saved.owner;
+    *host->bounce_stack_base = saved.stack_base;
+    *host->apu_driving = saved.apu_driving;
+}
+
+#if defined(LUFIA2_HAVE_NATIVE_OWNED_ENTRY)
+OwnedEntryFlow Lufia2DecompRunOwnedEntry(Interp816 *registers, CpuState *cpu, uint32_t entry) {
+    if (!Lufia2IsOwnedEntry(entry) || !cpu_dispatch_has_entry(cpu, entry))
+        return OWNED_ENTRY_DECLINED;
+
+    const NativeOwnerRunnerHost *host = &lufia2_owner_runner_host;
+    host->write_registers(registers, cpu);
+    if (!Lufia2DecompOwnedEntryReady(cpu, entry))
+        return OWNED_ENTRY_DECLINED;
+
+    host->flush_apu(cpu);
+    const OwnerBounceScope saved = EnterOwnerBounce();
+    ++*host->bounce_count;
+    if (*host->bounce_hook)
+        (*host->bounce_hook)(entry, cpu->m_flag, cpu->x_flag);
+    *host->next_deadline = 0;
+    const RecompReturn result = cpu_dispatch_pc_from(cpu, entry, cpu->S, entry);
+    LeaveOwnerBounce(saved);
+
+    host->read_registers(cpu, registers);
+    if (result != RECOMP_RETURN_NORMAL && *host->unwind_active &&
+        *host->unwind_owner == *host->bridge_depth) {
+        const uint32_t target = *host->unwind_pc;
+        const int reached_deadline = *host->unwind_deadline;
+        *host->unwind_active = 0;
+        *host->unwind_owner = 0;
+        *host->unwind_deadline = 0;
+        registers->k = (uint8_t)(target >> 16);
+        registers->pc = (uint16_t)target;
+        host->write_registers(registers, cpu);
+        if (!reached_deadline)
+            return OWNED_ENTRY_CONTINUE;
+
+        *host->resume_pc = target;
+        host->flush_apu(cpu);
+        return OWNED_ENTRY_DEADLINE;
+    }
+
+    fprintf(stderr, "[owned-entry] unexpected return %d\n", (int)result);
+    host->flush_apu(cpu);
+    return OWNED_ENTRY_FAILED;
+}
+#endif
+
+#if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER) || \
+    defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME) || defined(LUFIA2_HAVE_NATIVE_BATTLE_UPKEEP_OWNER)
+typedef struct FrameOwnerBounce {
+    int auto_quiescent;
+    OwnerBounceScope scope;
+} FrameOwnerBounce;
 
 static bool CheckOwnerEntry(CpuState *cpu, uint32_t pc, bool blocked,
     bool (*ready)(CpuState *, uint32_t)) {
@@ -25,27 +94,22 @@ static bool CheckOwnerEntry(CpuState *cpu, uint32_t pc, bool blocked,
     return admitted;
 }
 
-static OwnerBounceScope BeginOwnerBounce(CpuState *cpu) {
-    const NativeOwnerRunnerHost *host = &lufia2_owner_runner_host;
+static FrameOwnerBounce BeginOwnerBounce(CpuState *cpu) {
     if (*lufia2_frame_return_host.apu_pending_master >= lufia2_frame_return_host.apu_flush_threshold())
         lufia2_frame_return_host.flush_apu(cpu);
-    const OwnerBounceScope saved = {*lufia2_frame_return_host.auto_quiescent,
-        *host->apu_driving, *host->bounce_stack_base, *host->bounce_owner};
+
+    const int auto_quiescent = *lufia2_frame_return_host.auto_quiescent;
     *lufia2_frame_return_host.auto_quiescent = 1;
-    *host->apu_driving = 0;
-    *host->bounce_stack_base = g_recomp_stack_top;
-    *host->bounce_owner = *host->bridge_depth;
-    *host->next_deadline = 0;
-    return saved;
+    const OwnerBounceScope scope = EnterOwnerBounce();
+    *lufia2_owner_runner_host.next_deadline = 0;
+    return (FrameOwnerBounce){auto_quiescent, scope};
 }
 
-static void EndOwnerBounce(OwnerBounceScope saved) {
-    const NativeOwnerRunnerHost *host = &lufia2_owner_runner_host;
-    *host->bounce_owner = saved.owner;
-    *host->bounce_stack_base = saved.stack_base;
-    *host->apu_driving = saved.apu_driving;
+static void EndOwnerBounce(FrameOwnerBounce saved) {
+    LeaveOwnerBounce(saved.scope);
     *lufia2_frame_return_host.auto_quiescent = saved.auto_quiescent;
 }
+#endif
 
 #if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER)
 WorldFrameOwnerFlow RunNativeWorldFrameOwner(CpuState *cpu, Interp816 *registers,
@@ -58,7 +122,7 @@ WorldFrameOwnerFlow RunNativeWorldFrameOwner(CpuState *cpu, Interp816 *registers
     if (!admitted)
         return WORLD_FRAME_OWNER_DECLINED;
 
-    const OwnerBounceScope bounce = BeginOwnerBounce(cpu);
+    const FrameOwnerBounce bounce = BeginOwnerBounce(cpu);
     const uint8_t saved_host_return = cpu->host_return_valid;
     cpu->host_return_valid = 0;
     uint32_t next_pc = *pc;
@@ -129,7 +193,7 @@ FieldRegionOwnerFlow RunNativeFieldRegionOwner(CpuState *cpu, uint32_t *pc,
 
     const bool selector_only = *pc == 0x838285u &&
         ((cpu->A & 0xffu) < 0x0bu || (cpu->A & 0xffu) > 0x0du);
-    const OwnerBounceScope bounce = BeginOwnerBounce(cpu);
+    const FrameOwnerBounce bounce = BeginOwnerBounce(cpu);
     const NativeCallOwnerContext saved_call_owner = *lufia2_native_call_owner;
     *lufia2_native_call_owner = (NativeCallOwnerContext){cpu, steps, write_epoch, dynamic_epoch, step_cap};
     *lufia2_frame_return_host.interrupt_blocked = blocked;
@@ -189,7 +253,7 @@ BattleUpkeepOwnerFlow RunNativeBattleUpkeepOwner(CpuState *cpu, Interp816 *regis
     if (!admitted)
         return BATTLE_UPKEEP_OWNER_DECLINED;
 
-    const OwnerBounceScope bounce = BeginOwnerBounce(cpu);
+    const FrameOwnerBounce bounce = BeginOwnerBounce(cpu);
     const NativeCallOwnerContext saved_call_owner = *lufia2_native_call_owner;
     *lufia2_native_call_owner = (NativeCallOwnerContext){cpu, steps, write_epoch, dynamic_epoch, cap};
     *lufia2_frame_return_host.interrupt_blocked = blocked;

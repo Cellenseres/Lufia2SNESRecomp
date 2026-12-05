@@ -1279,19 +1279,23 @@ const NmiClockHost lufia2_nmi_clock_host = {
     .write = bridge_bus_write,
 };
 ]=])
+            set(_owned_entry FALSE)
             if(_boot_controller OR _scene_operation OR _continuation_entries)
+                set(_owned_entry TRUE)
+                include("${CMAKE_SOURCE_DIR}/cmake/Lufia2NativePatches.cmake")
                 set(_boot_entry_marker "        /* IRQs are sampled between instructions.")
-                string(FIND "${_text}" "${_boot_entry_marker}" _boot_entry_offset)
-                if(_boot_entry_offset EQUAL -1)
-                    message(FATAL_ERROR "Owned entries require the reviewed scheduler boundary")
-                endif()
-                string(REPLACE "${_boot_entry_marker}"
-                    "        if (auto_quiescent && !stop_on_rti && !in.waiting && !in.stopped && !in.nmiWanted && !in.irqWanted && (pc_before == 0x808035u || pc_before == 0x80ba39u || pc_before == 0x83e10fu)) {\n            const int owned = Lufia2DecompRunOwnedEntry(&in, cpu, pc_before);\n            if (owned == 1) continue;\n            if (owned) return owned > 0;\n        }\n${_boot_entry_marker}"
-                    _text "${_text}")
-                string(PREPEND _text
-                    "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2DecompRunOwnedEntry(Interp816 *, CpuState *, uint32_t);\n")
-                string(APPEND _timing_suffix
-                    "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/owned_entry_boundary.inc\"\n")
+                set(_owned_entry_glue [=[
+        if (Lufia2IsOwnedEntry(pc_before) && auto_quiescent && !stop_on_rti &&
+            !in.waiting && !in.stopped && !in.nmiWanted && !in.irqWanted) {
+            const OwnedEntryFlow owned = Lufia2DecompRunOwnedEntry(&in, cpu, pc_before);
+            if (owned == OWNED_ENTRY_CONTINUE)
+                continue;
+            if (owned != OWNED_ENTRY_DECLINED)
+                return owned == OWNED_ENTRY_DEADLINE;
+        }
+]=])
+                _lufia2_replace_native_seam(_text "${_boot_entry_marker}" "${_owned_entry_glue}${_boot_entry_marker}")
+                string(PREPEND _text "#include \"decomp_bridge/owned_entry_dispatch.h\"\n")
             endif()
             if(_nmi_call_boundaries)
                 set(_original_opcode "        int _cyc = interp816_runOpcode(&in);   /* executes the opcode; pushes/pops frames */")
@@ -5598,7 +5602,7 @@ void Lufia2DecompNmiInstallTickHook(void) {
                 lufia2_compose_native_call_owner(_text "${_text}")
                 list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_call_owner.c")
             endif()
-            if(_world_frame_loop OR _field_region_continuations OR _battle_upkeep)
+            if(_world_frame_loop OR _field_region_continuations OR _battle_upkeep OR _owned_entry)
                 set(_owner_runners "${CMAKE_SOURCE_DIR}/src/decomp_bridge/owner_runners.c")
                 list(APPEND _result "${_owner_runners}")
                 set(_owner_features)
@@ -5614,8 +5618,13 @@ void Lufia2DecompNmiInstallTickHook(void) {
                 if(_battle_upkeep)
                     list(APPEND _owner_features LUFIA2_HAVE_NATIVE_BATTLE_UPKEEP_OWNER=1)
                 endif()
-                include("${CMAKE_SOURCE_DIR}/cmake/Lufia2FrameOwnerBoundary.cmake")
-                lufia2_compose_frame_owner_boundary(_text)
+                if(_world_frame_loop OR _field_region_continuations OR _battle_upkeep)
+                    include("${CMAKE_SOURCE_DIR}/cmake/Lufia2FrameOwnerBoundary.cmake")
+                    lufia2_compose_frame_owner_boundary(_text)
+                endif()
+                if(_owned_entry)
+                    list(APPEND _owner_features LUFIA2_HAVE_NATIVE_OWNED_ENTRY=1)
+                endif()
                 foreach(_owner_feature IN LISTS _owner_features)
                     string(REPLACE "=" " " _owner_define "${_owner_feature}")
                     string(PREPEND _text "#define ${_owner_define}\n")
@@ -5640,6 +5649,9 @@ const NativeOwnerRunnerHost lufia2_owner_runner_host = {
     .read_registers = sync_cpu_to_interp,
     .write_registers = sync_interp_to_cpu,
     .owner_crossed = interp_owner_crossed,
+    .bounce_count = &g_interp_bridge_bounces,
+    .bounce_hook = &g_interp_bridge_bounce_hook,
+    .flush_apu = bridge_apu_flush,
 };
 ]=])
             endif()

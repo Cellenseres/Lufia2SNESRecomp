@@ -18,6 +18,9 @@ typedef struct NativeOwnerRunnerHost {
     void (*read_registers)(const CpuState *, Interp816 *);
     void (*write_registers)(const Interp816 *, CpuState *);
     int (*owner_crossed)(uint16_t);
+    unsigned long long *bounce_count;
+    void (**bounce_hook)(uint32_t, int, int);
+    void (*flush_apu)(CpuState *);
 } NativeOwnerRunnerHost;
 
 extern const NativeOwnerRunnerHost lufia2_owner_runner_host;
