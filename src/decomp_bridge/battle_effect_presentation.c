@@ -319,7 +319,7 @@ bool Lufia2RunBattleScriptScheduler(const BattleEffectSchedulerHost *host, CpuSt
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     bool timed_multiply = false;
-    while (BattleScriptSchedulerSite(*pc)) {
+    while (*pc == 0x818aa7u || BattleScriptSchedulerSite(*pc)) {
         const long cap = timing->step_cap();
         const uint64_t before = cpu->master_cycles;
         if ((*pc == 0x819f8bu || *pc == 0x819e13u) &&
@@ -334,11 +334,13 @@ bool Lufia2RunBattleScriptScheduler(const BattleEffectSchedulerHost *host, CpuSt
         if (*pc == 0x81a455u &&
             Lufia2ResumeBattleActorSpawn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
-        const uint32_t leaf = *pc;
-        const uint64_t leaf_start = cpu->master_cycles;
-        if (host->resume_script_leaf(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-            return true;
-        timed_multiply |= cpu->master_cycles != leaf_start && Lufia2EffectLeafUsesTimedMultiply(leaf);
+        if (*pc != 0x818aa7u) {
+            const uint32_t leaf = *pc;
+            const uint64_t leaf_start = cpu->master_cycles;
+            if (host->resume_script_leaf(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+            timed_multiply |= cpu->master_cycles != leaf_start && Lufia2EffectLeafUsesTimedMultiply(leaf);
+        }
         if (*pc == 0x818aa7u &&
             (host->resume_effect_command(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result) ||
              host->run_command_tail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)))
