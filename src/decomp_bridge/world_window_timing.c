@@ -51,7 +51,8 @@ static bool WorldWindowTimingSupported(const WorldWindowClock *clock) {
     const CpuState *cpu = clock->call.cpu;
     return WorldWindowRegistersSupported(cpu) &&
         cpu->coprocessor_master_cycles == cpu->master_cycles &&
-        Lufia2FixedSpanFitsBeforeBlankEdge(&clock->span, clock->returning ? clock->next : 0u);
+        Lufia2FixedSpanFitsBeforeBlankEdge(&clock->span, clock->span.bank,
+            clock->returning ? clock->next : 0u);
 }
 
 static bool PrepareWorldWindowClock(WorldWindowClock *clock, uint32_t pc) {

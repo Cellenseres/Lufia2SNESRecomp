@@ -37,7 +37,8 @@ static bool BoardBorderWindowSupported(const BoardBorderClock *clock) {
     const CpuState *cpu = clock->call.cpu;
     return BoardBorderRegistersSupported(cpu) &&
         cpu->coprocessor_master_cycles == cpu->master_cycles &&
-        Lufia2FixedSpanFitsBeforeBlankEdge(&clock->span, clock->returning ? clock->next : 0u);
+        Lufia2FixedSpanFitsBeforeBlankEdge(&clock->span, clock->span.bank,
+            clock->returning ? clock->next : 0u);
 }
 
 static void BoardBorderSetup(BoardBorderClock *clock, uint16_t pc, bool vertical) {

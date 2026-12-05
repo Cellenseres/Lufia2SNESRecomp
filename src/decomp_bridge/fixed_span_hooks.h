@@ -1,7 +1,10 @@
-#ifndef LUFIA2_FIXED_SPAN_HOOKS
-#define LUFIA2_FIXED_SPAN_HOOKS
+#ifndef LUFIA2_FIXED_SPAN_HOOKS_H
+#define LUFIA2_FIXED_SPAN_HOOKS_H
 
-static bool FixedSpanHooksQuiet(uint32_t bank,
+#include "fixed_span_opcode.h"
+#include "frame_returns.h"
+
+static inline bool Lufia2FixedSpanHooksQuiet(uint32_t bank,
     const FixedSpanOpcode *opcodes, unsigned count) {
     if (!count)
         return false;

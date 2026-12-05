@@ -1,4 +1,15 @@
-enum { MENU_RECTANGLE_CLOCK_CAPACITY = 6500u };
+#include "menu_rectangle_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_window.h"
+#include "lufia2/menu.h"
+
+enum {
+    MENU_LAYER_TILES = 32u,
+    MENU_RECTANGLE_CLOCK_CAPACITY = 16u + MENU_LAYER_TILES * (8u + MENU_LAYER_TILES * 6u)
+};
 
 typedef struct MenuRectangleClock {
     FixedSpanClock span;
@@ -18,7 +29,7 @@ static bool PrepareMenuRectangleClock(MenuRectangleClock *clock, CpuState *cpu) 
     if (cpu->m_flag || cpu->x_flag || cpu->_flag_D || cpu->D ||
         cpu->host_return_valid != 2u || cpu->S > 0x1ffcu ||
         (cpu->A & 1u) || cpu->A >= 0x0800u || !columns || !rows ||
-        (cpu->A & 63u) / 2u + columns > 32u || cpu->A / 64u + rows > 32u ||
+        (cpu->A & 63u) / 2u + columns > MENU_LAYER_TILES || cpu->A / 64u + rows > MENU_LAYER_TILES ||
         cpu->coprocessor_master_cycles != cpu->master_cycles)
         return false;
     clock->span = (FixedSpanClock){0};
@@ -59,41 +70,22 @@ static bool PrepareMenuRectangleClock(MenuRectangleClock *clock, CpuState *cpu) 
         RectangleOpcode(clock, 0x83e7u, 2u, row + 1u < rows ? 3u : 2u, 0u);
     }
     RectangleOpcode(clock, 0x83e9u, 1u, 4u, 1u);
-    unsigned budget = cpu_region_speed(0x8283eau) + 2u * 8u + 3u * 6u;
-    for (unsigned i = 0u; i < clock->span.count; ++i) {
-        const FixedSpanOpcode *op = clock->timing + i;
-        budget += op->fetched * cpu_region_speed(0x820000u | op->pc) +
-            op->data_bytes * 8u + (op->cycles - op->fetched - op->data_bytes) * 6u;
-    }
-    budget += 40u * (budget / 1324u + 1u);
-    if (cpu->master_cycles > UINT64_MAX - budget ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, 0x8283b5u, 0x1ffcu, true, 1363u, budget))
-        return false;
-    if (g_snes->vPos < 225u) {
-        if (!g_snes->hdmaBeamOff ||
-            (225u - g_snes->vPos) * 1364u - g_snes->hPos <= budget)
-            return false;
-    } else if (g_snes->vPos >= 262u ||
-               (262u - g_snes->vPos) * 1364u - g_snes->hPos <= budget) {
-        return false;
-    }
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    return phase < 1364u && (!current || current == cpu->master_cycles);
+    return Lufia2FixedSpanFitsBeforeBlankEdge(&clock->span, 0x8283b5u, 0x8283eau);
 }
 
-static RecompReturn ActorBridgeTimedMenuRectangle(CpuState *cpu) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
+RecompReturn Lufia2TimedMenuRectangle(CpuState *cpu) {
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
     MenuRectangleClock clock = {0};
     if (!PrepareMenuRectangleClock(&clock, cpu))
-        return ActorBridgeFallback(cpu, &frame, 0x8283b5u);
+        return Lufia2BridgeFallback(cpu, &frame, 0x8283b5u);
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2MenuClearLayerRectangle(&memory, &state);
     BeginFixedSpanOpcode(&clock.span);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x8283eau &&
         clock.span.index == clock.span.count && !clock.span.remaining);
-    ActorBridgeStore(cpu, &state);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
+    Lufia2BridgeStoreCpuState(cpu, &state);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
+#endif

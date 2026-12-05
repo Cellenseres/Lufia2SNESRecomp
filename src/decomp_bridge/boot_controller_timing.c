@@ -1,4 +1,13 @@
-#include "fixed_span_hooks.inc"
+#include "boot_controller_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_BOOT_CONTROLLER)
+#include <string.h>
+
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_hooks.h"
+#include "fixed_span_window.h"
+#include "lufia2/system.h"
 
 typedef struct BootControllerClock {
     FixedSpanClock span;
@@ -105,30 +114,25 @@ static bool PrepareBootController(BootControllerClock *clock, uint32_t pc) {
     if (opcodes)
         memcpy(clock->timing, opcodes, count * sizeof *opcodes);
     clock->span.count = count;
-    const uint64_t budget = 384u;
+    const unsigned budget = 384u;
     if (cpu->master_cycles > UINT64_MAX - budget ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, 0x808035u, 0x1fffu, false, 1363u, budget) ||
+        !Lufia2BridgeTimedStepWindowSupported(cpu, 0x808035u, 0x1fffu, false, LUFIA2_SCANLINE_CLOCKS - 1u, budget) ||
         (!g_snes->hdmaBeamOff && g_snes->nmiEnabled) || g_snes->dma->hdmaPendingInit || g_snes->vPos >= 262u)
         return false;
     for (unsigned channel = 0u; channel < 8u; ++channel)
         if (g_snes->dma->channel[channel].hdmaActive)
             return false;
-    const unsigned lines = (g_snes->vPos < 225u ? 225u : 262u) - g_snes->vPos;
-    if (lines * 1364u - g_snes->hPos <= budget)
-        return false;
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    return phase < 1364u && (!current || current == cpu->master_cycles) &&
-        FixedSpanHooksQuiet(clock->span.bank, clock->timing, count);
+    return Lufia2ClocksFitBeforeBlankEdge(budget) && Lufia2RuntimeRefreshAligned(cpu) &&
+        Lufia2FixedSpanHooksQuiet(clock->span.bank, clock->timing, count);
 }
 
 static uint8_t BootControllerChild(void *context, Lufia2CpuState *state,
     uint32_t target, uint32_t site, uint8_t frame_size) {
     BootControllerClock *clock = context;
     assert(clock->span.index == clock->span.count && !clock->span.remaining);
-    if (!ActorBridgePushedChild(&clock->call, state, target, site, frame_size))
+    if (!Lufia2BridgePushedChild(&clock->call, state, target, site, frame_size))
         return 0u;
-    const uint32_t landing = ActorBridgePushedReturnPc(site, frame_size);
+    const uint32_t landing = Lufia2BridgePushedReturnPc(site, frame_size);
     if (PrepareBootController(clock, landing))
         return 1u;
     clock->call.unwound = (RecompReturn)((int)interp_tier_dispatch_tail(
@@ -137,19 +141,33 @@ static uint8_t BootControllerChild(void *context, Lufia2CpuState *state,
     return 0u;
 }
 
-static RecompReturn ActorBridgeBootController(CpuState *cpu) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
+RecompReturn Lufia2TimedBootController(CpuState *cpu) {
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
     BootControllerClock clock = {0};
     clock.call = (ActorPushedCall){cpu, frame, RECOMP_RETURN_NORMAL};
     if (cpu->host_return_valid || !PrepareBootController(&clock, 0x808035u))
-        return ActorBridgeFallback(cpu, &frame, 0x808035u);
+        return Lufia2BridgeFallback(cpu, &frame, 0x808035u);
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2RunBootSequence(&memory, &state,
         BootControllerChild, &clock);
     if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
         return (RecompReturn)((int)clock.call.unwound - 1);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     return interp_tier_dispatch_tail(cpu, result.pc, result.pc, frame.entry_s, frame.hrv);
 }
+
+bool Lufia2DecompBootEntryReady(CpuState *cpu, uint32_t pc) {
+    BootControllerClock clock = {0};
+    clock.call.cpu = cpu;
+    return pc == 0x808035u && !cpu->host_return_valid && PrepareBootController(&clock, pc);
+}
+
+#else
+bool Lufia2DecompBootEntryReady(CpuState *cpu, uint32_t pc) {
+    (void)cpu;
+    (void)pc;
+    return false;
+}
+#endif

@@ -34,7 +34,10 @@
 #include "menu_interaction_hooks.h"
 #include "text_hooks.h"
 #include "battle_hud_hooks.h"
+#include "boot_controller_timing.h"
 #include "boot_nmi_wait.h"
+#include "idle_return_timing.h"
+#include "menu_rectangle_timing.h"
 #include "frame_decision_clock.h"
 #include "frame_wait_hooks.h"
 #include "menu_timing_hooks.h"
@@ -18392,13 +18395,9 @@ RecompReturn Lufia2DecompBridge_84CBCD(CpuState *cpu) {
 #include "lufia2/battle_effect_returns.h"
 #include "lufia2/world_scene_returns.h"
 #include "lufia2/world_scene_timed_resources.h"
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-#include "idle_return_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_819662(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedIdleReturn(cpu, 0x819662u, Lufia2BattleEffectReserved23);
+    return Lufia2TimedIdleReturn(cpu, 0x819662u, Lufia2BattleEffectReserved23);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x819662u);
@@ -18407,7 +18406,7 @@ RecompReturn Lufia2DecompBridge_819662(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_819934(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedIdleReturn(cpu, 0x819934u, Lufia2BattleEffectReserved53);
+    return Lufia2TimedIdleReturn(cpu, 0x819934u, Lufia2BattleEffectReserved53);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x819934u);
@@ -18416,7 +18415,7 @@ RecompReturn Lufia2DecompBridge_819934(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_86A375(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedIdleReturn(cpu, 0x86a375u, Lufia2WorldMapIdleSceneObject);
+    return Lufia2TimedIdleReturn(cpu, 0x86a375u, Lufia2WorldMapIdleSceneObject);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x86a375u);
@@ -18425,7 +18424,7 @@ RecompReturn Lufia2DecompBridge_86A375(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_86AF38(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedIdleReturn(cpu, 0x86af38u, Lufia2WorldMapIdleSceneScript);
+    return Lufia2TimedIdleReturn(cpu, 0x86af38u, Lufia2WorldMapIdleSceneScript);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x86af38u);
@@ -18434,7 +18433,7 @@ RecompReturn Lufia2DecompBridge_86AF38(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_86AFE2(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedIdleReturn(cpu, 0x86afe2u, Lufia2WorldMapIdleGroupScene);
+    return Lufia2TimedIdleReturn(cpu, 0x86afe2u, Lufia2WorldMapIdleGroupScene);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x86afe2u);
@@ -18443,7 +18442,7 @@ RecompReturn Lufia2DecompBridge_86AFE2(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_86AFB0(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_WORLD_SCENE_IDLE_SEQUENCES_API)
-    return ActorBridgeTimedIdleReturn(cpu, 0x86afb0u, Lufia2WorldMapIdleSceneSequence8);
+    return Lufia2TimedIdleReturn(cpu, 0x86afb0u, Lufia2WorldMapIdleSceneSequence8);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x86afb0u);
@@ -18452,7 +18451,7 @@ RecompReturn Lufia2DecompBridge_86AFB0(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_86AFB1(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_WORLD_SCENE_IDLE_SEQUENCES_API)
-    return ActorBridgeTimedIdleReturn(cpu, 0x86afb1u, Lufia2WorldMapIdleSceneSequence9);
+    return Lufia2TimedIdleReturn(cpu, 0x86afb1u, Lufia2WorldMapIdleSceneSequence9);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x86afb1u);
@@ -18531,13 +18530,9 @@ RecompReturn Lufia2DecompBridge_81F6FC(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-#include "rectangle_call_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_8283B5(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedMenuRectangle(cpu);
+    return Lufia2TimedMenuRectangle(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x8283b5u);
@@ -19015,24 +19010,9 @@ RecompReturn Lufia2DecompBridge_86B2F7(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_BOOT_CONTROLLER)
-#include "boot_controller_clock.inc"
-#endif
-
-bool Lufia2DecompBootEntryReady(CpuState *cpu, uint32_t pc) {
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_BOOT_CONTROLLER)
-    BootControllerClock clock = {0};
-    clock.call.cpu = cpu;
-    return pc == 0x808035u && !cpu->host_return_valid && PrepareBootController(&clock, pc);
-#else
-    (void)cpu; (void)pc;
-    return false;
-#endif
-}
-
 RecompReturn Lufia2DecompBridge_808035(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_BOOT_CONTROLLER)
-    return ActorBridgeBootController(cpu);
+    return Lufia2TimedBootController(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x808035u);
@@ -19607,7 +19587,7 @@ RecompReturn Lufia2DecompMenuResume(CpuState *cpu, uint32_t landing) {
 
 RecompReturn Lufia2DecompBridge_86973C(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedIdleReturn(cpu, 0x86973cu, Lufia2WorldMapModeZeroInput);
+    return Lufia2TimedIdleReturn(cpu, 0x86973cu, Lufia2WorldMapModeZeroInput);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x86973cu);
@@ -19616,7 +19596,7 @@ RecompReturn Lufia2DecompBridge_86973C(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_86973D(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedIdleReturn(cpu, 0x86973du, Lufia2WorldMapModeNonzeroInput);
+    return Lufia2TimedIdleReturn(cpu, 0x86973du, Lufia2WorldMapModeNonzeroInput);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x86973du);
