@@ -4,6 +4,9 @@
 bool Lufia2RunBattleScheduler(const BattleSchedulerHost *host, uint32_t entry, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (entry == 0x85ec9au) {
+        if (*pc == 0x81d5e3u && host->resume_target_text &&
+            host->resume_target_text(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
         if (host->resume_actor && host->resume_actor(&host->effects, cpu, pc, steps,
                 write_epoch, dynamic_epoch, result))
             return true;

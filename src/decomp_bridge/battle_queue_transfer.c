@@ -266,15 +266,19 @@ bool Lufia2ResumeTargetDisplayUpload(const BattleQueueUploadHost *host, CpuState
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const bool first = *pc == 0x81d640u;
-    if (!cpu->ram || (!first && *pc != 0x81d644u) || cpu->S != 0x1fd1u || cpu->PB != 0x81u ||
-        cpu->DB != 0x7eu || cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+    const uint16_t stack = cpu->S;
+    if (!cpu->ram || (!first && *pc != 0x81d644u) || (stack != 0x1fd1u && stack != 0x1fd4u) ||
+        cpu->PB != 0x81u || cpu->DB != 0x7eu || cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    if (stack == 0x1fd4u && (cpu->ram[stack + 8u] != 0xbfu || cpu->ram[stack + 9u] != 0xcau ||
+            timing->owner_crossed(stack + 9u)))
         return false;
     const uint32_t target = first ? 0x859cc0u : 0x859c64u;
     const DirectFieldCallFlow call = timing->run_call(cpu, pc, target, 3u,
         steps, cap, write_epoch, dynamic_epoch, result, host->frame_opcode);
     if (call == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
         return true;
-    if (call != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x85ecdbu || cpu->S != 0x1fcbu ||
+    if (call != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x85ecdbu || cpu->S != stack - 6u ||
         Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != target + 3u ||
         Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 4u) != (first ? 0x81d643u : 0x81d647u))
         return false;
@@ -284,7 +288,7 @@ bool Lufia2ResumeTargetDisplayUpload(const BattleQueueUploadHost *host, CpuState
         return queued == DIRECT_FIELD_CALL_FINISHED;
     const uint32_t staging = target + 4u;
     const uint32_t finish = staging + 18u;
-    if (*pc != staging || cpu->S != 0x1fceu || cpu->Y > 0x5au || cpu->Y % 6u)
+    if (*pc != staging || cpu->S != stack - 3u || cpu->Y > 0x5au || cpu->Y % 6u)
         return false;
     if (!timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, host->owns_display_hook) &&
         timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, staging, finish))

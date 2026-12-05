@@ -1834,6 +1834,10 @@ static const BattleCommandContinuation battle_command_runtime = {
 
 static const BattleSchedulerHost battle_scheduler = {
     .render = &battle_frame_render,
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK) && \
+    defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_NAME_SETUP) && defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
+    .resume_target_text = RunDirectBattleTargetName,
+#endif
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN) && defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
     .effects = {
         .presentation = &battle_effect_presentation,
