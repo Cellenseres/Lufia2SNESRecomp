@@ -1,26 +1,16 @@
+#ifndef LUFIA2_NATIVE_CONTINUATION_STEPS_H
+#define LUFIA2_NATIVE_CONTINUATION_STEPS_H
+
+#include "frame_returns.h"
+#include "native_continuation_internal.h"
+#include "native_rom_control.h"
+#include "native_span_bus.h"
+
 typedef enum ContinuationResult {
     CONTINUATION_STOP,
     CONTINUATION_NEXT,
     CONTINUATION_TAKEN
 } ContinuationResult;
-
-typedef struct Continuation {
-    NativeSpanState span;
-    Interp816 *registers;
-    CpuState *cpu;
-    const Cart *cart;
-    const uint8_t *code;
-    uint32_t bank;
-    uint64_t dynamic_epoch;
-    uint64_t write_epoch;
-    bool batched;
-} Continuation;
-
-typedef struct ContinuationRange {
-    uint32_t first;
-    uint32_t last;
-    void (*run)(Continuation *, uint16_t);
-} ContinuationRange;
 
 #if defined(_MSC_VER)
 #define CONTINUATION_CORE static __forceinline
@@ -30,8 +20,8 @@ typedef struct ContinuationRange {
 #define CONTINUATION_NOINLINE __attribute__((noinline))
 #endif
 
-static bool ContinuationHookQuiet(uint32_t pc) {
-    return !(s_pre_opcode_hook_pages[(pc & 0x7fffffu) >> 14] &
+static inline bool ContinuationHookQuiet(uint32_t pc) {
+    return !(lufia2_continuation_hook_pages[(pc & 0x7fffffu) >> 14] &
              (UINT64_C(1) << ((pc >> 8) & 63u))) ||
         Lufia2DecompFrameRangeQuiet(pc, pc + 1u);
 }
@@ -43,7 +33,7 @@ CONTINUATION_CORE bool ContinuationReady(const Continuation *run, uint16_t addre
         (length > 2u && code[2] != (uint8_t)(operand >> 8)) ||
         (length > 3u && code[3] != (uint8_t)(operand >> 16)))
         return false;
-    return NativeSpanCanStep(&run->span, run->cpu, cycles) &&
+    return NativeSpanStepAllowed(&run->span, run->cpu, cycles, *lufia2_native_span_timing.deadline) &&
         (!run->span.instructions || ContinuationHookQuiet(run->bank | address));
 }
 
@@ -405,3 +395,5 @@ CONTINUATION_CORE ContinuationResult ContinuationControl(Continuation *run, uint
         Continuation *run, uint16_t address, uint32_t operand) { \
         return ContinuationImmediate(run, address, opcode, operand, wide); \
     }
+
+#endif

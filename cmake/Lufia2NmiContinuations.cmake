@@ -1298,28 +1298,27 @@ function(lufia2_add_nmi_continuations target core_root)
                     endif()
                     set(_manifest_calls TRUE)
                 endif()
-                set(_continuation_table)
+                set(_continuation_source)
                 if(_manifest_calls AND LUFIA2_ENABLE_NATIVE_CONTINUATIONS)
                     set(_continuation_script "${CMAKE_SOURCE_DIR}/scripts/native_continuations.py")
-                    set(_continuation_table
-                        "${CMAKE_BINARY_DIR}/generated/decomp-nmi/native_continuations_table.inc")
+                    set(_continuation_source
+                        "${CMAKE_BINARY_DIR}/generated/decomp-nmi/native_continuations.c")
                     set(_continuation_bridges "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/decomp_bridge"
                         "${CMAKE_SOURCE_DIR}/cmake")
                     set(_continuation_functions "${LUFIA2_DECOMP_RESOLVED_ROOT}/metadata/functions.toml")
                     file(GLOB _continuation_inputs CONFIGURE_DEPENDS
                         "${CMAKE_SOURCE_DIR}/src/*.c" "${CMAKE_SOURCE_DIR}/src/*.h" "${CMAKE_SOURCE_DIR}/src/*.inc"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/*" "${CMAKE_SOURCE_DIR}/cmake/*.cmake")
-                    add_custom_command(OUTPUT "${_continuation_table}"
+                    add_custom_command(OUTPUT "${_continuation_source}"
                         COMMAND "${CMAKE_COMMAND}" -E env "PYTHONDONTWRITEBYTECODE=1"
                             "${Python3_EXECUTABLE}" "${_continuation_script}" "${_aot_call_manifest}"
-                            "${LUFIA2_ROM}" "${_continuation_functions}" "${_continuation_table}"
+                            "${LUFIA2_ROM}" "${_continuation_functions}" "${_continuation_source}"
                             ${_continuation_bridges}
                         DEPENDS "${_continuation_script}" "${CMAKE_SOURCE_DIR}/scripts/cfg65816.py"
                             "${CMAKE_SOURCE_DIR}/scripts/decomp_manifest.py" "${_aot_call_manifest}"
                             "${LUFIA2_ROM}" "${_continuation_functions}" ${_continuation_inputs}
                         COMMENT "Generating native Lufia II continuations"
                         VERBATIM)
-                    set_property(SOURCE "${_output}" APPEND PROPERTY OBJECT_DEPENDS "${_continuation_table}")
                 endif()
                 if(_nmi_child_boundaries OR _battle_effect_frame_steps OR _cursor_pixel_spans OR
                    _turn_display_steps OR _save_action_steps OR _battle_upkeep OR
@@ -2295,13 +2294,11 @@ function(lufia2_add_nmi_continuations target core_root)
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_span_clock.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_display_spans.h\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_cursor_spans.h\"\n")
-                    if(_continuation_table)
-                        string(APPEND _timing_suffix
-                            "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/continuation_steps.inc\"\n"
-                            "#include \"${_continuation_table}\"\n"
-                            "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_continuation.inc\"\n")
+                    if(_continuation_source)
                         string(PREPEND _text
-                            "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2RunNativeContinuation(Interp816 *, CpuState *, uint32_t, uint64_t, uint64_t, bool, unsigned, long *);\nstatic bool Lufia2FindNativeOpcode(const CpuState *, uint32_t, uint8_t *);\nint Lufia2RunCompiledInstruction(Interp816 *, uint8_t);\n")
+                            "#include \"decomp_bridge/native_continuation.h\"\nint Lufia2RunCompiledInstruction(Interp816 *, uint8_t);\n")
+                        string(APPEND _timing_suffix
+                            "\nconst uint64_t *const lufia2_continuation_hook_pages = s_pre_opcode_hook_pages;\n")
                     endif()
                     string(PREPEND _text
                         "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *, CpuState *, uint32_t, uint8_t, bool);\nstatic int Lufia2DecompRunBackwardByteCopy(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);\nstatic int Lufia2DecompRunForwardBlockMove(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long, long *);\n")
@@ -5032,7 +5029,7 @@ function(lufia2_add_nmi_continuations target core_root)
                         "                steps = scan_steps;\n"
                         "            }\n"
                         "        }\n")
-                    if(_continuation_table)
+                    if(_continuation_source)
                         string(APPEND _native_opcode
                             "        if (!_cyc && !n_stop && !trace && !dtrace && !wlog_state_sync && !s_interp_pctrace &&\n"
                             "            !g_interp_bridge_pc_hook && !Lufia2NativeObserversActive() && g_snes && !g_snes->inIrq &&\n"
@@ -5065,7 +5062,7 @@ function(lufia2_add_nmi_continuations target core_root)
                         "            _cyc = Lufia2DecompRunNativeRomControl(&in, pc_before, op);\n"
                         "        if (!_cyc && !n_stop && !trace && !dtrace && !wlog_state_sync &&\n            !s_interp_pctrace && !g_interp_bridge_pc_hook && !Lufia2NativeObserversActive() &&\n            g_snes && !g_snes->inIrq && (!stop_on_rti || (g_snes->inNmi && op == 0xf4u)))\n            _cyc = Lufia2DecompRunAdditionalRomOpcode(&in, pc_before, op);\n")
                 endif()
-                if(_continuation_table)
+                if(_continuation_source)
                     string(APPEND _native_opcode [=[
         if (!_cyc) {
             const uint32_t instruction_pc = (uint32_t)in.k << 16 | in.pc;
@@ -5596,7 +5593,7 @@ void Lufia2DecompNmiInstallTickHook(void) {
             if(_field_region_continuations OR _battle_upkeep)
                 lufia2_compose_native_call_owner(_text "${_text}")
             endif()
-            if(_continuation_table)
+            if(_continuation_source)
                 set(_fetch "        const uint8_t  op = bridge_bus_read(cpu, pc_before);")
                 string(FIND "${_text}" "${_fetch}" _fetch_position)
                 if(_fetch_position LESS 0)
@@ -5931,7 +5928,7 @@ void Lufia2DecompNmiInstallTickHook(void) {
 ]=] _text "${_text}")
                 string(PREPEND _text "#include \"decomp_bridge/nmi_resume.h\"\n")
             endif()
-            if(_continuation_table AND _frame_returns AND
+            if(_continuation_source AND _frame_returns AND
                "LUFIA2_HAVE_NATIVE_NMI_ENTRY=1" IN_LIST _definitions)
                 include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Lufia2NativeScheduler.cmake")
                 lufia2_compose_native_scheduler(_text)
@@ -5953,8 +5950,10 @@ void Lufia2DecompNmiInstallTickHook(void) {
             set_property(SOURCE "${_output}" APPEND PROPERTY INCLUDE_DIRECTORIES
                 "${_parent};${core_root}/runner/src;${core_root}/runner/src/snes")
             list(APPEND _result "${_output}")
-            if(_continuation_table)
-                list(APPEND _result "${_continuation_table}")
+            if(_continuation_source)
+                list(APPEND _result
+                    "${_continuation_source}"
+                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_continuation.c")
             endif()
             math(EXPR _count "${_count} + 1")
         else()
@@ -5970,7 +5969,7 @@ void Lufia2DecompNmiInstallTickHook(void) {
     if(NOT _count EQUAL 1)
         message(FATAL_ERROR "Native NMI timing expected one interpreter bridge")
     endif()
-    if(_continuation_table)
+    if(_continuation_source)
         include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Lufia2NativeCpuSteps.cmake")
         lufia2_prepare_native_cpu_steps(_result "${core_root}")
     endif()

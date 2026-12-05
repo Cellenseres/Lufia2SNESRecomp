@@ -316,7 +316,7 @@ class Emitter:
         for pc in sorted({address for address, _, _ in self.code.states}):
             banks[pc >> 16].append((pc & 0x7fff, self.code.rom.byte(pc) + 1))
 
-        lines = ["static const uint16_t native_dispatch_opcodes[][0x8000u] = {"]
+        lines = ["const uint16_t lufia2_native_dispatch_opcodes[][0x8000u] = {"]
         for bank in CODE_BANKS:
             lines.append("    {")
             entries = banks[bank]
@@ -330,7 +330,7 @@ class Emitter:
     def generate(self):
         regions = list(self.regions())
         bodies = [self.region(members) for members in regions]
-        lines = []
+        lines = ['#include "decomp_bridge/native_continuation_steps.h"', ""]
         for opcode, wide in sorted(self.used, key=lambda item: (item[0], item[1] is True)):
             name = step_name(opcode, wide)
             if wide is None:
@@ -338,10 +338,15 @@ class Emitter:
             else:
                 lines.append(f"CONTINUATION_IMMEDIATE({name}, 0x{opcode:02x}u, {str(wide).lower()})")
         lines += [""] + bodies
-        lines.append("static const ContinuationRange native_continuation_ranges[] = {")
+        lines.append("const ContinuationRange lufia2_native_continuation_ranges[] = {")
         for members in regions:
             lines.append(f"    {{0x{members[0]:06x}u, 0x{members[-1]:06x}u, Continue{members[0]:06X}}},")
         lines += ["};", ""]
+        lines += [
+            "const size_t lufia2_native_continuation_range_count =",
+            "    sizeof lufia2_native_continuation_ranges / sizeof lufia2_native_continuation_ranges[0];",
+            "",
+        ]
         lines += self.dispatch_table()
         return "\n".join(lines)
 
