@@ -1868,10 +1868,8 @@ function(lufia2_add_nmi_continuations target core_root)
                 endif()
                 if(_battle_width_sites)
                     list(JOIN _battle_width_sites " || " _battle_width_guard)
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunBattleWidthOpcode(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_width_opcode.inc\"\n")
+                    string(PREPEND _text "#include \"decomp_bridge/menu_command_opcodes.h\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_width_opcode.c")
                     string(APPEND _native_opcode
                         "        if (!_cyc && (${_battle_width_guard}) &&\n"
                         "            !stop_on_rti && !n_stop && !trace && !dtrace && !wlog_state_sync &&\n"
@@ -1894,10 +1892,8 @@ function(lufia2_add_nmi_continuations target core_root)
                 endif()
                 if(_menu_opcode_sites)
                     list(JOIN _menu_opcode_sites " || " _menu_opcode_guard)
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunMenuOpcode(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/command_menu_opcodes.inc\"\n")
+                    string(PREPEND _text "#include \"decomp_bridge/menu_command_opcodes.h\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/command_menu_opcodes.c")
                     string(APPEND _native_opcode
                         "        if (!_cyc && (${_menu_opcode_guard}) &&\n"
                         "            !stop_on_rti && !n_stop && !trace && !dtrace && !wlog_state_sync &&\n"
@@ -2250,8 +2246,8 @@ function(lufia2_add_nmi_continuations target core_root)
                         COMMENT "Generating native sprite slot continuation"
                         VERBATIM)
                     list(APPEND _result "${_sprite_loop}")
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunEffectSlotCursorOpcode(Interp816 *, uint32_t, uint8_t);\n")
+                    string(PREPEND _text "#include \"decomp_bridge/menu_command_opcodes.h\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/effect_slot_cursor_opcode.c")
                     string(APPEND _native_opcode
                         "        if (!_cyc && ((pc_before >= 0x818aaau && pc_before < 0x818ab4u) ||\n"
                         "            (pc_before >= 0x818b1bu && pc_before < 0x818b25u)) && auto_quiescent && !n_stop &&\n"
@@ -2284,7 +2280,6 @@ function(lufia2_add_nmi_continuations target core_root)
                     string(PREPEND _text
                         "#include \"decomp_bridge/battle_icon_and_result.h\"\n#include \"decomp_bridge/render_transfer_spans.h\"\n")
                     string(APPEND _timing_suffix
-                        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/effect_slot_cursor_opcode.inc\"\n"
                         "#define LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS 1\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_span_clock.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_display_spans.h\"\n"
