@@ -5812,7 +5812,12 @@ function(lufia2_add_nmi_continuations target core_root)
                                        _field_control_steps AND _text_print_steps)
                                         list(APPEND _result
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/direct_rom_tail.c"
-                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_install_continuation.c")
+                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_install_continuation.c"
+                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_actor_continuation.c")
+                                        if(_scene_rebuild_spans)
+                                            set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_actor_continuation.c"
+                                                APPEND PROPERTY COMPILE_DEFINITIONS LUFIA2_HAVE_DIRECT_SCENE_REBUILD_FLAGS=1)
+                                        endif()
                                     endif()
                                     if(_scene_slot_reset_steps AND _scene_claim_steps)
                                         string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_SCENE_ACTOR_RESET 1\n")
