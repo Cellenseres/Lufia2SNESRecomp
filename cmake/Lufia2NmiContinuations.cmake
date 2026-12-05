@@ -6047,6 +6047,7 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                             string(PREPEND _text "#define LUFIA2_DIRECT_FIELD_PREPARATION_OPCODE_WINDOW 1\n")
                         endif()
                     endif()
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_contact_continuation.c")
                     string(APPEND _timing_suffix
                         "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_return_entry.inc\"\n")
                 endif()
