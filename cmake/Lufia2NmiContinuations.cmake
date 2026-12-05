@@ -6050,7 +6050,8 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                     endif()
                     list(APPEND _result
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_contact_continuation.c"
-                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_counter_caller.c")
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_counter_caller.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/palette_counter_continuation.c")
                     string(APPEND _timing_suffix
                         "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_return_entry.inc\"\n")
                 endif()
