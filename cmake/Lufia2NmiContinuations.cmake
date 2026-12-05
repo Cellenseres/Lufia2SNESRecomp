@@ -6023,6 +6023,12 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_map_reload.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/save_and_name_menu.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_actor_continuation.c")
+                                        if(_world_frame_loop AND _world_frame_tail AND _frame_decisions)
+                                            set(_world_transitions "${CMAKE_SOURCE_DIR}/src/decomp_bridge/world_frame_transitions.c")
+                                            list(APPEND _result "${_world_transitions}")
+                                            set_property(SOURCE "${_world_transitions}" APPEND PROPERTY COMPILE_DEFINITIONS
+                                                "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER=1;LUFIA2_HAVE_NATIVE_WORLD_FRAME_TAIL=1>")
+                                        endif()
                                         if(_player_continuations)
                                             set(_player_sources
                                                 "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_player_continuation.c"
