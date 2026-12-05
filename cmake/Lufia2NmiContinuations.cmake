@@ -1409,10 +1409,8 @@ function(lufia2_add_nmi_continuations target core_root)
                 endif()
                 if(_divide_bit_spans)
                     list(APPEND _control_sites "pc_before == 0x80844fu")
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunDivideFrameOpcode(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/divide_frame_opcodes.inc\"\n")
+                    string(PREPEND _text "#include \"decomp_bridge/native_loop_opcodes.h\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/divide_frame_opcodes.c")
                     string(APPEND _native_opcode
                         "        if (!_cyc && (pc_before == 0x808378u || pc_before == 0x808379u ||\n"
                         "            pc_before == 0x80837bu || pc_before == 0x80844eu) &&\n"
@@ -1444,10 +1442,8 @@ function(lufia2_add_nmi_continuations target core_root)
                         "                break;\n")
                 endif()
                 if(_field_actor_rebuild_steps)
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunActorLoopWidthOpcode(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_loop_width_opcodes.inc\"\n")
+                    string(PREPEND _text "#include \"decomp_bridge/native_loop_opcodes.h\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_loop_width_opcodes.c")
                     string(APPEND _native_opcode
                         "        if (!_cyc && (pc_before == 0x83a7b5u || pc_before == 0x83a7b7u ||\n"
                         "            pc_before == 0x83a7c0u || pc_before == 0x83a7c5u || pc_before == 0x83a7c7u) &&\n"
@@ -1513,10 +1509,8 @@ function(lufia2_add_nmi_continuations target core_root)
                 if(_sound_frame_boundaries)
                     list(APPEND _control_sites "pc_before == 0x80972cu"
                         "pc_before == 0x8098a4u" "pc_before == 0x8099aeu" "pc_before == 0x8099b1u")
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunSoundTableLoopOpcode(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/sound_table_loop_opcodes.inc\"\n")
+                    string(PREPEND _text "#include \"decomp_bridge/native_loop_opcodes.h\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/sound_table_loop_opcodes.c")
                     string(APPEND _native_opcode
                         "        if (!_cyc && (pc_before == 0x80972bu || (pc_before >= 0x80972fu && pc_before <= 0x809732u)) &&\n"
                         "            !stop_on_rti && !n_stop && !trace && !dtrace && !wlog_state_sync &&\n"
@@ -1562,10 +1556,8 @@ function(lufia2_add_nmi_continuations target core_root)
                         "                break;\n")
                 endif()
                 if(_battle_upkeep)
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunBattleShiftLoopOpcode(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_shift_loop_opcodes.inc\"\n")
+                    string(PREPEND _text "#include \"decomp_bridge/native_loop_opcodes.h\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_shift_loop_opcodes.c")
                     string(APPEND _native_opcode
                         "        if (!_cyc && (pc_before == 0x85ce08u || pc_before == 0x85ce09u || pc_before == 0x85ce0cu) &&\n"
                         "            !stop_on_rti && !n_stop && !trace && !dtrace && !wlog_state_sync &&\n"
