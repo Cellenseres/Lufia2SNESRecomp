@@ -507,7 +507,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_battle_timer_steps_available(_battle_timer_steps)
                 if(_battle_timer_steps)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
-                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/nmi_hooks.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_timer_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_BATTLE_TIMER_STEPS=1>")
                 endif()
@@ -516,7 +516,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 lufia2_battle_nmi_callbacks_available(_battle_nmi_callbacks)
                 if(_battle_timer_calls)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
-                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/nmi_hooks.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_timer_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_BATTLE_TIMER_CALLS=1>")
                 endif()
@@ -5284,6 +5284,7 @@ static uint32_t s_frame_paired_return_pc = UINT32_MAX;
                     set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_frame_poll_idle.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_wait_runner.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_dma_timing.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_hooks.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_opcode_window.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY=1)

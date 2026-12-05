@@ -52,6 +52,7 @@
 #include "runtime_timing.h"
 #include "sound_hooks.h"
 #include "battle_graphics_hooks.h"
+#include "battle_timer_hooks.h"
 #include "nmi_hooks.h"
 #include "nmi_display_timing.h"
 #include "battle_turn_hooks.h"
