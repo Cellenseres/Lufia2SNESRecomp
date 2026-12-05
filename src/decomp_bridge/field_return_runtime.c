@@ -806,8 +806,13 @@ static int RunDirectCursorSlideSpan(Interp816 *registers, CpuState *cpu, uint32_
 static bool ResumeDirectVerticalMenuSlide(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     return Lufia2ResumeVerticalMenuSlide(RunDirectCursorSlideSpan,
-        ResumeDirectMenuSpriteFrame, cpu, pc, steps, cap,
-        write_epoch, dynamic_epoch, result);
+        ResumeDirectMenuSpriteFrame,
+#if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
+        RunDirectMenuWait,
+#else
+        NULL,
+#endif
+        cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 #endif
 

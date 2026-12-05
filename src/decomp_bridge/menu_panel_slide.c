@@ -4,8 +4,15 @@
 #include "native_rom_control.h"
 
 bool Lufia2PanelVerticalSlideCaller(const CpuState *cpu, uint16_t stack) {
-    if (!cpu->ram || cpu->DB != 0x83u || stack < 0x1fe6u || stack > 0x1fecu ||
+    if (!cpu->ram || stack < 0x1fe5u || stack > 0x1fecu ||
         cpu->ram[stack + 1u] != 0x9au || cpu->ram[stack + 2u] != 0x8au)
+        return false;
+    if (cpu->DB == 0x8bu)
+        return stack == 0x1fe5u &&
+            Lufia2DecompStackLongReturn(cpu->ram + stack + 3u) == 0xcc89f8u &&
+            Lufia2DecompStackLongReturn(cpu->ram + stack + 6u) == 0xdfc6d8u &&
+            Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) == 0x3780a3u;
+    if (cpu->DB != 0x83u)
         return false;
     switch (stack) {
     case 0x1fe6u:
@@ -46,7 +53,14 @@ bool Lufia2PanelHorizontalSlideCaller(const CpuState *cpu, uint16_t stack) {
          (cpu->ram[0x1ff3u] == 0x00u && cpu->ram[0x1ff4u] == 0xb3u));
 }
 
-bool Lufia2ResumeVerticalMenuSlide(DirectAccountedSpan span, MenuSlideChild resume_sprite_frame, CpuState *cpu, uint32_t *pc, long *steps,
+static bool MenuSlideFrameWaitCaller(const CpuState *cpu, uint32_t site, uint16_t stack) {
+    return site == 0x868b48u && cpu->S == stack - 10u &&
+        cpu->ram[cpu->S + 1u] == 0x6eu && cpu->ram[cpu->S + 2u] == 0x8bu &&
+        Lufia2DecompStackLongReturn(cpu->ram + stack - 2u) == 0x828b05u;
+}
+
+bool Lufia2ResumeVerticalMenuSlide(DirectAccountedSpan span, MenuSlideChild resume_sprite_frame,
+    MenuSlideChild resume_frame_wait, CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t stack = cpu->S;
     if (*pc != 0x828b06u || !Lufia2PanelVerticalSlideCaller(cpu, stack) || cpu->PB != 0x82u ||
@@ -56,6 +70,20 @@ bool Lufia2ResumeVerticalMenuSlide(DirectAccountedSpan span, MenuSlideChild resu
         const uint32_t site = *pc;
         if (site == 0x868b55u)
             return resume_sprite_frame(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+        if (cpu->DB == 0x8bu && (site == 0x828a7eu || site == 0x828a98u)) {
+            const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+            const uint32_t target = site == 0x828a7eu ? 0x828ad8u : 0x828afau;
+            const DirectFieldCallFlow child = timing->run_call(cpu, pc, target, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+            if (child == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (resume_frame_wait && child == DIRECT_FIELD_CALL_HANDOFF && site == 0x828a98u &&
+                MenuSlideFrameWaitCaller(cpu, *pc, stack))
+                return resume_frame_wait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            if (child != DIRECT_FIELD_CALL_NEXT)
+                return false;
+            continue;
+        }
         const bool moving = site >= 0x828a75u && site <= 0x828a9bu;
         const bool correction = site >= 0x828ad8u && site <= 0x828ae8u;
         const bool frame = site >= 0x828afau && site <= 0x828b06u;
@@ -115,10 +143,7 @@ bool Lufia2ResumeHorizontalMenuSlide(const MenuHorizontalSlideHost *host, CpuSta
             if (child == DIRECT_FIELD_CALL_FINISHED || lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result))
                 return true;
             if (host->resume_shop_wait && child == DIRECT_FIELD_CALL_HANDOFF && site == 0x828ad3u &&
-                *pc == 0x868b48u &&
-                cpu->S == stack - 10u &&
-                cpu->ram[cpu->S + 1u] == 0x6eu && cpu->ram[cpu->S + 2u] == 0x8bu &&
-                Lufia2DecompStackLongReturn(cpu->ram + stack - 2u) == 0x828b05u)
+                MenuSlideFrameWaitCaller(cpu, *pc, stack))
                 return host->resume_shop_wait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
             if (host->resume_shop_wait && host->resume_sprite_frame &&
                 child == DIRECT_FIELD_CALL_HANDOFF && site == 0x828ad3u && *pc == 0x868b55u)

@@ -16,6 +16,7 @@ typedef struct MenuHorizontalSlideHost {
 bool Lufia2PanelVerticalSlideCaller(const CpuState *cpu, uint16_t stack);
 bool Lufia2PanelHorizontalSlideCaller(const CpuState *cpu, uint16_t stack);
 bool Lufia2ResumeVerticalMenuSlide(DirectAccountedSpan span, MenuSlideChild resume_sprite_frame,
+    MenuSlideChild resume_frame_wait,
     CpuState *cpu, uint32_t *pc, long *steps, long cap, uint64_t *write_epoch,
     uint64_t *dynamic_epoch, int *result);
 bool Lufia2ResumeHorizontalMenuSlide(const MenuHorizontalSlideHost *host,

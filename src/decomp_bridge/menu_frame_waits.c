@@ -119,7 +119,7 @@ bool Lufia2RunSpriteWaitReturn(const SpriteWaitReturnHost *host, CpuState *cpu, 
         return true;
     if (host->horizontal_slide && *pc == 0x828b06u) {
         if (host->vertical_slide) {
-            if (cpu->DB == 0x83u &&
+            if ((cpu->DB == 0x83u || cpu->DB == 0x8bu) &&
                 host->vertical_slide(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
                 return true;
             if (*pc != 0x828b06u)
