@@ -2957,6 +2957,10 @@ bool Lufia2DecompNmiBattleHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     case 0x85a8e7u:
         return hook == Lufia2PrimaryWaveClockHook;
 #endif
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_HDMA_BUILDERS)
+    case 0x85afe0u: case 0x85b1a4u:
+        return Lufia2HdmaBuilderHookOwned(pc, hook);
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_RIPPLE_WORD_STEPS)
     case 0x85aa61u:
         return Lufia2RippleWordRowHookOwned(pc, hook);

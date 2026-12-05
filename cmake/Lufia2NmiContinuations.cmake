@@ -5283,9 +5283,8 @@ static uint32_t s_frame_paired_return_pc = UINT32_MAX;
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_wait_runner.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_dma_timing.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_opcode_window.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY=1)
-                    set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
-                        APPEND PROPERTY COMPILE_DEFINITIONS LUFIA2_HAVE_NMI_DEFERRED_REFRESH=1)
                 endif()
                 if("LUFIA2_HAVE_NATIVE_FIELD_MAP_CLOCK=1" IN_LIST _definitions OR
                    "LUFIA2_HAVE_NATIVE_ACTOR_SLOT_TRAVERSAL=1" IN_LIST _definitions)
@@ -5801,6 +5800,7 @@ const NativeOwnerRunnerHost lufia2_owner_runner_host = {
                     foreach(_feature IN ITEMS
                         DIRECT_NMI_BATTLE_MESSAGE
                         NATIVE_BATTLE_CONTROL_STEPS
+                        NATIVE_BATTLE_HDMA_BUILDERS
                         NATIVE_BATTLE_NMI_CALLBACKS
                         NATIVE_BATTLE_TIMER_CALLS
                         NATIVE_NMI_CALLBACK_BOUNDARIES

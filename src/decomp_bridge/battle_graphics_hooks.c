@@ -667,7 +667,7 @@ static bool NmiTimerClockSupported(const CpuState *cpu, uint32_t entry,
         cpu->ram[(uint16_t)(cpu->S + 2u)] != 0x8fu)
         return false;
     bool allow_deferred_refresh = false;
-#if defined(LUFIA2_HAVE_NMI_DEFERRED_REFRESH)
+#if defined(LUFIA2_HAVE_BEAM_HOLD_QUERY) || defined(SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY)
     allow_deferred_refresh = entry == 0x85a736u &&
         cpu->coprocessor_master_cycles != cpu->master_cycles && !snesrecomp_beam_hold_active();
 #endif
