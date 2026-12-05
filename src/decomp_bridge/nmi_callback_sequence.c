@@ -1,13 +1,44 @@
 #include "nmi_callback_sequence.h"
 
-#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include <assert.h>
 
 #include "direct_nmi_runtime.h"
 #include "frame_register_boundaries.h"
 #include "frame_returns.h"
+#include "frame_return_host.h"
 #include "native_span_bus.h"
+#include "nmi_resume.h"
 
+#if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK)
+bool Lufia2BridgeRunDirectNmiReturn(CpuState *cpu, uint32_t *pc, long *steps) {
+#if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
+    (void)cpu;
+    (void)pc;
+    (void)steps;
+    return false;
+#else
+    if (*pc == 0x808699u &&
+        (*steps >= lufia2_direct_nmi_runtime.step_cap() || !Lufia2DecompNmiTickReady(cpu) ||
+         !Lufia2DecompFrameRangeAllows(*pc, 0x80869bu, Lufia2DecompNmiResumeHookOwned) ||
+         !Lufia2BridgeRunDirectNmiOwnedHook(cpu, pc, steps)))
+        return false;
+    if (*pc != 0x80869bu || !Lufia2BridgeRunDirectNmiOwnedHook(cpu, pc, steps) || *pc != 0x8086bfu ||
+        *steps >= lufia2_direct_nmi_runtime.step_cap() || cpu->S < 0x1f02u || cpu->S > 0x1ffcu ||
+        !Lufia2DecompFrameRangeQuiet(*pc, *pc + 1u))
+        return false;
+
+    Interp816 registers = lufia2_direct_nmi_runtime.make_registers(cpu, *pc, true);
+    unsigned rom_offset;
+    if (!Lufia2DecompPlainRomOpcode(&registers, *pc, 0x40u, 1u, &rom_offset))
+        return false;
+    lufia2_direct_nmi_runtime.run_stack_opcode(cpu, &registers, *pc);
+    lufia2_frame_return_host.flush_apu(cpu);
+    return true;
+#endif
+}
+#endif
+
+#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS)
 static bool RunDirectNmiBattleReturn(CpuState *cpu, uint32_t *pc, long *steps) {
     const uint32_t site = *pc;

@@ -11,6 +11,7 @@ typedef struct DirectNmiRuntime {
     long (*step_cap)(void);
     uint8_t (*begin_opcode)(CpuState *, uint32_t);
     void (*finish_opcode)(CpuState *, Interp816 *, unsigned);
+    void (*run_stack_opcode)(CpuState *, Interp816 *, uint32_t);
 } DirectNmiRuntime;
 
 extern const DirectNmiRuntime lufia2_direct_nmi_runtime;
