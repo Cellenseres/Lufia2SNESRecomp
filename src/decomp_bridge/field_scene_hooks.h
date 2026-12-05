@@ -9,6 +9,7 @@ unsigned Lufia2PlanFieldRegionClocks(const CpuState *cpu, uint32_t entry,
     struct FixedSpanOpcode *plan);
 void Lufia2FieldRegionPhaseHook(CpuState *cpu, uint32_t entry);
 void Lufia2FieldTriggerFrontHook(CpuState *cpu, uint32_t entry);
+bool Lufia2DecompFieldRebuildHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 bool Lufia2FieldActorStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
 void Lufia2FieldActorStepHook(CpuState *cpu, uint32_t entry);
 void Lufia2SceneClaimStepHook(CpuState *cpu, uint32_t entry);

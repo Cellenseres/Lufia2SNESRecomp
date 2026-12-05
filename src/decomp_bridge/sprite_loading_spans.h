@@ -48,4 +48,12 @@ int Lufia2DecompRunSpriteAllocationScan(Interp816 *registers, CpuState *cpu,
     uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
     unsigned step_budget, long *step_count);
 
+int Lufia2DecompRunFieldPendingScan(Interp816 *registers, CpuState *cpu,
+    uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
+    unsigned step_budget, long *step_count);
+
+int Lufia2DecompRunFieldVisibleActorScan(Interp816 *registers, CpuState *cpu,
+    uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
+    unsigned step_budget, long *step_count);
+
 #endif
