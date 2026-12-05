@@ -36,4 +36,16 @@ int Lufia2DecompRunSpriteAllocationFinish(Interp816 *registers, CpuState *cpu,
     uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
     unsigned step_budget, long *step_count);
 
+int Lufia2DecompRunFieldSpriteScan(Interp816 *registers, CpuState *cpu,
+    uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
+    unsigned step_budget, long *step_count);
+
+int Lufia2DecompRunSpriteUploadScan(Interp816 *registers, CpuState *cpu,
+    uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
+    unsigned step_budget, long *step_count);
+
+int Lufia2DecompRunSpriteAllocationScan(Interp816 *registers, CpuState *cpu,
+    uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
+    unsigned step_budget, long *step_count);
+
 #endif

@@ -32,6 +32,13 @@ static inline const Cart *NativeSpanRom(const Interp816 *registers, uint32_t pc,
     return cart->romSize >= first + size && !memcmp(cart->rom + first, bytes, size) ? cart : NULL;
 }
 
+static inline NativeSpanState BeginNativeSpan(const CpuState *cpu, unsigned step_budget) {
+    return (NativeSpanState){
+        .budget = BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline),
+        .steps = step_budget,
+    };
+}
+
 static inline int CompleteNativeSpan(const NativeSpanState *span, long *step_count) {
     if (!span->instructions)
         return 0;
