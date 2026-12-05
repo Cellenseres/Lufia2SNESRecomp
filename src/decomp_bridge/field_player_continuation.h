@@ -28,6 +28,8 @@ static inline bool Lufia2FieldPlayerPage(uint32_t pc) {
     case 0x83bcu: case 0x83bdu: case 0x83bfu:
     case 0x83c0u: case 0x83ddu: case 0x83f9u:
         return true;
+    case 0x83c2u:
+        return pc == 0x83c252u;
     default:
         return false;
     }

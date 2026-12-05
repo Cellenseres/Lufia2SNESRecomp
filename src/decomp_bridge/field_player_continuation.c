@@ -434,7 +434,7 @@ static bool ResumeDirectPlayerMapCell(CpuState *cpu, uint32_t *pc, long *steps,
         return false;
     const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 1u);
     if ((stack != 0x1ff3u ||
-            (caller != 0x83bd0au && caller != 0x83bd2eu && caller != 0x83bda5u)) &&
+            (caller != 0x83bd0au && caller != 0x83bd2eu && caller != 0x83bda5u && caller != 0x83c255u && caller != 0x83c2bcu)) &&
         (stack != 0x1ff1u || (caller != 0x83be07u && caller != 0x83c423u && caller != 0x83c255u)))
         return false;
     const DirectFieldCallFlow offset = lufia2_direct_continuation_runtime.run_call(cpu, pc, 0x83f9d4u, 2u,
@@ -684,20 +684,23 @@ bool Lufia2ResumeFieldPlayerMovementProbe(CpuState *cpu, uint32_t *pc, long *ste
 #endif
 
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE) && defined(LUFIA2_HAVE_DIRECT_PLAYER_SLOT_CONTINUATION)
-static bool ResumeDirectNestedFacingField(CpuState *cpu, uint32_t *pc, long *steps,
+static bool ResumeDirectPlayerInteraction(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const long cap = lufia2_direct_continuation_runtime.step_cap();
-    if (!cpu->ram || cpu->S != 0x1ff2u || cpu->PB != 0x83u || cpu->DB != 0x83u ||
-        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
-        cpu->ram[0x1ff7u] != 0x7au || cpu->ram[0x1ff8u] != 0xbcu ||
+    const bool selected_item = *pc == 0x83c252u;
+    if (!cpu->ram || cpu->S != (selected_item ? 0x1ff6u : 0x1ff2u) ||
+        cpu->PB != 0x83u || cpu->DB != 0x83u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        cpu->ram[0x1ff7u] != (selected_item ? 0xaeu : 0x7au) || cpu->ram[0x1ff8u] != 0xbcu ||
         cpu->ram[0x1ff9u] != 0x1fu || cpu->ram[0x1ffau] != 0xbcu ||
         cpu->ram[0x1ffbu] != 0xbbu || cpu->ram[0x1ffcu] != 0xbbu ||
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ffdu) != 0x838080u)
         return false;
-    const uint16_t inner = cpu->ram[0x1ff3u] | (uint16_t)cpu->ram[0x1ff4u] << 8;
-    const uint16_t outer = cpu->ram[0x1ff5u] | (uint16_t)cpu->ram[0x1ff6u] << 8;
-    if ((inner != 0xc410u || outer != 0xbf01u) && (inner != 0xc3f9u || outer != 0xbf06u))
-        return false;
+    if (!selected_item) {
+        const uint16_t inner = cpu->ram[0x1ff3u] | (uint16_t)cpu->ram[0x1ff4u] << 8;
+        const uint16_t outer = cpu->ram[0x1ff5u] | (uint16_t)cpu->ram[0x1ff6u] << 8;
+        if ((inner != 0xc410u || outer != 0xbf01u) && (inner != 0xc3f9u || outer != 0xbf06u))
+            return false;
+    }
 
     for (;;) {
         const uint32_t site = *pc;
@@ -706,7 +709,7 @@ static bool ResumeDirectNestedFacingField(CpuState *cpu, uint32_t *pc, long *ste
             lufia2_field_player_continuation_host.resume_probe(cpu, pc, steps, write_epoch, dynamic_epoch);
         } else if (site == 0x83bf3du || site == 0x83bf13u || site == 0x83c3f6u ||
                    site == 0x83c40du || site == 0x83c43fu || site == 0x83c441u ||
-                   site == 0x83c2fdu || site == 0x83c32cu || site == 0x83c33cu) {
+                   site == 0x83c289u || site == 0x83c2fdu || site == 0x83c32cu || site == 0x83c33cu) {
             if (lufia2_direct_continuation_runtime.owner_crossed(cpu->S + 2u))
                 return false;
             const DirectRomStep tail = {site, 0u, 0x60u, 1u, 6u};
@@ -721,7 +724,7 @@ static bool ResumeDirectNestedFacingField(CpuState *cpu, uint32_t *pc, long *ste
         } else if (site == 0x83fb71u) {
             if (ResumeDirectPlayerMapCell(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;
-        } else if (site == 0x83bc7bu && cpu->S == 0x1ff8u) {
+        } else if ((site == 0x83bc7bu || (selected_item && site == 0x83bcafu)) && cpu->S == 0x1ff8u) {
             if (lufia2_direct_continuation_runtime.run_instructions(cpu, pc, steps, cap,
                     write_epoch, dynamic_epoch, result, 0x83bc7bu, 0x83bcbbu))
                 return true;
@@ -738,9 +741,17 @@ static bool ResumeDirectNestedFacingField(CpuState *cpu, uint32_t *pc, long *ste
             case 0x83c3e6u: case 0x83c3eeu: case 0x83c411u: case 0x83c41au: target = 0x83f988u; break;
             case 0x83c3ebu: case 0x83c3f7u: case 0x83c40eu: target = 0x83bf33u; break;
             case 0x83c407u: target = 0x83fb51u; frame_size = 3u; break;
-            case 0x83c252u: case 0x83c420u: target = 0x83fb71u; frame_size = 3u; break;
+            case 0x83c252u: case 0x83c2b9u: case 0x83c420u: target = 0x83fb71u; frame_size = 3u; break;
             case 0x83c270u: target = 0x83c692u; break;
-            case 0x83c29du: target = 0x83c311u; break;
+            case 0x83c28cu: case 0x83c29du: target = 0x83c311u; break;
+            case 0x83c296u: case 0x83c2b1u: target = 0x83c2feu; break;
+            case 0x83c2a8u: target = 0x80e722u; frame_size = 3u; break;
+            case 0x83c2b6u: target = 0x83c0efu; break;
+            case 0x83c2c9u: target = 0x83c33du; break;
+            case 0x83c2ceu: target = 0x83c32du; break;
+            case 0x83c2d4u: target = 0x83d3a1u; frame_size = 3u; break;
+            case 0x83c2dau: target = 0x83df87u; frame_size = 3u; break;
+            case 0x83c2f5u: target = 0x83fcb4u; break;
             case 0x83c2fau: target = 0x83c7c7u; break;
             case 0x83c312u: target = 0x83c32du; break;
             case 0x83c318u: target = 0x83d3a1u; frame_size = 3u; break;
@@ -891,8 +902,8 @@ FieldPlayerFlow Lufia2DispatchFieldPlayer(CpuState *cpu, uint32_t *pc, long *ste
         return PlayerFlow(ResumeDirectPlayerMovementTail(cpu, pc, steps, lufia2_direct_continuation_runtime.step_cap(),
             write_epoch, dynamic_epoch, result));
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_SLOT_CONTINUATION)
-    if (*pc == 0x83bf3du &&
-        ResumeDirectNestedFacingField(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+    if ((*pc == 0x83bf3du || *pc == 0x83c252u) &&
+        ResumeDirectPlayerInteraction(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return FIELD_PLAYER_FINISHED;
 #endif
     if (*pc == 0x83c0efu) {
