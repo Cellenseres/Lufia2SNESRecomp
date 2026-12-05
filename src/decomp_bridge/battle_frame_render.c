@@ -109,9 +109,11 @@ bool Lufia2ResumeBattleFrameSprites(const BattleFrameRenderHost *host, CpuState 
         return false;
     const bool party = parent == 0x1fd5u;
     if (party) {
-        const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + parent + 4u);
-        if ((cpu->DB != 0x81u || caller != 0x81c333u) &&
-            (cpu->DB != 0x97u || caller != 0x81c354u))
+        const bool command_tile = cpu->DB == 0x97u && setup_caller == 0x81ccebu &&
+            cpu->ram[parent + 7u] == 0xbfu && cpu->ram[parent + 8u] == 0xcau &&
+            !timing->owner_crossed(parent + 6u);
+        if ((cpu->DB != 0x81u || setup_caller != 0x81c333u) &&
+            (cpu->DB != 0x97u || setup_caller != 0x81c354u) && !command_tile)
             return false;
     }
     if ((!display && !party && (parent < 0x1fc3u || (cpu->DB != 0x7eu && cpu->DB != 0x97u))) ||
