@@ -1669,11 +1669,11 @@ function(lufia2_add_nmi_continuations target core_root)
                         "                _cyc = Lufia2DecompRunDirectCall(&in, pc_before, op, 0x81b5c4u, true);\n"
                         "                break;\n")
                 endif()
+                if(_scene_claim_steps OR _world_frame_control_steps)
+                    string(PREPEND _text "#include \"decomp_bridge/scene_opcode_spans.h\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_opcode_spans.c")
+                endif()
                 if(_scene_claim_steps)
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunSceneLoopOpcode(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_loop_opcodes.inc\"\n")
                     string(APPEND _native_opcode
                         "        if (!_cyc && (pc_before == 0x83a68cu || pc_before == 0x83a6c4u || pc_before == 0x83a6c5u) &&\n"
                         "            auto_quiescent && !stop_on_rti && !n_stop && !trace && !dtrace &&\n"
@@ -1700,10 +1700,6 @@ function(lufia2_add_nmi_continuations target core_root)
                         "                break;\n")
                 endif()
                 if(_world_frame_control_steps)
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunWorldSceneGateOpcode(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/world_scene_gate_opcodes.inc\"\n")
                     string(APPEND _native_opcode
                         "        if (!_cyc && (pc_before == 0x869e17u || pc_before == 0x869e19u ||\n"
                         "            pc_before == 0x869e1cu || pc_before == 0x869e21u ||\n"

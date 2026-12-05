@@ -1,11 +1,43 @@
-extern uint32_t g_interp816_cur_pc;
+#include "scene_opcode_spans.h"
 
-static int Lufia2DecompRunWorldSceneGateOpcode(
+#include "display_opcode_bus.h"
+
+int Lufia2DecompRunSceneLoopOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode) {
+    const bool decrement = pc == 0x83a6c4u;
+    const bool store_slot = pc == 0x83a68cu;
+    if ((!decrement && !store_slot && pc != 0x83a6c5u) ||
+        opcode != (decrement ? 0xcau : store_slot ? 0x86u : 0x10u) ||
+        (store_slot && registers->dp != 0u) || !registers->mf || !registers->xf)
+        return 0;
+
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode,
+        decrement ? 1u : 2u, &offset);
+    if (!cart || (!decrement && cart->rom[offset + 1u] != (store_slot ? 0xa7u : 0xc5u)))
+        return 0;
+
+    FetchDisplayOpcode(registers, pc);
+    registers->cyclesUsed = 2;
+    if (decrement) {
+        registers->x = (uint8_t)(registers->x - 1u);
+        registers->z = registers->x == 0;
+        registers->n = (registers->x & 0x80u) != 0;
+    } else if (store_slot) {
+        const uint8_t address = registers->read(registers->mem, 0x830000u | registers->pc++);
+        registers->cyclesUsed = 3;
+        registers->write(registers->mem, address, (uint8_t)registers->x);
+    } else {
+        const uint8_t displacement = registers->read(registers->mem, 0x830000u | registers->pc++);
+        if (!registers->n) {
+            registers->pc = (uint16_t)(registers->pc + displacement - 256u);
+            ++registers->cyclesUsed;
+        }
+    }
+    return registers->cyclesUsed;
+}
+
+int Lufia2DecompRunWorldSceneGateOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
-#if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \
-    (defined(SNESRECOMP_REVERSE_DEBUG) && SNESRECOMP_REVERSE_DEBUG)
-    return 0;
-#endif
     uint8_t expected_opcode;
     unsigned length = 2u;
     switch (pc) {
@@ -17,23 +49,14 @@ static int Lufia2DecompRunWorldSceneGateOpcode(
     case 0x869e38u: expected_opcode = 0x80u; break;
     default: return 0;
     }
-    if (opcode != expected_opcode || registers->k != 0x86u ||
-        registers->pc != (uint16_t)pc || registers->e || !registers->mf || registers->xf ||
-        registers->waiting || registers->stopped || registers->nmiWanted || registers->irqWanted ||
-        !g_snes || !g_snes->cart)
+    if (opcode != expected_opcode || !registers->mf || registers->xf)
         return 0;
 
-    const Cart *cart = g_snes->cart;
-    const uint32_t offset = 0x30000u + (pc & 0x7fffu);
-    if (cart->type != CART_LOROM || !cart->rom || cart->romSize < offset + length ||
-        cart->superfx || cart->cx4 || cart->dsp1 || cart->sdd1 || cart->sa1 ||
-        cart->rom[offset] != opcode)
+    unsigned offset;
+    if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    registers->cyclesUsed = 0;
-    (void)registers->read(registers->mem, 0x860000u | registers->pc++);
-    g_interp816_cur_pc = pc;
-
+    BeginDisplayOpcode(registers, pc);
     if (opcode == 0xd0u || opcode == 0x30u || opcode == 0x80u) {
         const bool unconditional = opcode == 0x80u;
         registers->cyclesUsed = unconditional ? 3 : 2;
@@ -51,9 +74,7 @@ static int Lufia2DecompRunWorldSceneGateOpcode(
         const uint8_t high = registers->read(registers->mem, 0x860000u | registers->pc++);
         const uint32_t address = ((uint32_t)registers->db << 16) | ((uint16_t)high << 8) | low;
         const uint8_t value = registers->read(registers->mem, address);
-        registers->a = (registers->a & 0xff00u) | value;
-        registers->n = (value & 0x80u) != 0u;
-        registers->z = value == 0u;
+        Lufia2DecompApplyOperand(registers, 0xa9u, value, true);
         return registers->cyclesUsed;
     }
 
@@ -71,20 +92,7 @@ static int Lufia2DecompRunWorldSceneGateOpcode(
         registers->cyclesUsed = 4 + ((registers->dp & 0xffu) != 0u);
     }
 
-    uint16_t value;
-    if (!registers->read_word ||
-        !registers->read_word(registers->mem, low_address, high_address, &value)) {
-        const uint8_t low = registers->read(registers->mem, low_address);
-        value = low | ((uint16_t)registers->read(registers->mem, high_address) << 8);
-    }
-    uint16_t result = value;
-    if (compare) {
-        result = (uint16_t)(registers->x - value);
-        registers->c = registers->x >= value;
-    } else {
-        registers->x = value;
-    }
-    registers->n = (result & 0x8000u) != 0u;
-    registers->z = result == 0u;
+    const uint16_t value = Lufia2DecompReadData(registers, low_address, high_address, true);
+    Lufia2DecompApplyOperand(registers, compare ? 0xe0u : 0xa2u, value, false);
     return registers->cyclesUsed;
 }
