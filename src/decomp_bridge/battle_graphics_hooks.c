@@ -625,6 +625,23 @@ void Lufia2HdmaBuilderHook(CpuState *cpu, uint32_t entry) {
 #endif
 
 #if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_WIDTH)
+static bool ReserveNmiRefresh(const CpuState *cpu, bool allow_deferred,
+                              uint64_t *budget) {
+    uint64_t phase, charged;
+    snes_refresh_state_get(&phase, &charged);
+    if (phase >= 1364u || charged > cpu->master_cycles ||
+        charged != cpu->coprocessor_master_cycles)
+        return false;
+    const uint64_t deferred = cpu->master_cycles - charged;
+    if (deferred) {
+        if (!allow_deferred || !charged || !g_snes->hdmaBeamOff || deferred >= 262u * 1364u)
+            return false;
+        /* The first timed opcode pays any refresh still owed after DMA. */
+        *budget += ((phase + deferred) / 1364u) * 40u;
+    }
+    return cpu->master_cycles <= UINT64_MAX - *budget;
+}
+
 static bool NmiTimerClockSupported(const CpuState *cpu, uint32_t entry,
                                    unsigned opcode_reservation,
                                    uint64_t master_budget) {
@@ -635,8 +652,7 @@ static bool NmiTimerClockSupported(const CpuState *cpu, uint32_t entry,
         cpu->PB != 0x85u || cpu->DB != 0x85u || cpu->D ||
         cpu->emulation || cpu->_flag_D || cpu->m_flag != 1u || cpu->x_flag ||
         !cpu->ram || cpu->S < 0x1f20u || cpu->S > 0x1ffbu ||
-        cpu->master_cycles > UINT64_MAX - master_budget ||
-        cpu->coprocessor_master_cycles != cpu->master_cycles)
+        cpu->master_cycles > UINT64_MAX - master_budget)
         return false;
     if (!g_snes || g_snes->ram != cpu->ram || !g_snes->inNmi || g_snes->inIrq ||
         g_snes->hIrqEnabled || g_snes->vIrqEnabled ||
@@ -650,9 +666,12 @@ static bool NmiTimerClockSupported(const CpuState *cpu, uint32_t entry,
     if (cpu->ram[(uint16_t)(cpu->S + 1u)] != 0x3bu ||
         cpu->ram[(uint16_t)(cpu->S + 2u)] != 0x8fu)
         return false;
-    uint64_t refresh_phase, refresh_clock;
-    snes_refresh_state_get(&refresh_phase, &refresh_clock);
-    if (refresh_phase >= 1364u || refresh_clock != cpu->master_cycles)
+    bool allow_deferred_refresh = false;
+#if defined(LUFIA2_HAVE_NMI_DEFERRED_REFRESH)
+    allow_deferred_refresh = entry == 0x85a736u &&
+        cpu->coprocessor_master_cycles != cpu->master_cycles && !snesrecomp_beam_hold_active();
+#endif
+    if (!ReserveNmiRefresh(cpu, allow_deferred_refresh, &master_budget))
         return false;
     const unsigned next_line = g_snes->vPos < 225u ? 225u : 262u;
     const uint64_t before_edge =
@@ -924,6 +943,7 @@ void Lufia2RippleRowClockHook(CpuState *cpu, uint32_t entry) {
     RippleClock clock = {0};
     clock.cpu = cpu;
     RippleClockSpan(&clock, ripple_prefix, 15u);
+    clock.span.fetch_dispatch_opcode = cpu->coprocessor_master_cycles != cpu->master_cycles;
     const Lufia2Memory memory = {
         RippleClockRead, RippleClockWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
@@ -1179,7 +1199,7 @@ bool Lufia2RippleWordPhaseHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 
 static unsigned RippleWordPhaseClockBudget(CpuState *cpu, uint32_t entry) {
     const bool prepare = entry == 0x85aa3du;
-    unsigned reserve = prepare ? 512u : 192u;
+    uint64_t reserve = prepare ? 512u : 192u;
     const unsigned return_offset = prepare ? 1u : 3u;
     const uint32_t end = prepare ? 0x85aa61u : 0x85aa7eu;
     if ((!prepare && entry != 0x85aa74u) || cpu != &g_cpu ||
@@ -1205,18 +1225,7 @@ static unsigned RippleWordPhaseClockBudget(CpuState *cpu, uint32_t entry) {
     for (unsigned channel = 0u; channel < 8u; ++channel)
         if (g_snes->dma->channel[channel].dmaActive)
             return 0u;
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    if (phase >= 1364u || current > cpu->master_cycles || current != cpu->coprocessor_master_cycles)
-        return 0u;
-    const uint64_t deferred = cpu->master_cycles - current;
-    if (deferred) {
-        if (!prepare || !current || !g_snes->hdmaBeamOff || deferred >= 262u * 1364u)
-            return 0u;
-        /* The first timed opcode pays any refresh still owed after DMA. */
-        reserve += (unsigned)((phase + deferred) / 1364u) * 40u;
-    }
-    if (cpu->master_cycles > UINT64_MAX - reserve)
+    if (!ReserveNmiRefresh(cpu, prepare, &reserve))
         return 0u;
     const uint64_t deadline = Lufia2DecompFrameReturnDeadline();
     if (deadline && (deadline <= cpu->master_cycles ||
@@ -1225,7 +1234,7 @@ static unsigned RippleWordPhaseClockBudget(CpuState *cpu, uint32_t entry) {
     const unsigned next_line = g_snes->vPos < 225u ? 225u : 262u;
     const uint64_t before_edge =
         (uint64_t)(next_line - g_snes->vPos) * 1364u - g_snes->hPos;
-    return reserve < before_edge && NmiSpanAvoidsHdma(g_snes, reserve, true) ? reserve : 0u;
+    return reserve < before_edge && NmiSpanAvoidsHdma(g_snes, reserve, true) ? (unsigned)reserve : 0u;
 }
 
 void Lufia2RippleWordPhaseClockHook(CpuState *cpu, uint32_t entry) {

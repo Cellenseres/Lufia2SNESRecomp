@@ -45,11 +45,12 @@ static bool RunDirectNmiBattleReturn(CpuState *cpu, uint32_t *pc, long *steps) {
     const uint32_t site = *pc;
     const uint16_t stack = cpu->S;
     const bool far = site == 0x858e97u;
+    const bool wave_return = site == 0x85a76du || site == 0x85a932u || site == 0x85a971u;
     if (!DirectNmiStackReady(cpu) || cpu->PB != 0x85u || stack < 0x1f02u || stack >= 0x1ffcu ||
         *steps >= lufia2_direct_nmi_runtime.step_cap() || !Lufia2DecompFrameRangeQuiet(site, site + 1u))
         return false;
     const uint16_t stacked_return = cpu->ram[stack + 1u] | (uint16_t)(cpu->ram[stack + 2u] << 8);
-    const uint16_t expected = (site == 0x85aa7eu || site == 0x85a76du)
+    const uint16_t expected = (site == 0x85aa7eu || wave_return)
         ? 0x8f3bu : 0x8e78u;
     if (far ? (cpu->ram[stack + 3u] != 0x80u ||
                (stacked_return != 0x006au && stacked_return != 0x006fu))
@@ -58,12 +59,12 @@ static bool RunDirectNmiBattleReturn(CpuState *cpu, uint32_t *pc, long *steps) {
 
     Interp816 registers = lufia2_direct_nmi_runtime.make_registers(cpu, site, true);
     unsigned rom_offset;
-    if ((site == 0x85a76du && (!registers.mf || registers.xf || registers.waiting ||
+    if ((wave_return && (!registers.mf || registers.xf || registers.waiting ||
                              registers.stopped || registers.nmiWanted || registers.irqWanted)) ||
         !Lufia2DecompPlainRomOpcode(&registers, site, far ? 0x6bu : 0x60u, 1u, &rom_offset))
         return false;
     const uint8_t opcode = lufia2_direct_nmi_runtime.begin_opcode(cpu, site);
-    const unsigned cycles = site == 0x85a76du
+    const unsigned cycles = wave_return
         ? Lufia2DecompRunReturn(&registers, site, opcode, false, true, false)
         : Lufia2DecompRunFrameRegisterBoundary(&registers, site, opcode);
     assert(cycles == 6u);
@@ -136,7 +137,7 @@ int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *steps) 
         const uint32_t site = *pc;
         uint32_t target;
         switch (site) {
-        case 0x85a736u:
+        case 0x85a736u: case 0x85a8e7u:
 #if defined(LUFIA2_HAVE_NATIVE_RIPPLE_WORD_STEPS)
         case 0x85aa61u:
 #if defined(LUFIA2_HAVE_NATIVE_RIPPLE_WORD_PHASES)
@@ -201,7 +202,8 @@ int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *steps) 
             return 0;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS)
-        case 0x858e97u: case 0x858f49u: case 0x85aa7eu: case 0x85a76du:
+        case 0x858e97u: case 0x858f49u: case 0x85aa7eu:
+        case 0x85a76du: case 0x85a932u: case 0x85a971u:
             if (RunDirectNmiBattleReturn(cpu, pc, steps))
                 continue;
             return 0;
