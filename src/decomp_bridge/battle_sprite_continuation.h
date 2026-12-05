@@ -1,20 +1,10 @@
 #ifndef LUFIA2_BATTLE_SPRITE_CONTINUATION_H
 #define LUFIA2_BATTLE_SPRITE_CONTINUATION_H
 
+#include "direct_field_call.h"
 #include "native_span_bus.h"
 #include "sprite_loop_runtime.h"
 
-bool DirectFieldBoundaryReady(const CpuState *cpu, uint32_t site, unsigned length,
-    long steps, long step_cap);
-Interp816 DirectFieldRegisters(CpuState *cpu, uint32_t site);
-void RunDirectFieldBoundary(CpuState *cpu, Interp816 *registers, uint32_t site,
-    uint8_t opcode, unsigned expected_cycles, long *steps,
-    uint64_t *write_epoch, uint64_t *dynamic_epoch,
-    int (*run_boundary)(Interp816 *, uint32_t, uint8_t));
-DirectFieldCallFlow RunDirectFieldCall(CpuState *cpu, uint32_t *pc,
-    uint32_t target, uint8_t frame_size, long *steps, long step_cap,
-    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
-    int (*run_boundary)(Interp816 *, uint32_t, uint8_t));
 bool RunDirectSpan(CpuState *cpu, uint32_t *pc, uint8_t opcode, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, DirectSpanRunner span);
 bool FinishDirectWait(CpuState *cpu, uint32_t pc, long steps, long step_cap, int *result);

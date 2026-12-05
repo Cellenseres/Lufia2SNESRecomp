@@ -222,4 +222,76 @@ bool Lufia2RunFieldIdleBody(const FieldContactRuntime *runtime, CpuState *cpu, u
     return runtime->contact_tail && Lufia2ResumeFieldContact(runtime, cpu, pc, steps, cap,
         write_epoch, dynamic_epoch, result);
 }
+static bool FieldFrameTailReady(const CpuState *cpu, uint32_t pc) {
+    return pc == 0x83808fu && cpu->PB == 0x83u && cpu->DB == 0x83u &&
+        cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D;
+}
+
+bool Lufia2RunFieldContactRoutes(const FieldContactRoutes *routes, CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const FieldContactRuntime *contact = routes->contact;
+    const DirectContinuationRuntime *timing = contact->timing;
+    if (*pc == 0x80cbccu)
+        return routes->event_timer_slot(cpu, pc, steps, timing->step_cap(),
+            write_epoch, dynamic_epoch, result);
+    if (*pc == 0x80cbaeu && cpu->PB == 0x80u && cpu->ram &&
+        cpu->S >= 0x1f03u && cpu->S <= 0x1ffcu) {
+        const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u);
+        if (caller != 0x8381ceu && caller != 0x0083823au)
+            return false;
+        const long step_cap = timing->step_cap();
+        if (routes->resume_event_timer(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (FieldFrameTailReady(cpu, *pc))
+            return contact->frame_tail(cpu, pc, steps, step_cap,
+                write_epoch, dynamic_epoch, result);
+        if (routes->region_tail && (*pc == 0x838265u || *pc == 0x838268u || *pc == 0x83827du) &&
+            routes->region_tail(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (routes->owns_region_hook && *pc == 0x83826bu &&
+            timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, routes->owns_region_hook))
+            return routes->run_region_script(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+    }
+    if (*pc == 0x8381cfu) {
+        const long cap = timing->step_cap();
+        routes->select_contact(cpu, pc, steps, cap, write_epoch, dynamic_epoch);
+        if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (*pc == 0x8381fau && cpu->ram && cpu->S == 0x1ffcu &&
+            cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->m_flag && !cpu->x_flag &&
+            !cpu->D && !cpu->_flag_D && cpu->ram[0x1ffeu] == 0x8eu &&
+            cpu->ram[0x1fffu] == 0x80u) {
+            const DirectFieldCallFlow tail = contact->contact_tail(cpu, pc, steps,
+                cap, write_epoch, dynamic_epoch, 0x1ffdu, 0x808eu, result);
+            if (tail == DIRECT_FIELD_CALL_FINISHED ||
+                timing->finish_wait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (FieldFrameTailReady(cpu, *pc))
+                return contact->frame_tail(cpu, pc, steps, cap,
+                    write_epoch, dynamic_epoch, result);
+        }
+    }
+    if (*pc == 0x8381dfu &&
+        Lufia2ResumeFieldContact(contact, cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x8381d8u && cpu->PB == 0x83u && cpu->DB == 0x83u &&
+        cpu->ram && cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D &&
+        cpu->S >= 0x1f1fu && cpu->S <= 0x1ffcu &&
+        cpu->ram[cpu->S + 2u] == 0x8eu && cpu->ram[cpu->S + 3u] == 0x80u) {
+        const long cap = timing->step_cap();
+        const DirectFieldCallFlow idle = timing->run_call(cpu, pc, 0x8380cdu, 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, routes->contact_opcode);
+        if (idle == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (idle == DIRECT_FIELD_CALL_HANDOFF &&
+            Lufia2RunFieldIdleBody(contact, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (idle == DIRECT_FIELD_CALL_NEXT &&
+            Lufia2ResumeFieldContact(contact, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        return FieldFrameTailReady(cpu, *pc) &&
+            contact->frame_tail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    }
+    return false;
+}
 #endif

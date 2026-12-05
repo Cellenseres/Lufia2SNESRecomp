@@ -227,4 +227,89 @@ bool Lufia2RunFieldScreenTick(const FieldScreenHost *host, CpuState *cpu, uint32
     return text == DIRECT_FIELD_CALL_FINISHED ||
         timing->finish_wait(cpu, *pc, *steps, step_cap, result);
 }
+
+static int RunDirectRecoveryAnimationCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x838682u, false, true, true);
+}
+
+static int RunDirectRecoveryActorSlotCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x83bb93u, true, true, true);
+}
+
+static bool FieldAnimationReady(const CpuState *cpu) {
+    return cpu->PB == 0x83u && cpu->DB == 0x83u &&
+        cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D;
+}
+
+FieldScreenRouteFlow Lufia2RunFieldScreenRoutes(const FieldScreenRoutes *routes, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    if (*pc == 0x838198u && cpu->PB == 0x83u && cpu->m_flag && cpu->x_flag &&
+        Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x17acu)) {
+        static const DirectFieldTextStep prefix[] = {
+            {0x838198u, 0x00ffu, 0xa9u, 2u, 2u},
+            {0x83819au, 0x17acu, 0x8du, 3u, 4u},
+        };
+        const long step_cap = timing->step_cap();
+        for (unsigned index = 0u; index < sizeof prefix / sizeof prefix[0]; ++index) {
+            if (timing->finish_wait(cpu, *pc, *steps, step_cap, result))
+                return FIELD_SCREEN_ROUTE_FINISHED;
+            if (*pc != prefix[index].site ||
+                !Lufia2RunDirectTextStep(cpu, &prefix[index], pc, steps, step_cap, write_epoch, dynamic_epoch))
+                break;
+        }
+        if (timing->finish_wait(cpu, *pc, *steps, step_cap, result))
+            return FIELD_SCREEN_ROUTE_FINISHED;
+        if (*pc != 0x83819du)
+            return FIELD_SCREEN_ROUTE_INCOMPLETE;
+        const DirectFieldCallFlow flow = timing->run_call(cpu, pc, 0x809c72u, 3u,
+            steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2RunDirectTextOpcode);
+        if (flow == DIRECT_FIELD_CALL_FINISHED ||
+            timing->finish_wait(cpu, *pc, *steps, step_cap, result))
+            return FIELD_SCREEN_ROUTE_FINISHED;
+    }
+    const bool field_tick_entry = *pc == 0x809c72u;
+    if (field_tick_entry && Lufia2RunFieldScreenTick(routes->screen, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return FIELD_SCREEN_ROUTE_FINISHED;
+    if (*pc == 0x838077u && cpu->S == 0x1fffu && cpu->PB == 0x83u && cpu->DB == 0x83u) {
+        if (timing->run_services(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return FIELD_SCREEN_ROUTE_FINISHED;
+        if (routes->resume_region && (*pc == 0x838265u || *pc == 0x838268u) &&
+            routes->resume_region(cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result))
+            return FIELD_SCREEN_ROUTE_FINISHED;
+        if (routes->resume_player_probe && *pc == 0x83c0efu && cpu->S == 0x1ff4u && cpu->ram &&
+            cpu->ram[0x1ff5u] == 0x2au && cpu->ram[0x1ff6u] == 0xbdu) {
+            routes->resume_player_probe(cpu, pc, steps, write_epoch, dynamic_epoch);
+            if (*pc == 0x83bd2bu && cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->m_flag && !cpu->D)
+                return routes->resume_movement_probe(cpu, pc, steps, write_epoch, dynamic_epoch, result)
+                    ? FIELD_SCREEN_ROUTE_FINISHED : FIELD_SCREEN_ROUTE_INCOMPLETE;
+        }
+        return FIELD_SCREEN_ROUTE_INCOMPLETE;
+    }
+    if (field_tick_entry && *pc != 0x8381a1u)
+        return FIELD_SCREEN_ROUTE_INCOMPLETE;
+    if (*pc == 0x8381a1u && FieldAnimationReady(cpu)) {
+        const long cap = timing->step_cap();
+        const DirectFieldCallFlow animated = timing->run_call(cpu, pc, 0x838682u, 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryAnimationCall);
+        if (animated == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return FIELD_SCREEN_ROUTE_FINISHED;
+    }
+    if (*pc == 0x8381a4u && FieldAnimationReady(cpu)) {
+        const long cap = timing->step_cap();
+        const DirectFieldCallFlow actors = timing->run_call(cpu, pc, 0x83bb93u, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryActorSlotCall);
+        if (actors == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return FIELD_SCREEN_ROUTE_FINISHED;
+        if (routes->resume_actor_slots && actors == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x83bb93u) {
+            if (routes->resume_actor_slots(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return FIELD_SCREEN_ROUTE_FINISHED;
+            if (routes->resume_reward && *pc == 0x8ec2aeu)
+                return routes->resume_reward(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)
+                    ? FIELD_SCREEN_ROUTE_FINISHED : FIELD_SCREEN_ROUTE_INCOMPLETE;
+        }
+        return FIELD_SCREEN_ROUTE_INCOMPLETE;
+    }
+    return FIELD_SCREEN_ROUTE_CONTINUE;
+}
 #endif

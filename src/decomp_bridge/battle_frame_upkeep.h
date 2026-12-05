@@ -1,0 +1,24 @@
+#ifndef LUFIA2_BATTLE_FRAME_UPKEEP_H
+#define LUFIA2_BATTLE_FRAME_UPKEEP_H
+
+#include "battle_target_continuation.h"
+
+typedef struct BattleFrameUpkeepHost {
+    BattleTargetStep resume_owner;
+    BattleTargetStep resume_status_icons;
+    BattleTargetHookOwner decision_owned;
+} BattleFrameUpkeepHost;
+
+typedef struct BattleFadeFrameHost {
+    BattleTargetUpkeep resume_upkeep;
+    BattleTargetHookOwner counter_owned;
+    bool (*resume_scheduler)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);
+} BattleFadeFrameHost;
+
+bool Lufia2ResumeBattleFrameUpkeep(const BattleFrameUpkeepHost *host, CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    uint16_t stack, uint32_t return_address, uint8_t data_bank);
+bool Lufia2ResumeBattleFadeFrame(const BattleFadeFrameHost *host, CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
+#endif

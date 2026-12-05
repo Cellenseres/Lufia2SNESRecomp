@@ -20,4 +20,18 @@ bool Lufia2ResumeFieldContact(const FieldContactRuntime *runtime, CpuState *cpu,
 bool Lufia2RunFieldIdleBody(const FieldContactRuntime *runtime, CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 
+typedef struct FieldContactRoutes {
+    const FieldContactRuntime *contact;
+    FieldContactResume event_timer_slot;
+    FieldContactResume resume_event_timer;
+    bool (*select_contact)(CpuState *, uint32_t *, long *, long, uint64_t *, uint64_t *);
+    int (*contact_opcode)(Interp816 *, uint32_t, uint8_t);
+    FieldContactResume region_tail;
+    bool (*owns_region_hook)(uint32_t, InterpPreOpcodeHook);
+    FieldContactResume run_region_script;
+} FieldContactRoutes;
+
+bool Lufia2RunFieldContactRoutes(const FieldContactRoutes *routes, CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
 #endif
