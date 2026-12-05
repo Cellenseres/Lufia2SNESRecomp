@@ -110,7 +110,7 @@ static BattleCommandChild BattleCommandChildTarget(uint32_t site, uint16_t stack
     case 0x81a841u: return (BattleCommandChild){0x81b228u, 2u};
     case 0x81a850u: case 0x81a936u: return (BattleCommandChild){0x81b2b5u, 3u};
     case 0x81a8b3u: case 0x81a949u: case 0x81aa24u: case 0x81aa39u: return (BattleCommandChild){0x81f1c5u, 3u};
-    case 0x81a928u: case 0x81a95du: case 0x81aa6au: return (BattleCommandChild){0x81fac9u, 3u};
+    case 0x81a8fcu: case 0x81a928u: case 0x81a95du: case 0x81aa6au: return (BattleCommandChild){0x81fac9u, 3u};
     case 0x81aa2au: return (BattleCommandChild){0x859510u, 3u};
     case 0x81aa53u: return (BattleCommandChild){0x81f15bu, 3u};
     case 0x81a963u: case 0x81aa6eu: return (BattleCommandChild){0x81b057u, 3u};

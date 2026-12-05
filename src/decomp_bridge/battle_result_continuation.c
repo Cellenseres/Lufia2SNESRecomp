@@ -635,8 +635,8 @@ bool Lufia2BattlePresentationFrameMatches(const CpuState *cpu) {
     const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 4u);
     if (stack == 0x1fd0u)
         return cpu->DB == 0x97u && caller == 0x81a966u;
-    const bool effect_caller = caller == 0x81a9ebu ||
-        (stack == 0x1fd4u && (caller == 0x81a966u || caller == 0x81ab0au));
+    const bool effect_caller = caller == 0x81a966u || caller == 0x81a9ebu ||
+        (stack == 0x1fd4u && caller == 0x81ab0au);
     return (cpu->DB == 0x97u && effect_caller) ||
         (cpu->DB == 0x84u && caller == 0x81ab68u);
 }
