@@ -79,27 +79,32 @@ bool Lufia2ResumeBattlePreparedFrames(const BattleFrameLoopHost *host, CpuState 
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
     const long cap = timing->step_cap();
-    if (*pc != 0x81ac6bu || cpu->PB != 0x81u || cpu->DB != 0x97u ||
+    const uint32_t resume = *pc;
+    const uint32_t preload = resume - 15u;
+    const uint32_t rebuild_call = preload + 1u;
+    const uint32_t rebuild_return = rebuild_call + 4u;
+    const uint32_t frame_call = resume - 4u;
+    if (!Lufia2BattleRenderCountdownSite(resume) || (resume != 0x81ac6bu && stack != 0x1fd5u) || cpu->PB != 0x81u || cpu->DB != 0x97u ||
         !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
         stack < 0x1f08u || stack > 0x1ffbu || timing->owner_crossed(stack + 1u) ||
         Lufia2DecompStackLongReturn(cpu->ram + stack + 2u) != 0x81a82fu)
         return false;
-    while (*pc == 0x81ac6bu && cpu->S == stack) {
+    while (*pc == resume && cpu->S == stack) {
         if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                result, 0x81ac5cu, 0x81ac72u))
+                result, preload, resume + 4u))
             return true;
-        if (*pc != 0x81ac5du || cpu->S != stack)
+        if (*pc != rebuild_call || cpu->S != stack)
             return false;
         const DirectFieldCallFlow rebuild = timing->run_call(cpu, pc, 0x858a2fu, 3u,
             steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
         if (rebuild == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
             return true;
-        if (rebuild != DIRECT_FIELD_CALL_NEXT || *pc != 0x81ac61u)
+        if (rebuild != DIRECT_FIELD_CALL_NEXT || *pc != rebuild_return)
             return false;
         if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                result, 0x81ac61u, 0x81ac67u))
+                result, rebuild_return, frame_call))
             return true;
-        if (*pc != 0x81ac67u || cpu->S != stack)
+        if (*pc != frame_call || cpu->S != stack)
             return false;
         const DirectFieldCallFlow frame = timing->run_call(cpu, pc, 0x85ec81u, 3u,
             steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
@@ -107,7 +112,7 @@ bool Lufia2ResumeBattlePreparedFrames(const BattleFrameLoopHost *host, CpuState 
             return true;
         if (frame == DIRECT_FIELD_CALL_HANDOFF)
             return ResumeBattleLoopWait(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                result, stack - 3u, 0x81ac6au, 0x97u);
+                result, stack - 3u, resume - 1u, 0x97u);
         if (frame != DIRECT_FIELD_CALL_NEXT)
             return false;
     }

@@ -18,6 +18,10 @@ typedef struct BattleFrameLoopHost {
 bool Lufia2ResumeBattleFrameUpkeep(const BattleFrameUpkeepHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     uint16_t stack, uint32_t return_address, uint8_t data_bank);
+static inline bool Lufia2BattleRenderCountdownSite(uint32_t site) {
+    return site == 0x81ac6bu || site == 0x81ace5u || site == 0x81ad36u;
+}
+
 bool Lufia2ResumeBattlePreparedFrames(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 bool Lufia2BattleFadeCallerMatches(const CpuState *cpu, uint16_t stack, bool dimming);
