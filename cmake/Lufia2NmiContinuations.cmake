@@ -5311,11 +5311,47 @@ function(lufia2_add_nmi_continuations target core_root)
                 endif()
                 if(_nmi_restore_width)
                     string(REPLACE "${_hook_call}"
-                        "                    {\n                        const int interrupt_owner = s_native_hook_interrupt;\n                        s_native_hook_interrupt = Lufia2DecompNmiHookHasOwner(\n                            pc_before, stop_on_rti, auto_quiescent |\n                            ((trace || dtrace || wlog_state_sync) ? LUFIA2_NMI_OWNER_OBSERVED : 0),\n                            step_cap - steps);\n${_hook_call}\n                        s_native_hook_interrupt = interrupt_owner;\n                    }"
+                        "                    {\n                        const int interrupt_owner = s_native_hook_interrupt;\n                        s_native_hook_interrupt = Lufia2DecompNmiHookHasOwner(\n                            pc_before, stop_on_rti, auto_quiescent |\n                            ((trace || dtrace || wlog_state_sync) ? LUFIA2_NMI_OWNER_BUS_UNAVAILABLE : 0),\n                            step_cap - steps);\n${_hook_call}\n                        s_native_hook_interrupt = interrupt_owner;\n                    }"
                         _text "${_text}")
-                    string(PREPEND _text "#include <stdint.h>\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_owner.h\"\nstatic int s_native_hook_interrupt;\nstatic bool Lufia2DecompNmiHookHasOwner(uint32_t, int, int, long);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_owner.inc\"\n")
+                    string(PREPEND _text "#include <stdint.h>\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_owner.h\"\n#include \"decomp_bridge/host_events.h\"\nstatic int s_native_hook_interrupt;\nstatic bool Lufia2DecompNmiHookHasOwner(uint32_t, int, unsigned, long);\n")
+                    string(APPEND _timing_suffix [=[
+
+static bool Lufia2DecompNmiHookHasOwner(uint32_t pc, int stop_on_rti,
+    unsigned flags, long opcodes_left) {
+    if (!stop_on_rti || (flags & LUFIA2_NMI_OWNER_QUIESCENT))
+        return false;
+    if (s_interp_bus_timing_active || g_interp_bridge_pc_hook || s_interp_pctrace)
+        flags |= LUFIA2_NMI_OWNER_BUS_UNAVAILABLE;
+    if (s_frame_return_interrupt_blocked)
+        flags |= LUFIA2_NMI_OWNER_INTERRUPT_BLOCKED;
+    return Lufia2NmiHookAdmitted(pc, flags, opcodes_left);
+}
+
+bool Lufia2DecompNmiHasInterruptOwner(void) {
+    return s_native_hook_interrupt != 0 && !s_pre_opcode_redirect_valid;
+}
+
+void Lufia2DecompNmiInstallTickHook(void) {
+    for (int i = 0; i < s_pre_opcode_hook_count; ++i)
+        if (s_pre_opcode_hooks[i].pc24 == 0x008699u)
+            return;
+    interp_bridge_set_pre_opcode_hook(0x808699u, Lufia2DecompPlayTimeTick);
+}
+]=])
+                    set(_nmi_owner_source "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_owner.c")
+                    list(APPEND _result "${_nmi_owner_source}")
+                    foreach(_feature IN ITEMS ripple_steps ripple_word_steps ripple_word_phases
+                            battle_timer_calls battle_timer_steps battle_hdma_builders battle_wave_fill_steps
+                            battle_nmi_callbacks screen_fade_request screen_fade_steps nmi_joypad_gate
+                            nmi_dma_setup nmi_upload_checks nmi_pad_steps nmi_tilemap_steps nmi_tilemap_loads
+                            nmi_scroll_finish nmi_scroll_fronts nmi_listed_dma_prepare nmi_scroll_pairs
+                            nmi_restore_clock nmi_callback_clock nmi_display_clock)
+                        if(_${_feature})
+                            string(TOUPPER "${_feature}" _feature_name)
+                            set_property(SOURCE "${_nmi_owner_source}" APPEND PROPERTY COMPILE_DEFINITIONS
+                                "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_${_feature_name}=1>")
+                        endif()
+                    endforeach()
                 endif()
                 if(_ripple_word_phases AND _nmi_restore_width)
                     string(PREPEND _text "#define LUFIA2_HAVE_NATIVE_RIPPLE_WORD_PHASES 1\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/ripple_word_clock.h\"\n")

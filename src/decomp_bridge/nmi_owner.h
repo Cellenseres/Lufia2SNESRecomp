@@ -8,7 +8,8 @@ struct CpuState;
 
 enum {
     LUFIA2_NMI_OWNER_QUIESCENT = 1u,
-    LUFIA2_NMI_OWNER_OBSERVED = 2u,
+    LUFIA2_NMI_OWNER_BUS_UNAVAILABLE = 2u,
+    LUFIA2_NMI_OWNER_INTERRUPT_BLOCKED = 4u,
     LUFIA2_NMI_RESTORE_OPCODES = 16u,
     LUFIA2_NMI_FADE_REQUEST_OPCODES = 2u,
     LUFIA2_NMI_FADE_ACCUMULATE_OPCODES = 12u,
@@ -51,6 +52,7 @@ bool Lufia2DecompNmiScrollPairHookOwned(uint32_t pc,
     void (*hook)(struct CpuState *, uint32_t));
 bool Lufia2DecompNmiBattleHookOwned(uint32_t pc,
     void (*hook)(struct CpuState *, uint32_t));
+bool Lufia2NmiHookAdmitted(uint32_t pc, unsigned admission_flags, long opcodes_left);
 bool Lufia2DecompNmiHasInterruptOwner(void);
 void Lufia2DecompNmiInstallTickHook(void);
 
