@@ -1,23 +1,11 @@
+#include "battle_effect_opcodes.h"
+
+#include "native_opcode_fetch.h"
+
 #include "lufia2/battle_effect_slot_steps.h"
 
-extern uint32_t g_interp816_cur_pc;
-
-static uint8_t EffectCommandCallRead(void *context, uint32_t address) {
-    Interp816 *registers = context;
-    return registers->read(registers->mem, address);
-}
-
-static void EffectCommandCallWrite(void *context, uint32_t address, uint8_t value) {
-    Interp816 *registers = context;
-    registers->write(registers->mem, address, value);
-}
-
-static int Lufia2DecompRunEffectCommandStep(
+int Lufia2DecompRunEffectCommandStep(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
-#if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \
-    (defined(SNESRECOMP_REVERSE_DEBUG) && SNESRECOMP_REVERSE_DEBUG)
-    return 0;
-#endif
     unsigned fetched, cycles;
     uint8_t operand;
     switch (pc) {
@@ -48,21 +36,16 @@ static int Lufia2DecompRunEffectCommandStep(
     default:
         return 0;
     }
-    if (registers->e || registers->k != 0x81u ||
-        registers->pc != (uint16_t)pc || !registers->mf || registers->xf ||
-        registers->waiting || registers->stopped || registers->nmiWanted || registers->irqWanted ||
-        !g_snes || !g_snes->cart || g_snes->cart->type != CART_LOROM)
+    if (!registers->mf || registers->xf)
         return 0;
     /* Hardware words use the SDK atomic bus; stay on the ROM command table. */
     if (opcode == 0xfcu && (registers->x > 0x1feu || (registers->x & 1u)))
         return 0;
-    const Cart *cart = g_snes->cart;
-    const uint32_t offset = 0x8000u + (pc & 0x7fffu);
-    if (!cart->rom || cart->romSize < offset + fetched ||
-        cart->rom[offset] != opcode ||
+    unsigned offset;
+    const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, fetched, &offset);
+    if (!cart ||
         (fetched >= 2u && cart->rom[offset + 1u] != operand) ||
-        (fetched == 3u && cart->rom[offset + 2u] != 0x8cu) ||
-        cart->superfx || cart->cx4 || cart->dsp1 || cart->sdd1 || cart->sa1)
+        (fetched == 3u && cart->rom[offset + 2u] != 0x8cu))
         return 0;
 
     (void)registers->read(registers->mem, pc);
@@ -75,7 +58,7 @@ static int Lufia2DecompRunEffectCommandStep(
     state.x = registers->x;
     state.accumulator_is_8_bit = registers->mf;
     state.index_is_8_bit = registers->xf;
-    const Lufia2Memory memory = {EffectCommandCallRead, EffectCommandCallWrite, registers, NULL, NULL};
+    const Lufia2Memory memory = {registers->read, registers->write, registers->mem, NULL, NULL};
     const Lufia2ExecutionResult result = opcode == 0xfcu
         ? Lufia2BattleEffectCallCommandStep(&memory, &state, pc)
         : Lufia2BattleEffectResumeCommandStep(&memory, &state, pc);

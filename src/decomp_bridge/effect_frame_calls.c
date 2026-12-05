@@ -1,4 +1,8 @@
-static int Lufia2DecompRunEffectDirectCall(
+#include "battle_effect_opcodes.h"
+
+#include "native_opcode_fetch.h"
+
+int Lufia2DecompRunEffectDirectCall(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
     switch (pc) {
     case 0x818b2au:

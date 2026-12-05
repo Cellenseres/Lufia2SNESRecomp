@@ -2002,10 +2002,8 @@ function(lufia2_add_nmi_continuations target core_root)
                     string(APPEND _native_opcode
                         "            if (op == 0xfcu || op == 0x80u || op == 0xabu)\n"
                         "                _cyc = Lufia2DecompRunEffectCommandStep(&in, pc_before, op);\n")
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\n#define LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS 1\nstatic int Lufia2DecompRunEffectCommandStep(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/effect_command_calls.inc\"\n")
+                    string(PREPEND _text "#include \"decomp_bridge/battle_effect_opcodes.h\"\n#define LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS 1\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/effect_command_opcodes.c")
                 endif()
                 if(_battle_effect_frame_steps)
                     string(APPEND _native_opcode
@@ -2014,10 +2012,8 @@ function(lufia2_add_nmi_continuations target core_root)
                         "                !n_stop && !stop_on_rti && !trace && !dtrace && !wlog_state_sync &&\n"
                         "                !s_interp_pctrace && !g_interp_bridge_pc_hook && !Lufia2NativeObserversActive())\n"
                         "                _cyc = Lufia2DecompRunEffectDirectCall(&in, pc_before, op);\n")
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunEffectDirectCall(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/effect_direct_calls.inc\"\n")
+                    string(PREPEND _text "#include \"decomp_bridge/battle_effect_opcodes.h\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/effect_frame_calls.c")
                 endif()
                 if(_battle_effect_command_steps OR _battle_effect_frame_steps)
                     string(APPEND _native_opcode "        }\n")

@@ -2,6 +2,10 @@
 #include "decomp_bridge/host_events.h"
 #include "lufia2_map_load.h"
 
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS)
+#include "lufia2/battle_effect_slot_steps.h"
+#endif
+
 #include "battle_command_continuation.h"
 #include "battle_display_continuation.h"
 #include "battle_target_continuation.h"
