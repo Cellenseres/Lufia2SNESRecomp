@@ -43,6 +43,11 @@ static bool BattleActorScriptCallerMatches(const uint8_t *ram, uint16_t stack) {
         ram[stack + 3u] == 0x19u && ram[stack + 4u] == 0x8bu;
 }
 
+static bool BattleVelocityEffectCallerMatches(const uint8_t *ram, uint16_t stack) {
+    return ram[stack + 1u] == 0xa6u && ram[stack + 2u] == 0x8au &&
+        ram[stack + 3u] == 0xa8u && ram[stack + 4u] == 0x8au;
+}
+
 static bool ResumeBattleDecelerationVector(CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     bool timed_multiply);
@@ -53,7 +58,8 @@ bool Lufia2ResumeBattleActorMotion(const BattleActorEffectsHost *host, CpuState 
     const BattleMotionCommand *motion = FindBattleMotionCommand(*pc, false);
     const uint16_t stack = cpu->S;
     if (!motion || !cpu->ram || stack < 0x1f0bu || stack > 0x1ffbu ||
-        !BattleActorScriptCallerMatches(cpu->ram, stack) ||
+        (!BattleActorScriptCallerMatches(cpu->ram, stack) &&
+         (motion->entry != 0x81a598u || !BattleVelocityEffectCallerMatches(cpu->ram, stack))) ||
         cpu->PB != 0x81u || cpu->D || cpu->_flag_D || !cpu->m_flag || cpu->x_flag)
         return false;
     const long cap = timing->step_cap();
@@ -425,13 +431,15 @@ static bool ResumeBattleDecelerationVector(CpuState *cpu, uint32_t *pc,
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t parent = cpu->S;
     if (*pc != 0x85dd63u || !cpu->ram || parent < 0x1f08u || parent > 0x1ffau ||
-        cpu->ram[parent + 4u] != 0x17u || cpu->ram[parent + 5u] != 0x8bu ||
         cpu->PB != 0x85u || cpu->DB != 0x7eu || cpu->D || cpu->_flag_D ||
         !cpu->m_flag || cpu->x_flag)
         return false;
     const uint32_t return_site = Lufia2DecompStackLongReturn(cpu->ram + parent + 1u) + 1u;
     const BattleMotionCommand *motion = FindBattleMotionCommand(return_site, true);
-    if (!motion)
+    if (!motion ||
+        ((cpu->ram[parent + 4u] != 0x17u || cpu->ram[parent + 5u] != 0x8bu) &&
+         (motion->entry != 0x81a598u || parent > 0x1ff8u ||
+          !BattleVelocityEffectCallerMatches(cpu->ram, parent + 3u))))
         return false;
     const long cap = timing->step_cap();
     while ((*pc >= 0x85dd63u && *pc <= 0x85de6bu) ||

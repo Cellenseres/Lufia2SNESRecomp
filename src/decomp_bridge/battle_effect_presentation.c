@@ -307,7 +307,7 @@ static bool BattleScriptSchedulerSite(uint32_t site) {
     case 0x819976u: case 0x819a54u:
     case 0x819af7u: case 0x819c76u: case 0x819cccu: case 0x819e13u:
     case 0x819e22u: case 0x819f8bu: case 0x81a40bu: case 0x81a455u:
-    case 0x81a588u: case 0x81a5d5u:
+    case 0x81a588u: case 0x81a598u: case 0x81a5d5u:
     case 0x81a5edu:
         return true;
     default:
@@ -334,6 +334,12 @@ bool Lufia2RunBattleScriptScheduler(const BattleEffectSchedulerHost *host, CpuSt
         if (*pc == 0x81a455u &&
             Lufia2ResumeBattleActorSpawn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
+        if (*pc == 0x81a598u && host->actors) {
+            BattleActorEffectsHost actors = *host->actors;
+            actors.timed_multiply = timed_multiply;
+            if (Lufia2ResumeBattleActorMotion(&actors, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+                return true;
+        }
         if (*pc != 0x818aa7u) {
             const uint32_t leaf = *pc;
             const uint64_t leaf_start = cpu->master_cycles;
