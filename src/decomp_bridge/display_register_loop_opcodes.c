@@ -1,6 +1,8 @@
-extern uint32_t g_interp816_cur_pc;
+#include "display_opcode_spans.h"
 
-static int Lufia2DecompRunDisplayRegisterLoopOpcode(
+#include "display_opcode_bus.h"
+
+int Lufia2DecompRunDisplayRegisterLoopOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \
     (defined(SNESRECOMP_REVERSE_DEBUG) && SNESRECOMP_REVERSE_DEBUG)
@@ -18,22 +20,13 @@ static int Lufia2DecompRunDisplayRegisterLoopOpcode(
     case 0x818640u: expected_opcode = 0x80u; length = 2u; break;
     default: return 0;
     }
-    if (opcode != expected_opcode || registers->k != 0x81u ||
-        registers->pc != (uint16_t)pc || registers->e || !registers->mf || !registers->xf ||
-        registers->waiting || registers->stopped || registers->nmiWanted || registers->irqWanted ||
-        !g_snes || !g_snes->cart)
+    if (opcode != expected_opcode || !registers->mf || !registers->xf)
+        return 0;
+    unsigned offset;
+    if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    const Cart *cart = g_snes->cart;
-    const uint16_t offset = (uint16_t)pc;
-    if (cart->type != CART_LOROM || !cart->rom || cart->romSize < (uint32_t)offset + length ||
-        cart->superfx || cart->cx4 || cart->dsp1 || cart->sdd1 || cart->sa1 ||
-        cart->rom[offset] != opcode)
-        return 0;
-
-    registers->cyclesUsed = 0;
-    (void)registers->read(registers->mem, 0x810000u | registers->pc++);
-    g_interp816_cur_pc = pc;
+    BeginDisplayOpcode(registers, pc);
 
     if (opcode == 0x30u || opcode == 0x80u) {
         const bool unconditional = opcode == 0x80u;
