@@ -100,6 +100,10 @@ bool Lufia2ResumeScenePalette(const FieldScreenHost *host, CpuState *cpu, uint32
     return timing->finish_wait(cpu, *pc, *steps, cap, result);
 }
 
+static int RunDirectFieldScreenShakeCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x848145u, false, true, true);
+}
+
 DirectFieldCallFlow Lufia2ResumeIdleScreenEffects(CpuState *cpu, uint32_t *pc,
     long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
@@ -107,10 +111,25 @@ DirectFieldCallFlow Lufia2ResumeIdleScreenEffects(CpuState *cpu, uint32_t *pc,
     const uint32_t exit = 0x8480bfu;
     if (*pc != 0x848000u || !cpu->ram || cpu->PB != 0x84u || cpu->DB != 0x83u ||
         !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
-        cpu->ram[0x1261u] || cpu->ram[0x1262u] || stack < 0x1f08u || stack > 0x1ffcu ||
+        (cpu->ram[0x1261u] && cpu->ram[0x1261u] != 0x04u) ||
+        cpu->ram[0x1262u] || stack < 0x1f08u || stack > 0x1ffcu ||
         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x809c75u ||
         timing->owner_crossed(stack + 3u))
         return DIRECT_FIELD_CALL_HANDOFF;
+    if (cpu->ram[0x1261u] == 0x04u) {
+        const uint32_t shake_call = 0x848007u;
+        if (timing->run_instructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, *pc, shake_call))
+            return DIRECT_FIELD_CALL_FINISHED;
+        if (*pc != shake_call || cpu->S != stack)
+            return DIRECT_FIELD_CALL_HANDOFF;
+        const DirectFieldCallFlow shake = timing->run_call(cpu, pc, 0x848145u, 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, RunDirectFieldScreenShakeCall);
+        if (shake == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return DIRECT_FIELD_CALL_FINISHED;
+        if (shake != DIRECT_FIELD_CALL_NEXT || *pc != shake_call + 3u || cpu->S != stack)
+            return DIRECT_FIELD_CALL_HANDOFF;
+    }
     if (timing->run_instructions(cpu, pc, steps, cap,
             write_epoch, dynamic_epoch, result, *pc, exit))
         return DIRECT_FIELD_CALL_FINISHED;
