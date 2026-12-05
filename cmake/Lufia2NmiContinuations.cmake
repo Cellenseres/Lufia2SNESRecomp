@@ -6015,6 +6015,15 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_map_reload.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/save_and_name_menu.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_actor_continuation.c")
+                                        if(_player_continuations)
+                                            set(_player_sources
+                                                "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_player_continuation.c"
+                                                "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_player_terrain.c")
+                                            list(APPEND _result ${_player_sources})
+                                            set_property(SOURCE ${_player_sources} APPEND PROPERTY COMPILE_DEFINITIONS
+                                                LUFIA2_HAVE_DIRECT_PLAYER_PROBE=1
+                                                LUFIA2_HAVE_DIRECT_PLAYER_SLOT_CONTINUATION=1)
+                                        endif()
                                         if(_scene_rebuild_spans)
                                             set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_actor_continuation.c"
                                                 APPEND PROPERTY COMPILE_DEFINITIONS LUFIA2_HAVE_DIRECT_SCENE_REBUILD_FLAGS=1)
