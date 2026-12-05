@@ -7,6 +7,7 @@
 #include "frame_returns.h"
 #include "frame_return_host.h"
 #include "native_span_bus.h"
+#include "nmi_child_call.h"
 #include "nmi_resume.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK)
