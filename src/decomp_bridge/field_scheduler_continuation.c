@@ -61,7 +61,7 @@ bool Lufia2RunFieldSchedulerContinuation(const FieldSchedulerContinuationHost *h
         Lufia2RunBattleScheduler(battle, entry, cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
     if (entry == 0x85ec9au && *pc != battle_site && host->battle_command &&
-        Lufia2BattlePartyCommandCommitSite(*pc)) {
+        (*pc == 0x81ca88u || *pc == 0x81c88cu || Lufia2BattlePartyCommandCommitSite(*pc))) {
         if (Lufia2ResumeBattleCommandPhase(host->battle_command, cpu, pc, steps,
                 write_epoch, dynamic_epoch, result))
             return true;
