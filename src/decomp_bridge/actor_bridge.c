@@ -527,17 +527,9 @@ RecompReturn Lufia2DecompBridge_BD77(CpuState *cpu) {
     return ActorBridgeWhole(cpu, 0x8ebd77u, Lufia2FieldScrollUpdate, 3);
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_REQUEST_CLOCK)
-static RecompReturn ActorBridgeTimedFieldRequest(CpuState *cpu, uint32_t entry);
-#endif
-
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_IDLE_CLOCK)
-static RecompReturn ActorBridgeTimedFieldIdle(CpuState *cpu);
-#endif
-
 RecompReturn Lufia2DecompBridge_80CD(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_IDLE_CLOCK)
-    return ActorBridgeTimedFieldIdle(cpu);
+    return Lufia2TimedFieldIdle(cpu);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x80cdu;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -9134,7 +9126,7 @@ RecompReturn Lufia2DecompBridge_83834A(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_838103(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_REQUEST_CLOCK)
-    return ActorBridgeTimedFieldRequest(cpu, 0x838103u);
+    return Lufia2TimedFieldRequest(cpu, 0x838103u);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x8103u;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -13653,13 +13645,9 @@ RecompReturn Lufia2DecompBridge_86A2AE(CpuState *cpu) {
         0, Lufia2WorldMapConsumeRegionPosition, 2u, BATTLE_BRIDGE_M1X0, 0, 0x86, 0);
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_CHILD_CLOCK)
-static RecompReturn ActorBridgeTimedFieldEffects(CpuState *cpu);
-#endif
-
 RecompReturn Lufia2DecompBridge_848000(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_CHILD_CLOCK)
-    return ActorBridgeTimedFieldEffects(cpu);
+    return Lufia2TimedFieldEffects(cpu);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x8000u;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -14632,13 +14620,9 @@ RecompReturn Lufia2DecompBridge_CBAE(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_TRIGGER_CLOCK)
-static RecompReturn ActorBridgeTimedFieldTrigger(CpuState *cpu);
-#endif
-
 RecompReturn Lufia2DecompBridge_81C6(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_TRIGGER_CLOCK)
-    return ActorBridgeTimedFieldTrigger(cpu);
+    return Lufia2TimedFieldTrigger(cpu);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x81c6u;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -14647,7 +14631,7 @@ RecompReturn Lufia2DecompBridge_81C6(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_83A0(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_REQUEST_CLOCK)
-    return ActorBridgeTimedFieldRequest(cpu, 0x8383a0u);
+    return Lufia2TimedFieldRequest(cpu, 0x8383a0u);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x83a0u;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -14663,13 +14647,9 @@ RecompReturn Lufia2DecompBridge_9C72(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_CHILD_CLOCK)
-static RecompReturn ActorBridgeTimedFieldTimer(CpuState *cpu);
-#endif
-
 RecompReturn Lufia2DecompBridge_80C21A(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_CHILD_CLOCK)
-    return ActorBridgeTimedFieldTimer(cpu);
+    return Lufia2TimedFieldTimer(cpu);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0xc21au;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -18232,18 +18212,6 @@ static RecompReturn ActorBridgeTimedWorldMenuIdle(CpuState *cpu) {
     return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, return_site);
 }
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_MAP_CLOCK)
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_CHILD_CLOCK)
-#include "field_child_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_REQUEST_CLOCK)
-#include "field_request_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_IDLE_CLOCK)
-#include "field_idle_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_TRIGGER_CLOCK)
-#include "field_trigger_clock.inc"
 #endif
 #endif
 RecompReturn Lufia2DecompBridge_82B6EF(CpuState *cpu) {

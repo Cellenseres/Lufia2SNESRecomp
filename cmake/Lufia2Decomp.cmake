@@ -206,6 +206,8 @@ function(lufia2_add_decomp_bridge target snesrecomp_root)
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_rectangle_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_rectangle_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_tick_timing.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_frame_children.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_frame_requests.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_target_effect_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/gray_palette_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/special_arithmetic_timing.c"
