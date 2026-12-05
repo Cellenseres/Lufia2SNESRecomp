@@ -20,6 +20,7 @@ bool Lufia2ResumeBattleFrameUpkeep(const BattleFrameUpkeepHost *host, CpuState *
     uint16_t stack, uint32_t return_address, uint8_t data_bank);
 bool Lufia2ResumeBattlePreparedFrames(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+bool Lufia2BattleFadeCallerMatches(const CpuState *cpu, uint16_t stack, bool dimming);
 bool Lufia2ResumeBattleFadeFrame(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 

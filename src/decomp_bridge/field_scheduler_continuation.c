@@ -55,7 +55,13 @@ bool Lufia2RunFieldSchedulerContinuation(const FieldSchedulerContinuationHost *h
         return true;
     if (Lufia2MenuFadeReturnSite(*pc))
         return Lufia2ResumeMenuFadeReturn(&host->menu_fade, entry, cpu, pc, steps, write_epoch, dynamic_epoch, result);
-    return Lufia2BattleSchedulerEntry(entry) &&
-        Lufia2RunBattleScheduler(battle, entry, cpu, pc, steps, write_epoch, dynamic_epoch, result);
+    const uint32_t battle_site = *pc;
+    if (Lufia2BattleSchedulerEntry(entry) &&
+        Lufia2RunBattleScheduler(battle, entry, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    return entry == 0x85ec9au && *pc != battle_site &&
+        (*pc == 0x8181d1u || *pc == 0x818796u) && host->battle_opening &&
+        Lufia2RunBattleOpeningScheduler(host->battle_opening, host->battle_command, entry,
+            cpu, pc, steps, write_epoch, dynamic_epoch, result);
 }
 #endif

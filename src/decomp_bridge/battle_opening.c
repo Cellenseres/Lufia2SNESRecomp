@@ -7,14 +7,29 @@
 #include "native_span_bus.h"
 #include "native_wait.h"
 
+static bool BattleOpeningCallerMatches(const CpuState *cpu, uint16_t stack, uint16_t caller) {
+    return cpu->ram && cpu->PB == 0x81u && cpu->m_flag && !cpu->x_flag &&
+        !cpu->D && !cpu->_flag_D &&
+        (cpu->ram[stack + 1u] | (uint16_t)cpu->ram[stack + 2u] << 8) == caller &&
+        !lufia2_direct_continuation_runtime.owner_crossed(stack + 2u);
+}
+
+static bool BattleSetupNestedCallerMatches(const CpuState *cpu, uint16_t stack, uint16_t caller) {
+    if ((stack != 0x1fe1u && stack != 0x1fe2u) || !BattleOpeningCallerMatches(cpu, stack, caller))
+        return false;
+    const uint8_t caller_bank = cpu->ram[stack + 3u];
+    return (caller_bank == 0u || caller_bank == 0xc1u) &&
+        !lufia2_direct_continuation_runtime.owner_crossed(stack + 3u);
+}
+
 bool Lufia2ResumeBattleSetupWait(const BattleOpeningHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
-    if (*pc != 0x8181e3u || !cpu->ram || stack != 0x1fdeu ||
-        cpu->PB != 0x81u || cpu->DB != 0x97u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D || cpu->_flag_D ||
-        cpu->ram[stack + 1u] != 0x51u || cpu->ram[stack + 2u] != 0x88u)
+    const bool waiting = *pc == 0x8181e3u && stack == 0x1fdeu &&
+        BattleOpeningCallerMatches(cpu, stack, 0x8851u);
+    const bool dimmed = *pc == 0x8181d1u && BattleSetupNestedCallerMatches(cpu, stack, 0x8851u);
+    if (cpu->DB != 0x97u || (!waiting && !dimmed))
         return false;
 
     const long cap = timing->step_cap();
@@ -65,12 +80,12 @@ bool Lufia2ResumeBattleSetupWait(const BattleOpeningHost *host, CpuState *cpu, u
     }
     return false;
 }
-bool Lufia2ResumeBattleOpeningFrame(const BattleOpeningHost *host, CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
-    uint16_t stack, uint32_t return_address) {
+static bool ResumeBattleOpeningFrameWithBank(const BattleOpeningHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    uint16_t stack, uint32_t return_address, uint8_t data_bank) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     if (host->frame_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-            result, stack, return_address, 0x97u))
+            result, stack, return_address, data_bank))
         return true;
     if (*pc == 0x81b5c4u &&
         host->resume_sprites(cpu, pc, steps, write_epoch, dynamic_epoch, result))
@@ -83,6 +98,13 @@ bool Lufia2ResumeBattleOpeningFrame(const BattleOpeningHost *host, CpuState *cpu
             return false;
     }
     return timing->finish_wait(cpu, *pc, *steps, cap, result);
+}
+
+bool Lufia2ResumeBattleOpeningFrame(const BattleOpeningHost *host, CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    uint16_t stack, uint32_t return_address) {
+    return ResumeBattleOpeningFrameWithBank(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+        result, stack, return_address, 0x97u);
 }
 
 static bool ResumeDirectBattleOpeningFill(const BattleOpeningHost *host, CpuState *cpu, uint32_t *pc, long *steps,
@@ -131,17 +153,15 @@ bool Lufia2ResumeBattleSetupExit(const BattleOpeningHost *host, CpuState *cpu, u
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
-    if (*pc != 0x8181e5u || !cpu->ram || stack != 0x1fdeu ||
-        cpu->PB != 0x81u || cpu->DB != 0x97u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D || cpu->_flag_D || cpu->ram[stack + 1u] != 0x51u ||
-        cpu->ram[stack + 2u] != 0x88u || timing->owner_crossed(stack + 2u))
+    const bool waiting = stack == 0x1fdeu && BattleOpeningCallerMatches(cpu, stack, 0x8851u);
+    if (*pc != 0x8181e5u || cpu->DB != 0x97u ||
+        (!waiting && !BattleSetupNestedCallerMatches(cpu, stack, 0x8851u)))
         return false;
 
     const long cap = timing->step_cap();
     Interp816 registers = timing->make_registers(cpu, *pc);
     unsigned offset;
-    if (timing->owner_crossed(stack + 2u) ||
-        !timing->boundary_ready(cpu, *pc, 1u, *steps, cap) ||
+    if (!timing->boundary_ready(cpu, *pc, 1u, *steps, cap) ||
         BoundarySkipsInstruction(&registers) ||
         !Lufia2DecompPlainRomOpcode(&registers, *pc, 0x60u, 1u, &offset))
         return false;
@@ -264,6 +284,46 @@ bool Lufia2ResumeBattleBackgroundReturn(const BattleOpeningHost *host, CpuState 
     return true;
 }
 
+static bool ResumeBattleBrightFadeExit(const BattleOpeningHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint16_t stack = cpu->S;
+    if ((cpu->DB != 0x81u && cpu->DB != 0x97u) || !BattleSetupNestedCallerMatches(cpu, stack, 0x8863u))
+        return false;
+
+    const long cap = timing->step_cap();
+    while (*pc >= 0x818796u && *pc <= 0x8187a4u && cpu->S == stack) {
+        const uint32_t site = *pc;
+        uint32_t target;
+        uint8_t stack_bytes = 2u;
+        switch (site) {
+        case 0x818796u: target = 0x81c2fbu; break;
+        case 0x818799u: target = 0x81c30eu; break;
+        case 0x81879eu: target = 0x859bc3u; stack_bytes = 3u; break;
+        case 0x8187a4u: target = 0x85ec81u; stack_bytes = 3u; break;
+        default:
+            if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                    result, 0x818796u, 0x8187a5u))
+                return true;
+            if (*pc == site)
+                return false;
+            continue;
+        }
+        const uint8_t data_bank = cpu->DB;
+        const DirectFieldCallFlow child = timing->run_call(cpu, pc, target, stack_bytes,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+        if (child == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (child == DIRECT_FIELD_CALL_HANDOFF && site == 0x8187a4u && *pc == 0x85ec81u)
+            return ResumeBattleOpeningFrameWithBank(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, stack - 3u, 0x8187a7u, data_bank);
+        if (child != DIRECT_FIELD_CALL_NEXT)
+            return false;
+        cpu->PB = 0x81u;
+    }
+    return false;
+}
+
 bool Lufia2RunBattleOpeningScheduler(const BattleOpeningHost *host, const BattleCommandContinuation *command,
     uint32_t entry, CpuState *cpu, uint32_t *pc, long *steps, uint64_t *write_epoch,
     uint64_t *dynamic_epoch, int *result) {
@@ -275,8 +335,10 @@ bool Lufia2RunBattleOpeningScheduler(const BattleOpeningHost *host, const Battle
         return true;
     if (!host->refresh_turn)
         return false;
-    if (*pc == 0x8181e3u &&
+    if ((*pc == 0x8181e3u || *pc == 0x8181d1u) &&
         Lufia2ResumeBattleSetupWait(host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x818796u && ResumeBattleBrightFadeExit(host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
     return *pc == 0x8181e5u &&
         Lufia2ResumeBattleSetupExit(host, cpu, pc, steps, write_epoch, dynamic_epoch, result);

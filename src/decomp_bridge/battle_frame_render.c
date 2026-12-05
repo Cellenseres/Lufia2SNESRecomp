@@ -1,4 +1,5 @@
 #include "battle_frame_render.h"
+#include "battle_frame_upkeep.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "battle_counter_continuation.h"
@@ -90,7 +91,7 @@ bool Lufia2ResumeBattleFrameSprites(const BattleFrameRenderHost *host, CpuState 
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t parent = cpu->S;
-    if (*pc != 0x81b5c4u || !cpu->ram || parent > 0x1fd8u || cpu->PB != 0x81u ||
+    if (*pc != 0x81b5c4u || !cpu->ram || parent > 0x1fd9u || cpu->PB != 0x81u ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
     const bool display = parent == 0x1fbcu && cpu->DB == 0x81u &&
@@ -105,7 +106,11 @@ bool Lufia2ResumeBattleFrameSprites(const BattleFrameRenderHost *host, CpuState 
         ((parent == 0x1fd8u && setup_caller == 0x8181e2u) ||
          (parent == 0x1fd6u && (setup_caller == 0x81c75fu || setup_caller == 0x818745u ||
              setup_caller == 0x818917u || command)));
-    if (!setup && parent > 0x1fd5u)
+    const bool dimming = setup_caller == 0x81c354u;
+    const bool fade = (parent == 0x1fd8u || parent == 0x1fd9u) &&
+        (dimming || setup_caller == 0x81c333u) &&
+        Lufia2BattleFadeCallerMatches(cpu, parent + 6u, dimming);
+    if (!setup && !fade && parent > 0x1fd5u)
         return false;
     const bool party = parent == 0x1fd5u;
     if (party) {
@@ -116,7 +121,7 @@ bool Lufia2ResumeBattleFrameSprites(const BattleFrameRenderHost *host, CpuState 
             (cpu->DB != 0x97u || setup_caller != 0x81c354u) && !command_tile)
             return false;
     }
-    if ((!display && !party && (parent < 0x1fc3u || (cpu->DB != 0x7eu && cpu->DB != 0x97u))) ||
+    if ((!display && !party && !fade && (parent < 0x1fc3u || (cpu->DB != 0x7eu && cpu->DB != 0x97u))) ||
         Lufia2DecompStackLongReturn(cpu->ram + parent + 1u) != 0x85ec8eu)
         return false;
     const long cap = timing->step_cap();

@@ -114,24 +114,36 @@ bool Lufia2ResumeBattlePreparedFrames(const BattleFrameLoopHost *host, CpuState 
     return false;
 }
 
+bool Lufia2BattleFadeCallerMatches(const CpuState *cpu, uint16_t stack, bool dimming) {
+    if (!cpu->ram || (stack != 0x1fdbu && stack != 0x1fdeu && stack != 0x1fdfu) ||
+        (cpu->DB != 0x97u && (dimming || cpu->DB != 0x81u)))
+        return false;
+    const uint16_t caller = dimming ? 0x81d0u : 0x8795u;
+    if (cpu->ram[stack + 2u] != (uint8_t)caller || cpu->ram[stack + 3u] != (uint8_t)(caller >> 8))
+        return false;
+    if (stack == 0x1fdbu && (dimming || cpu->DB == 0x81u))
+        return true;
+    const uint32_t parent = Lufia2DecompStackLongReturn(cpu->ram + stack + 4u);
+    const uint32_t expected = dimming ? 0x8851u : 0x8863u;
+    return parent == expected || parent == (0xc10000u | expected);
+}
+
 bool Lufia2ResumeBattleFadeFrame(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const bool dimming = *pc == 0x81c355u;
-    const uint8_t data_bank = dimming ? 0x97u : 0x81u;
+    const uint8_t data_bank = cpu->DB;
     const uint32_t begin = dimming ? 0x81c347u : 0x81c323u;
     const uint32_t continuation = *pc;
     const uint32_t draw_site = dimming ? 0x81c348u : 0x81c327u;
     const uint32_t wait_site = dimming ? 0x81c351u : 0x81c330u;
     const uint32_t return_site = dimming ? 0x81c35eu : 0x81c338u;
-    const uint16_t stack = 0x1fdbu;
-    const uint16_t caller = dimming ? 0x81d0u : 0x8795u;
+    const uint16_t stack = cpu->S;
     const long cap = timing->step_cap();
 
     while (*pc == continuation && cpu->PB == 0x81u && cpu->DB == data_bank &&
-           cpu->S == stack && cpu->ram && cpu->m_flag && !cpu->x_flag &&
-           !cpu->D && !cpu->_flag_D &&
-           cpu->ram[stack + 2u] == (uint8_t)caller && cpu->ram[stack + 3u] == (uint8_t)(caller >> 8)) {
+           cpu->S == stack && cpu->m_flag && !cpu->x_flag &&
+           !cpu->D && !cpu->_flag_D && Lufia2BattleFadeCallerMatches(cpu, stack, dimming)) {
         if (timing->run_instructions(cpu, pc, steps, cap,
                 write_epoch, dynamic_epoch, result, begin, return_site))
             return true;

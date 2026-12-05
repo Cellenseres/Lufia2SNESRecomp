@@ -289,8 +289,7 @@ bool Lufia2ResumeBattleActorScheduler(const BattleEffectSchedulerHost *host, Cpu
         Lufia2ResumeBattleActorMotion(host->actors, cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
     const uint32_t leaf_return = Lufia2BattleActorLeafReturnSite(*pc);
-    if (leaf_return && (*pc == 0x819198u || BattleActorLeafSite(*pc)) &&
-        cpu->ram && cpu->PB == 0x81u && cpu->DB == 0x81u &&
+    if (leaf_return && cpu->ram && cpu->PB == 0x81u && cpu->DB == 0x81u &&
         cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D &&
         Lufia2ResumeBattleActorLeaf(host->actors, cpu, pc, steps, timing->step_cap(),
             write_epoch, dynamic_epoch, result, leaf_return))
