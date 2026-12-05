@@ -1,3 +1,11 @@
+#include "battle_stat_timing.h"
+
+#include "lufia2/battle.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_SECOND_BATTLER_STAT)
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_window.h"
 #include "battle_clock_common.h"
 
 static const FixedSpanOpcode second_stat_begin[] = {
@@ -47,7 +55,9 @@ static FixedSpanClock *PrepareSecondStatAccess(SecondStatClock *clock) {
             clock->span.timing = offset == 0xbcu ? second_stat_ip
                                  : offset == 0x0eu ? second_stat_level
                                                    : second_stat_word;
-            clock->span.count = offset == 0xbcu ? 7u : offset == 0x0eu ? 9u : 8u;
+            clock->span.count = offset == 0xbcu ? sizeof second_stat_ip / sizeof second_stat_ip[0]
+                : offset == 0x0eu ? sizeof second_stat_level / sizeof second_stat_level[0]
+                                  : sizeof second_stat_word / sizeof second_stat_word[0];
         }
         clock->span.index = 0u;
     }
@@ -74,17 +84,17 @@ static void SecondStatWrite(void *context, uint32_t address, uint8_t value) {
     FixedSpanWrite(PrepareSecondStatAccess(context), address, value);
 }
 
-static RecompReturn ActorBridgeTimedSecondBattlerStat(CpuState *cpu) {
+RecompReturn Lufia2TimedSecondBattlerStat(CpuState *cpu) {
     const uint32_t entry = 0x85c07cu;
     ActorBridgeFrame frame = {cpu->S, cpu->host_return_valid, UINT32_MAX};
     if (!cpu->ram || cpu->DB != 0x7eu || cpu->D || cpu->_flag_D ||
         cpu->m_flag != 1u || cpu->S > 0x1ffcu ||
         !BattleQuietClockSupported(cpu, entry, 0x85c0aau, 2u, false, 1104u))
-        return ActorBridgeFallback(cpu, &frame, cpu->PB == 5u ? 0x05c07cu : entry);
+        return Lufia2BridgeFallback(cpu, &frame, cpu->PB == 5u ? 0x05c07cu : entry);
     if (frame.hrv)
         frame.host_return_pc24 = Lufia2DecompFramePairedReturnPc(cpu, entry);
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     SecondStatClock clock = {0};
     clock.span.cpu = cpu;
     clock.span.bank = 0x850000u;
@@ -96,6 +106,7 @@ static RecompReturn ActorBridgeTimedSecondBattlerStat(CpuState *cpu) {
     BeginFixedSpanOpcode(&clock.span);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x85c098u);
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
+#endif

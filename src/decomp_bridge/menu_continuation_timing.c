@@ -1,3 +1,13 @@
+#include "menu_continuation_timing.h"
+
+#include "lufia2/menu.h"
+#include "lufia2/system.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_window.h"
+
 enum { CONTINUATION_CLOCK_CAPACITY = 48u };
 
 typedef struct ContinuationClock {
@@ -17,25 +27,15 @@ static void ContinuationOpcode(ContinuationClock *clock, unsigned pc,
 
 static bool ContinuationWindow(const ContinuationClock *clock) {
     const CpuState *cpu = clock->call.cpu;
-    unsigned budget = 64u;
-    for (unsigned i = 0u; i < clock->span.count; ++i) {
-        const FixedSpanOpcode *op = clock->timing + i;
-        budget += op->fetched * cpu_region_speed(clock->span.bank | op->pc) +
-            op->data_bytes * 8u + (op->cycles - op->fetched - op->data_bytes) * 6u;
-    }
-    budget += 40u * (budget / 1324u + 1u);
+    const unsigned budget = Lufia2FixedSpanBudgetWithRefresh(&clock->span, 64u);
     if (cpu->coprocessor_master_cycles != cpu->master_cycles ||
         cpu->master_cycles > UINT64_MAX - budget ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, clock->entry, 0x1ffcu, true, 1363u, budget) ||
+        !Lufia2BridgeTimedStepWindowSupported(cpu, clock->entry, 0x1ffcu, true,
+            LUFIA2_SCANLINE_CLOCKS - 1u, budget) ||
         !g_snes->cart || g_snes->cart->type != CART_LOROM || !g_snes->cart->rom ||
-        !g_snes->hdmaBeamOff || g_snes->vPos >= 262u)
+        !g_snes->hdmaBeamOff)
         return false;
-    const unsigned lines = (g_snes->vPos < 225u ? 225u : 262u) - g_snes->vPos;
-    if (lines * 1364u - g_snes->hPos <= budget)
-        return false;
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    return phase < 1364u && (!current || current == cpu->master_cycles);
+    return Lufia2ClocksUntilBlankEdge() > budget && Lufia2RuntimeRefreshAligned(cpu);
 }
 
 static void PrepareCursorPosition(ContinuationClock *clock, bool vertical) {
@@ -53,10 +53,8 @@ static void PrepareCursorPosition(ContinuationClock *clock, bool vertical) {
     ContinuationOpcode(clock, move + 3u, 1u, 2u, 0u);
     ContinuationOpcode(clock, move + 4u, 2u, 3u, 1u);
     ContinuationOpcode(clock, move + 6u, 3u, 6u, 1u);
-    if (vertical) {
-        ContinuationOpcode(clock, move + 9u, 2u, 3u, 1u);
-    } else {
-        ContinuationOpcode(clock, move + 9u, 2u, 3u, 1u);
+    ContinuationOpcode(clock, move + 9u, 2u, 3u, 1u);
+    if (!vertical) {
         ContinuationOpcode(clock, move + 11u, 3u, 4u + crossing, 1u);
         ContinuationOpcode(clock, move + 14u, 2u, 3u, 1u);
         ContinuationOpcode(clock, move + 16u, 3u, 4u, 1u);
@@ -116,13 +114,15 @@ static bool PrepareContinuationClock(ContinuationClock *clock, uint32_t landing)
         if (!clock->returning)
             ContinuationOpcode(clock, 0x9748u, 3u, 6u, 2u);
     } else {
-        if ((landing != clock->entry && landing != (clock->entry == 0x828a9bu ? 0x828a81u : 0x828ab2u)) || !cpu->m_flag || cpu->x_flag ||
-            cpu->Y >= 48u || !Lufia2BridgeSystemBank(cpu->DB))
+        const bool vertical = clock->entry == 0x828a9bu;
+        const uint32_t position = vertical ? 0x828a81u : 0x828ab2u;
+        if ((landing != clock->entry && landing != position) || !cpu->m_flag ||
+            cpu->x_flag || cpu->Y >= 48u || !Lufia2BridgeSystemBank(cpu->DB))
             return false;
         if (landing == clock->entry)
             PrepareCursorContinuation(clock, landing);
         else
-            PrepareCursorPosition(clock, clock->entry == 0x828a9bu);
+            PrepareCursorPosition(clock, vertical);
     }
     return ContinuationWindow(clock);
 }
@@ -131,9 +131,9 @@ static uint8_t ContinuationChild(void *context, Lufia2CpuState *state,
     uint32_t target, uint32_t site, uint8_t frame_size) {
     ContinuationClock *clock = context;
     assert(clock->span.index == clock->span.count && !clock->span.remaining);
-    if (!ActorBridgePushedChild(&clock->call, state, target, site, frame_size))
+    if (!Lufia2BridgePushedChild(&clock->call, state, target, site, frame_size))
         return 0u;
-    const uint32_t landing = ActorBridgePushedReturnPc(site, frame_size);
+    const uint32_t landing = Lufia2BridgePushedReturnPc(site, frame_size);
     if (PrepareContinuationClock(clock, landing))
         return 1u;
     clock->call.unwound = (RecompReturn)((int)interp_tier_dispatch_tail(
@@ -142,21 +142,27 @@ static uint8_t ContinuationChild(void *context, Lufia2CpuState *state,
     return 0u;
 }
 
-static RecompReturn ActorBridgeTimedContinuation(CpuState *cpu, uint32_t entry,
-                                                  ActorSceneOwnersFunction run) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
+RecompReturn Lufia2TimedSceneContinuation(CpuState *cpu, uint32_t entry) {
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
+    Lufia2ExecutionResult (*run)(const Lufia2Memory *, Lufia2CpuState *, Lufia2PushedChildCall, void *);
+    switch (entry) {
+    case 0x828a9bu: run = Lufia2MenuResumeVerticalCursorSlide; break;
+    case 0x828ad6u: run = Lufia2MenuResumeHorizontalCursorSlide; break;
+    case 0x869748u: run = Lufia2WorldWaitFrames; break;
+    default: return Lufia2BridgeFallback(cpu, &frame, entry);
+    }
     ContinuationClock clock = {0};
     clock.call = (ActorPushedCall){cpu, frame, RECOMP_RETURN_NORMAL};
     clock.entry = entry;
     if (!PrepareContinuationClock(&clock, entry))
-        return ActorBridgeFallback(cpu, &frame, entry);
+        return Lufia2BridgeFallback(cpu, &frame, entry);
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = run(&memory, &state, ContinuationChild, &clock);
     if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
         return (RecompReturn)((int)clock.call.unwound - 1);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     if (result.flow == LUFIA2_EXECUTION_BOUNDARY) {
         unsigned count = 0u;
         while (count < clock.span.count && clock.timing[count].pc != (uint16_t)result.pc)
@@ -171,3 +177,4 @@ static RecompReturn ActorBridgeTimedContinuation(CpuState *cpu, uint32_t entry,
         result.pc == (entry == 0x869748u ? 0x86974eu : 0x828b07u));
     return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
+#endif
