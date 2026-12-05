@@ -5978,6 +5978,7 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                         if(_field_frame_boundaries)
                             string(PREPEND _text
                                 "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_SERVICES 1\nstatic bool Lufia2DecompRunDirectFieldServices(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);\nstatic bool Lufia2DecompRunDirectSchedulerWait(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);\n")
+                            list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_reload_decompression.c")
                             if(_text MATCHES "#define LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN 1" AND
                                _text MATCHES "#define LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE 1")
                                 list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_actor_effects.c")
