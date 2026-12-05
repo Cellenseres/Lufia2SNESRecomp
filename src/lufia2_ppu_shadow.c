@@ -1,9 +1,15 @@
-/* Included by the generated PPU adapter so the maintained CPU window rules
- * remain authoritative. Resolve source entries only: no guest advancement,
- * sprite evaluation, palette decoding, or software framebuffer generation. */
+#include "lufia2_ppu_shadow.h"
+
+#include "lufia2_ppu_offload.h"
+#include "lufia2_ui_layout_internal.h"
+#include "snes/ppu.h"
+#include "snes/ws_shadow.h"
+
+#include <string.h>
+
 bool Lufia2PpuResolveShadowLine(Ppu *ppu, unsigned line, unsigned layer,
                               uint8_t *map, uint8_t *known) {
-    if (!ppu || !map || !known || !line || line > 224 || layer >= 2 ||
+    if (!ppu || !map || !known || !line || line > LUFIA2_UI_HEIGHT || layer >= 2 ||
         PPU_mode(ppu) != 1 || PPU_bigTiles(ppu, layer) ||
         PPU_mosaicEnabled(ppu, layer) ||
         ((ppu->wsLayerRepeat | ppu->wsLayerMirror) & (1u << layer))) return false;
@@ -12,29 +18,27 @@ bool Lufia2PpuResolveShadowLine(Ppu *ppu, unsigned line, unsigned layer,
     unsigned row = PPU_bgTilemapAdr(ppu, layer) + ((sy >> 3 & 31u) << 5);
     if ((sy & 256u) && PPU_bgTilemapHigher(ppu, layer))
         row += PPU_bgTilemapWider(ppu, layer) ? 2048u : 1024u;
-    PpuWindows resolved;
+    Lufia2PpuShadowSpans resolved;
     bool have_resolved = false;
     for (unsigned sub = 0; sub < 2; ++sub) {
         if (!IS_SCREEN_ENABLED(ppu, sub, layer)) continue;
-        PpuWindows window;
-        if (IS_SCREEN_WINDOWED(ppu, sub, layer))
-            PpuWindows_Calc(&window, ppu, layer, (int)line);
-        else PpuWindows_Clear(&window, ppu, layer, (int)line);
+        Lufia2PpuShadowSpans window;
+        Lufia2PpuReadShadowSpans(ppu, layer, line, sub, &window);
         /* The subscreen often shows the same spans; they select the same
          * entries, which the main pass has already written. */
-        if (have_resolved && window.nr == resolved.nr && window.bits == resolved.bits &&
-            !memcmp(window.edges, resolved.edges, (window.nr + 1u) * sizeof window.edges[0]))
+        if (have_resolved && window.count == resolved.count && window.masked == resolved.masked &&
+            !memcmp(window.edges, resolved.edges, (window.count + 1u) * sizeof window.edges[0]))
             continue;
         resolved = window;
         have_resolved = true;
-        for (unsigned span = 0; span < window.nr; ++span) {
-            if (window.bits & (1u << span)) continue;
+        for (unsigned span = 0; span < window.count; ++span) {
+            if (window.masked & (1u << span)) continue;
             for (int screen_x = window.edges[span]; screen_x < window.edges[span + 1];) {
                 const unsigned sx = (unsigned)(screen_x + ppu->hScroll[layer]);
                 const unsigned address = (row + (sx >> 3 & 31u) +
                     ((sx & 256u) && PPU_bgTilemapWider(ppu, layer) ? 1024u : 0u)) & 32767u;
                 /* WsShadowTile returns the VRAM entry for any whole native chunk. */
-                const uint16_t entry = screen_x >= 0 && screen_x + 8 <= 256
+                const uint16_t entry = screen_x >= 0 && screen_x + 8 <= LUFIA2_UI_NATIVE_WIDTH
                     ? PpuRenderVram(ppu)[address]
                     : WsShadowTile((int)layer, screen_x, sy,
                         ppu->hScroll[layer], (uint16_t)address, PpuRenderVram(ppu)[address]);
@@ -80,7 +84,7 @@ static bool ShadowRowKeyMatches(const Lufia2PpuShadowRowKey *a,
 }
 bool Lufia2PpuResolveShadowLineCached(Ppu *ppu, unsigned line, unsigned layer,
     uint8_t *map, uint8_t *known, Lufia2PpuShadowMemo *memo) {
-    if (!memo || !ppu || !map || !known || !line || line > 224 || layer >= 2)
+    if (!memo || !ppu || !map || !known || !line || line > LUFIA2_UI_HEIGHT || layer >= 2)
         return Lufia2PpuResolveShadowLine(ppu, line, layer, map, known);
     if (PPU_mode(ppu) != 1 || PPU_bigTiles(ppu, layer) ||
         PPU_mosaicEnabled(ppu, layer) ||

@@ -41,6 +41,7 @@ function(lufia2_add_ppu_offload target core_root)
     target_sources(${target} PRIVATE
         "${CMAKE_SOURCE_DIR}/src/lufia2_ppu_timeline.c"
         "${CMAKE_SOURCE_DIR}/src/lufia2_ppu_offload.c"
+        "${CMAKE_SOURCE_DIR}/src/lufia2_ppu_shadow.c"
         "${CMAKE_SOURCE_DIR}/src/lufia2_ppu_obj_defer.c"
         "${CMAKE_SOURCE_DIR}/src/lufia2_intro_margin_job.c"
         "${CMAKE_SOURCE_DIR}/src/lufia2_intro_tree_job.c"

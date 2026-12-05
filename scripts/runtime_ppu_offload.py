@@ -220,7 +220,22 @@ source += '\nvoid Lufia2PpuQualifyBattleSourceLine(Ppu *ppu, unsigned line) {\n'
     '    ppu->lineHasSprites = false;\n' + \
     '    if ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 16u)\n' + \
     '        ppu->lineHasSprites = ppu_evaluateSprites(ppu, line);\n}\n'
-source += '\n#include "lufia2_ppu_shadow.inc"\n'
+source += '''
+
+#include "lufia2_ppu_shadow.h"
+
+void Lufia2PpuReadShadowSpans(Ppu *ppu, unsigned layer, unsigned line, bool sub,
+    Lufia2PpuShadowSpans *spans) {
+    PpuWindows window;
+    if (IS_SCREEN_WINDOWED(ppu, sub, layer))
+        PpuWindows_Calc(&window, ppu, layer, (int)line);
+    else
+        PpuWindows_Clear(&window, ppu, layer, (int)line);
+    spans->count = window.nr;
+    spans->masked = window.bits;
+    memcpy(spans->edges, window.edges, (window.nr + 1u) * sizeof window.edges[0]);
+}
+'''
 output = Path(args.output)
 output.parent.mkdir(parents=True, exist_ok=True)
 output.write_text(source)
