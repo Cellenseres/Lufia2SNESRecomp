@@ -1,7 +1,9 @@
-#include "buffer_span_bus.h"
+#include "render_transfer_spans.h"
 
-static int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *registers, CpuState *cpu,
-                                 uint32_t pc, uint8_t opcode, bool auto_quiescent) {
+#include "native_span_support.h"
+
+int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, bool auto_quiescent) {
     if (pc != 0x868cbfu || opcode != 0x2au || registers->e ||
         registers->mf || registers->xf || registers->dp || registers->d ||
         registers->waiting || registers->stopped || registers->nmiWanted ||
@@ -10,7 +12,7 @@ static int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *registers, CpuState *cp
 
     const unsigned count = cpu->ram[0x65u];
     if (!count || count > 16u || cpu->ram[0x66u] ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 12u * count - 1u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 12u * count - 1u)
         return 0;
 
     unsigned offset;
@@ -36,7 +38,7 @@ static int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *registers, CpuState *cp
         Lufia2DecompModifyWram(registers, 0xc6u, 0x65u, 0x66u, true);
         Lufia2SpanAccountInstruction(cpu, 7u);
         if (auto_quiescent)
-            bridge_apu_flush(cpu);
+            Lufia2SpanFlushApu(cpu);
 
         Lufia2SpanProbeOpcode(registers, pc + 3u);
         (void)registers->read(registers->mem, pc + 3u);

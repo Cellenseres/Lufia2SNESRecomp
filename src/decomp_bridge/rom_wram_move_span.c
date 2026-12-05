@@ -1,5 +1,9 @@
-static int Lufia2DecompRunForwardBlockMove(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                  uint64_t dynamic_epoch, uint64_t write_epoch, long room, long *tail_steps) {
+#include "render_transfer_spans.h"
+
+#include "native_span_support.h"
+
+int Lufia2DecompRunForwardBlockMove(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long room, long *tail_steps) {
     const bool palette = pc == 0x869150u;
     const bool capsule = pc == 0x82d038u || pc == 0x82d04fu;
     const bool field_restore = pc == 0x83b077u || pc == 0x83b083u;
@@ -19,7 +23,7 @@ static int Lufia2DecompRunForwardBlockMove(Interp816 *registers, CpuState *cpu, 
     if (!cart || cart->rom[offset + 1u] != destination_bank || cart->rom[offset + 2u] != source_bank)
         return 0;
 
-    const uint64_t time_budget = BufferSpanCycleBudget(cpu, s_lle_master_deadline) / 7u;
+    const uint64_t time_budget = BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) / 7u;
     const unsigned max_bytes = palette || capsule || field_restore || menu_graphics ? 32u : 8u;
     unsigned count = (unsigned long)room < max_bytes ? (unsigned)room : max_bytes;
     if (count > time_budget)
@@ -44,7 +48,7 @@ static int Lufia2DecompRunForwardBlockMove(Interp816 *registers, CpuState *cpu, 
         ++registers->x;
         --registers->a;
         Lufia2SpanAccountInstruction(cpu, 7u);
-        if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+        if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
             progress = byte + 1u;
         Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     }
@@ -55,12 +59,12 @@ static int Lufia2DecompRunForwardBlockMove(Interp816 *registers, CpuState *cpu, 
     return 7u * count;
 }
 
-static int Lufia2DecompRunBackwardByteCopy(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                          uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+int Lufia2DecompRunBackwardByteCopy(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
     if (pc != 0x85cf21u || opcode != 0xb7u || registers->e || !registers->mf ||
         registers->xf || registers->dp || !cpu->ram || cpu->ram != g_snes->ram ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 17u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 17u)
         return 0;
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 7u, &offset);
@@ -82,7 +86,7 @@ static int Lufia2DecompRunBackwardByteCopy(Interp816 *registers, CpuState *cpu, 
     const uint8_t value = registers->read(registers->mem, (address + registers->y) & 0xffffffu);
     Lufia2DecompApplyOperand(registers, 0xa9u, value, true);
     Lufia2SpanAccountInstruction(cpu, 6u);
-    long progress = dynamic_epoch != s_interp_dynamic_progress_epoch ? 1 : 0;
+    long progress = Lufia2SpanReadProgressChanged(dynamic_epoch) ? 1 : 0;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 2u, 2u, true);
@@ -90,7 +94,7 @@ static int Lufia2DecompRunBackwardByteCopy(Interp816 *registers, CpuState *cpu, 
     address |= (uint32_t)registers->read(registers->mem, 0xbau) << 16;
     registers->write(registers->mem, (address + registers->y) & 0xffffffu, value);
     Lufia2SpanAccountInstruction(cpu, 6u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch || write_epoch != g_interp_bridge_write_epoch)
+    if (Lufia2SpanProgressChanged(dynamic_epoch, write_epoch))
         progress = 2;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
     Lufia2SpanFetch(registers, pc + 4u, 1u, true);

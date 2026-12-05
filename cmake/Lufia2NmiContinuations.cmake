@@ -2284,12 +2284,13 @@ function(lufia2_add_nmi_continuations target core_root)
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_text_position_spans.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/world_menu_idle_span.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_status_icon_span.c"
-                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_action_result_fill_span.c")
-                    string(PREPEND _text "#include \"decomp_bridge/battle_icon_and_result.h\"\n")
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_action_result_fill_span.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/rom_wram_move_span.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/sprite_oam_rotate_span.c")
+                    string(PREPEND _text
+                        "#include \"decomp_bridge/battle_icon_and_result.h\"\n#include \"decomp_bridge/render_transfer_spans.h\"\n")
                     string(APPEND _timing_suffix
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/effect_slot_cursor_opcode.inc\"\n"
-                        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/sprite_oam_rotate_span.inc\"\n"
-                        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/rom_wram_move_span.inc\"\n"
                         "#define LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS 1\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_span_clock.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_display_spans.h\"\n"
@@ -2300,8 +2301,6 @@ function(lufia2_add_nmi_continuations target core_root)
                         string(APPEND _timing_suffix
                             "\nconst uint64_t *const lufia2_continuation_hook_pages = s_pre_opcode_hook_pages;\n")
                     endif()
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *, CpuState *, uint32_t, uint8_t, bool);\nstatic int Lufia2DecompRunBackwardByteCopy(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);\nstatic int Lufia2DecompRunForwardBlockMove(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long, long *);\n")
                     string(APPEND _native_opcode
                         "        if (!_cyc && (pc_before >> 16) == 0x85u && ((pc_before >= 0x85ae74u && pc_before <= 0x85ae92u) || pc_before == 0x85ae68u || pc_before == 0x85ade1u || pc_before == 0x85ae94u || pc_before == 0x85aeb0u || pc_before == 0x85a76du) && !n_stop &&\n"
                         "            !trace && !dtrace && !wlog_state_sync && !s_interp_pctrace &&\n"
