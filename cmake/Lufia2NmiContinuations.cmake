@@ -5688,7 +5688,8 @@ void Lufia2DecompNmiInstallTickHook(void) {
             entry_write_epoch, entry_dynamic_epoch, s_exit, out_landing,
 ]=] _text "${_text}")
                 string(PREPEND _text
-                    "#include <stdint.h>\n#include \"decomp_bridge/nmi_resume.h\"\nstatic long Lufia2DecompRunDirectNmiEntry(CpuState *, uint32_t *);\n")
+                    "#include <stdint.h>\n#include \"decomp_bridge/nmi_resume.h\"\n#include \"decomp_bridge/nmi_prologue_sequence.h\"\nstatic long Lufia2DecompRunDirectNmiEntry(CpuState *, uint32_t *);\n")
+                list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_prologue_sequence.c")
                 if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls)
                     string(PREPEND _text
                         "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_UPLOAD 1\nstatic int Lufia2DecompRunDirectNmiUpload(CpuState *, uint32_t *, long *);\n")

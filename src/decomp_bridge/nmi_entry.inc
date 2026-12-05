@@ -1,30 +1,9 @@
+#include "decomp_bridge/frame_return_host.h"
 #include "decomp_bridge/nmi_owner.h"
 #if defined(LUFIA2_HAVE_DIRECT_NMI_CALLBACKS)
 #include "decomp_bridge/direct_nmi_runtime.h"
 #include "decomp_bridge/nmi_callback_sequence.h"
 #endif
-
-static InterpPreOpcodeHook NativeNmiEntryHook(uint32_t pc, bool allow_timed) {
-    const uint32_t key = pc & 0x7fffffu;
-    for (unsigned link = s_pre_opcode_hook_heads[key >> 8]; link;
-         link = s_pre_opcode_hook_next[link - 1u]) {
-        const unsigned slot = link - 1u;
-        if (s_pre_opcode_hooks[slot].pc24 == key) {
-            const InterpPreOpcodeHook hook = s_pre_opcode_hooks[slot].hook;
-            if (Lufia2DecompNmiResumeHookOwned(pc, hook) ||
-                (allow_timed && (Lufia2DecompNmiTimedHookEnd(pc, hook) ||
-                    Lufia2DecompNmiBattleHookOwned(pc, hook))))
-                return hook;
-#if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_PAIRS) && \
-    defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-            if (allow_timed && Lufia2DecompNmiScrollPairHookOwned(pc, hook))
-                return hook;
-#endif
-            return NULL;
-        }
-    }
-    return NULL;
-}
 
 static bool RunNmiEntryHook(CpuState *cpu, uint32_t *pc, InterpPreOpcodeHook hook) {
     const int blocked = s_frame_return_interrupt_blocked;
@@ -60,20 +39,7 @@ static long Lufia2DecompRunDirectNmiEntry(CpuState *cpu, uint32_t *pc) {
         !Lufia2DecompFrameRangeAllows(*pc, 0x808649u, Lufia2DecompNmiResumeHookOwned))
         return 0;
 
-    const InterpPreOpcodeHook entry = NativeNmiEntryHook(*pc, false);
-    const InterpPreOpcodeHook prepare = NativeNmiEntryHook(0x808638u, false);
-    if (!entry || !prepare)
-        return 0;
-
-    const uint8_t saved_bank = cpu->PB;
-    cpu->PB = (uint8_t)(*pc >> 16);
-    cpu_mirrors_to_p(cpu);
-    if (!RunNmiEntryHook(cpu, pc, entry)) {
-        cpu->PB = saved_bank;
-        return 0;
-    }
-    /* Keep the original vector as the interrupt owner, including on soft reset. */
-    return *pc == 0x808638u && RunNmiEntryHook(cpu, pc, prepare) ? 2 : 1;
+    return Lufia2RunDirectNmiPrologue(cpu, pc, RunNmiEntryHook);
 #endif
 }
 
@@ -257,8 +223,24 @@ static int Lufia2DecompRunDirectNmiUpload(CpuState *cpu, uint32_t *pc, long *ste
 
 #if defined(LUFIA2_HAVE_DIRECT_NMI_CALLBACKS) && !defined(SNES_COSIM) && \
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+static InterpPreOpcodeHook NativeNmiTimedHook(uint32_t pc) {
+    const FrameReturnHook *registered = FindFrameReturnHook(pc);
+    if (!registered)
+        return NULL;
+    const InterpPreOpcodeHook hook = registered->hook;
+    if (Lufia2DecompNmiResumeHookOwned(pc, hook) || Lufia2DecompNmiTimedHookEnd(pc, hook) ||
+        Lufia2DecompNmiBattleHookOwned(pc, hook))
+        return hook;
+#if defined(LUFIA2_HAVE_NATIVE_NMI_SCROLL_PAIRS) && \
+    defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
+    if (Lufia2DecompNmiScrollPairHookOwned(pc, hook))
+        return hook;
+#endif
+    return NULL;
+}
+
 bool Lufia2BridgeRunDirectNmiOwnedHook(CpuState *cpu, uint32_t *pc, long *steps) {
-    const InterpPreOpcodeHook hook = NativeNmiEntryHook(*pc, true);
+    const InterpPreOpcodeHook hook = NativeNmiTimedHook(*pc);
     if (!hook)
         return false;
     const int blocked = s_frame_return_interrupt_blocked;

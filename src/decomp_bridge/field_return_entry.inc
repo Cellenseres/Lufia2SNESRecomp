@@ -1,3 +1,4 @@
+#include "frame_return_host.h"
 #include "decomp_bridge/host_events.h"
 #include "lufia2_map_load.h"
 
@@ -131,41 +132,34 @@ static bool RunDirectFieldHook(CpuState *cpu, uint32_t *pc, long *steps,
         s_pre_opcode_redirect_valid || s_interp_continuous_read_epoch > UINT64_MAX - 16u ||
         cpu->master_cycles >= s_lle_master_deadline)
         return false;
-    const uint32_t key = *pc & 0x7fffffu;
-    for (unsigned link = s_pre_opcode_hook_heads[key >> 8]; link;
-         link = s_pre_opcode_hook_next[link - 1u]) {
-        const unsigned slot = link - 1u;
-        if (s_pre_opcode_hooks[slot].pc24 != key)
-            continue;
-        const InterpPreOpcodeHook hook = s_pre_opcode_hooks[slot].hook;
-        if (!owns(*pc, hook))
-            return false;
-        const int blocked = s_frame_return_interrupt_blocked;
-        const unsigned old_budget = s_frame_return_poll_opcode_budget;
+    const FrameReturnHook *registered = FindFrameReturnHook(*pc);
+    if (!registered || !owns(*pc, registered->hook))
+        return false;
+    const InterpPreOpcodeHook hook = registered->hook;
+    const int blocked = s_frame_return_interrupt_blocked;
+    const unsigned old_budget = s_frame_return_poll_opcode_budget;
 #if defined(LUFIA2_DIRECT_FIELD_PREPARATION_OPCODE_WINDOW)
-        const int old_window = s_native_opcode_window_ready;
-        s_native_opcode_window_ready = 1;
+    const int old_window = s_native_opcode_window_ready;
+    s_native_opcode_window_ready = 1;
 #endif
-        s_frame_return_interrupt_blocked = 0;
-        s_frame_return_auto_quiescent = 1;
-        s_frame_return_batch_allowed = 1;
-        s_frame_return_poll_opcode_budget = room > LUFIA2_FRAME_POLL_MAX_OPCODES
-            ? LUFIA2_FRAME_POLL_MAX_OPCODES : (unsigned)room;
-        hook(cpu, *pc);
-        s_frame_return_interrupt_blocked = blocked;
-        s_frame_return_poll_opcode_budget = old_budget;
+    s_frame_return_interrupt_blocked = 0;
+    s_frame_return_auto_quiescent = 1;
+    s_frame_return_batch_allowed = 1;
+    s_frame_return_poll_opcode_budget = room > LUFIA2_FRAME_POLL_MAX_OPCODES
+        ? LUFIA2_FRAME_POLL_MAX_OPCODES : (unsigned)room;
+    hook(cpu, *pc);
+    s_frame_return_interrupt_blocked = blocked;
+    s_frame_return_poll_opcode_budget = old_budget;
 #if defined(LUFIA2_DIRECT_FIELD_PREPARATION_OPCODE_WINDOW)
-        s_native_opcode_window_ready = old_window;
+    s_native_opcode_window_ready = old_window;
 #endif
-        if (!s_pre_opcode_redirect_valid)
-            return false;
-        *pc = s_pre_opcode_redirect_pc24;
-        s_pre_opcode_redirect_valid = 0;
-        Lufia2DecompFrameReturnContinue(steps, 1, write_epoch, dynamic_epoch);
-        ++*steps;
-        return true;
-    }
-    return false;
+    if (!s_pre_opcode_redirect_valid)
+        return false;
+    *pc = s_pre_opcode_redirect_pc24;
+    s_pre_opcode_redirect_valid = 0;
+    Lufia2DecompFrameReturnContinue(steps, 1, write_epoch, dynamic_epoch);
+    ++*steps;
+    return true;
 }
 #endif
 
@@ -1669,14 +1663,8 @@ static bool MenuWorldWaitHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 
 static bool SchedulerWaitHasHook(uint32_t pc,
     bool (*owns)(uint32_t, InterpPreOpcodeHook)) {
-    const uint32_t key = pc & 0x7fffffu;
-    for (unsigned link = s_pre_opcode_hook_heads[key >> 8]; link;
-         link = s_pre_opcode_hook_next[link - 1u]) {
-        const unsigned slot = link - 1u;
-        if (s_pre_opcode_hooks[slot].pc24 == key)
-            return owns(pc, s_pre_opcode_hooks[slot].hook);
-    }
-    return false;
+    const FrameReturnHook *registered = FindFrameReturnHook(pc);
+    return registered && owns(pc, registered->hook);
 }
 
 #if defined(LUFIA2_HAVE_DIRECT_MENU_INPUT_RESUME)
@@ -12037,13 +12025,7 @@ static bool ResumeDirectBattleTargetCursorTail(CpuState *cpu, uint32_t *pc, long
 #endif
 
 bool Lufia2DirectHasMapInstallCommitHook(uint32_t site) {
-    const uint32_t key = site & 0x7fffffu;
-    for (unsigned link = s_pre_opcode_hook_heads[key >> 8]; link;
-         link = s_pre_opcode_hook_next[link - 1u]) {
-        if (s_pre_opcode_hooks[link - 1u].pc24 == key)
-            return true;
-    }
-    return false;
+    return FindFrameReturnHook(site) != NULL;
 }
 
 static bool RunDirectMapGraphicsInstructions(CpuState *cpu, uint32_t *pc, long *steps,
