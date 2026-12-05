@@ -6,9 +6,12 @@
 #include "frame_register_boundaries.h"
 #include "frame_returns.h"
 #include "frame_return_host.h"
+#include "native_continuation.h"
 #include "native_span_bus.h"
 #include "nmi_child_call.h"
+#include "nmi_owner.h"
 #include "nmi_resume.h"
+#include "nmi_runtime_entry.h"
 
 #if defined(LUFIA2_HAVE_DIRECT_NMI_CIRCLE_WINDOW)
 #include "nmi_circle_window.h"
@@ -75,6 +78,33 @@ static bool RunDirectNmiBattleReturn(CpuState *cpu, uint32_t *pc, long *steps) {
     assert(cycles == 6u);
     lufia2_direct_nmi_runtime.finish_opcode(cpu, &registers, cycles);
     *pc = (uint32_t)registers.k << 16 | registers.pc;
+    ++*steps;
+    return true;
+}
+#endif
+
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_CALLS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_STEPS)
+static bool RunDirectNmiTimerInstruction(CpuState *cpu, uint32_t *pc, long *steps) {
+    const uint32_t site = *pc;
+    if (!DirectNmiStackReady(cpu) || cpu->PB != 0x85u || cpu->DB != 0x85u ||
+        !cpu->m_flag || cpu->D || cpu->_flag_D || cpu->S < 0x1f20u || cpu->S > 0x1ff8u ||
+        cpu->ram[cpu->S + 1u] != 0x78u || cpu->ram[cpu->S + 2u] != 0x8eu ||
+        *steps >= lufia2_direct_nmi_runtime.step_cap() ||
+        !Lufia2DecompFrameRangeAllows(site, site + 1u, Lufia2DecompNmiBattleHookOwned))
+        return false;
+    Interp816 registers = lufia2_direct_nmi_runtime.make_registers(cpu, site, true);
+    uint8_t opcode;
+    if (registers.waiting || registers.stopped || registers.nmiWanted || registers.irqWanted ||
+        !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
+        opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu ||
+        opcode == 0x40u || opcode == 0x60u || opcode == 0x6bu)
+        return false;
+    registers.read_word = lufia2_nmi_entry_host.read_word;
+    registers.write_word = lufia2_nmi_entry_host.write_word;
+    lufia2_direct_nmi_runtime.begin_opcode(cpu, site);
+    const unsigned cycles = Lufia2RunCompiledInstruction(&registers, opcode);
+    lufia2_direct_nmi_runtime.finish_opcode(cpu, &registers, cycles);
+    *pc = ((uint32_t)registers.k << 16) | registers.pc;
     ++*steps;
     return true;
 }
@@ -161,7 +191,27 @@ int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *steps) 
 #endif
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_CALLS)
-        case 0x858f1bu: case 0x858f3cu:
+        case 0x858f1bu:
+            if (Lufia2BridgeRunDirectNmiOwnedHook(cpu, pc, steps))
+                continue;
+            return 0;
+        case 0x858f3cu:
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_STEPS)
+        case 0x858f1fu: case 0x858f3eu:
+#endif
+            if (Lufia2BridgeRunDirectNmiOwnedHook(cpu, pc, steps))
+                continue;
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_STEPS)
+            if (RunDirectNmiTimerInstruction(cpu, pc, steps))
+                continue;
+            return 0;
+        case 0x858f22u: case 0x858f24u: case 0x858f27u:
+        case 0x858f3fu: case 0x858f40u: case 0x858f42u: case 0x858f43u:
+        case 0x858f45u: case 0x858f47u:
+            if (RunDirectNmiTimerInstruction(cpu, pc, steps))
+                continue;
+#endif
+            return 0;
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_NMI_CALLBACKS)
         case 0x858e79u: case 0x858e7cu: case 0x858e8eu:

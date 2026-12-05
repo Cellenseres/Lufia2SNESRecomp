@@ -2971,6 +2971,9 @@ bool Lufia2DecompNmiBattleHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_CALLS)
     case 0x858f1bu: case 0x858f3cu:
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TIMER_STEPS)
+    case 0x858f1fu: case 0x858f3eu:
+#endif
         return Lufia2BattleTimerCallHookOwned(pc, hook);
 #endif
     default:

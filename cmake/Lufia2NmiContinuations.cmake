@@ -5810,6 +5810,7 @@ const NativeOwnerRunnerHost lufia2_owner_runner_host = {
                         NATIVE_BATTLE_HDMA_BUILDERS
                         NATIVE_BATTLE_NMI_CALLBACKS
                         NATIVE_BATTLE_TIMER_CALLS
+                        NATIVE_BATTLE_TIMER_STEPS
                         NATIVE_NMI_CALLBACK_BOUNDARIES
                         NATIVE_NMI_CHILD_BOUNDARIES
                         NATIVE_NMI_CONTROL_STEPS
