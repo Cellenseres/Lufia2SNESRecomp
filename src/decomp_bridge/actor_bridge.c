@@ -50,6 +50,7 @@
 #include "sound_hooks.h"
 #include "battle_graphics_hooks.h"
 #include "nmi_hooks.h"
+#include "nmi_display_timing.h"
 #include "battle_turn_hooks.h"
 #include "menu_inventory_hooks.h"
 #include "field_paired_timing.h"
@@ -1059,13 +1060,9 @@ RecompReturn Lufia2DecompBridge_B747(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-static RecompReturn ActorBridgeTimedScreenFade(CpuState *cpu);
-#endif
-
 RecompReturn Lufia2DecompBridge_86C1(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-    return ActorBridgeTimedScreenFade(cpu);
+    return Lufia2TimedScreenFade(cpu);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x86c1u;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -5341,13 +5338,9 @@ RecompReturn Lufia2DecompBridge_00057D(CpuState *cpu) {
     return ActorBridgeRamBufferCopy(cpu, ((uint32_t)cpu->PB << 16) | 0x057du, Lufia2RamBlockMove);
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-static RecompReturn ActorBridgeTimedNmiScroll(CpuState *cpu, bool tilemaps_only);
-#endif
-
 RecompReturn Lufia2DecompBridge_8087A7(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-    return ActorBridgeTimedNmiScroll(cpu, false);
+    return Lufia2TimedNmiScroll(cpu, false);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x87a7u;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -5356,7 +5349,7 @@ RecompReturn Lufia2DecompBridge_8087A7(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_8087FC(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-    return ActorBridgeTimedNmiScroll(cpu, true);
+    return Lufia2TimedNmiScroll(cpu, true);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x87fcu;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -8897,26 +8890,18 @@ RecompReturn Lufia2DecompBridge_82A711(CpuState *cpu) {
     return ActorBridgeSceneOwners(cpu,0x82a711u,Lufia2MenuRunListSelection,2u);
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-static RecompReturn ActorBridgeTimedTilemapDma(CpuState *cpu);
-#endif
-
 RecompReturn Lufia2DecompBridge_80882E(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-    return ActorBridgeTimedTilemapDma(cpu);
+    return Lufia2TimedTilemapDma(cpu);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x882eu;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-static RecompReturn ActorBridgeTimedListedDma(CpuState *cpu);
-#endif
-
 RecompReturn Lufia2DecompBridge_80884F(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-    return ActorBridgeTimedListedDma(cpu);
+    return Lufia2TimedListedDma(cpu);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x884fu;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -18259,13 +18244,6 @@ static RecompReturn ActorBridgeTimedWorldMenuIdle(CpuState *cpu) {
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_TRIGGER_CLOCK)
 #include "field_trigger_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK) && defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
-#include "screen_fade_clock.inc"
-#include "nmi_scroll_clock.inc"
-#include "nmi_dma_bus_clock.inc"
-#include "tilemap_dma_clock.inc"
-#include "listed_dma_clock.inc"
 #endif
 #endif
 RecompReturn Lufia2DecompBridge_82B6EF(CpuState *cpu) {

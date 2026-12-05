@@ -5232,6 +5232,7 @@ function(lufia2_add_nmi_continuations target core_root)
                     string(PREPEND _text "#define SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY 1\n")
                     set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_frame_poll_idle.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_wait_runner.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_dma_timing.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY=1)
                 endif()
                 if("LUFIA2_HAVE_NATIVE_FIELD_MAP_CLOCK=1" IN_LIST _definitions OR

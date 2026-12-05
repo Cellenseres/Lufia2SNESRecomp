@@ -1,3 +1,98 @@
+#include "nmi_display_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK) && \
+    defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
+#include "lufia2/system.h"
+
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "nmi_display_window.h"
+#include "nmi_hooks.h"
+
+#include "screen_fade_timing.h"
+
+enum { SCREEN_FADE_MAX_OPCODES = 26u, SCREEN_FADE_CLOCK_RESERVE = 640u };
+
+typedef struct ScreenFadeClock {
+    FixedSpanClock span;
+    FixedSpanOpcode timing[SCREEN_FADE_MAX_OPCODES];
+} ScreenFadeClock;
+
+static void PrepareScreenFadeClock(ScreenFadeClock *clock, CpuState *cpu) {
+    for (unsigned i = 0u; i < 14u; ++i)
+        clock->timing[i] = screen_fade_common_timing[i];
+    unsigned count = 2u;
+    const uint8_t control = cpu->ram[0x0581u];
+    if (!(control & 0x80u)) {
+        clock->timing[1].cycles = 3u;
+    } else {
+        const bool fading_out = (control & 0x40u) != 0u;
+        const uint8_t next_level = cpu->ram[0x0582u] + (control & 0x3fu);
+        const bool finished = (next_level >> 3u) >= 15u;
+        const FixedSpanOpcode *tail = fading_out ? screen_fade_out_timing : screen_fade_in_timing;
+        const unsigned tail_count = fading_out ? (finished ? 12u : 8u)
+                                               : (finished ? 7u : 4u);
+        clock->timing[13].cycles += !fading_out;
+        for (unsigned i = 0u; i < tail_count; ++i)
+            clock->timing[14u + i] = tail[i];
+        clock->timing[fading_out ? 21u : 17u].cycles += !finished;
+        count = 14u + tail_count;
+    }
+    clock->span.cpu = cpu;
+    clock->span.bank = 0x800000u;
+    clock->span.timing = clock->timing;
+    clock->span.count = count;
+}
+
+static bool ScreenFadeClockSupported(CpuState *cpu, ScreenFadeClock *clock) {
+    if (!NmiDisplayCpuReady(cpu) ||
+        cpu->m_flag != 1u || cpu->x_flag > 1u ||
+        cpu->S < 0x1f00u || cpu->S > 0x1ff3u || cpu->host_return_valid != 2u ||
+        !Lufia2DecompFramePairedCallReady(cpu, 0x8086c1u) ||
+        !NmiDisplayClockReady(cpu, SCREEN_FADE_CLOCK_RESERVE) ||
+        g_snes->dma->hdmaPendingInit ||
+        !NmiDisplayBusReady(0x0703u))
+        return false;
+    if (!NmiDisplayDmaIdle())
+        return false;
+    PrepareScreenFadeClock(clock, cpu);
+    const unsigned return_budget = cpu_region_speed(0x808702u) + 2u * 8u + 3u * 6u + 40u;
+    const unsigned budget = Lufia2FixedSpanRawBudget(&clock->span, return_budget, 8u);
+    assert(budget < SCREEN_FADE_CLOCK_RESERVE);
+    const unsigned fence = !g_snes->hdmaBeamOff && g_snes->vPos < 225u
+        ? 1024u : LUFIA2_SCANLINE_CLOCKS;
+    if ((unsigned)g_snes->hPos + budget >= fence)
+        return false;
+    if (!NmiDisplayDeadlineFits(cpu, budget))
+        return false;
+    return Lufia2RuntimeRefreshAligned(cpu) &&
+#if defined(LUFIA2_HAVE_NATIVE_SCREEN_FADE_STEPS)
+        Lufia2DecompFrameRangeAllows(0x8086c1u, 0x808703u, Lufia2ScreenFadeClockHookOwned);
+#elif defined(LUFIA2_HAVE_NATIVE_SCREEN_FADE_REQUEST)
+        Lufia2DecompFrameRangeAllows(0x8086c1u, 0x808703u, Lufia2ScreenFadeRequestHookOwned);
+#else
+        Lufia2DecompFrameRangeQuiet(0x8086c1u, 0x808703u);
+#endif
+}
+
+RecompReturn Lufia2TimedScreenFade(CpuState *cpu) {
+    ScreenFadeClock clock = {0};
+    if (!ScreenFadeClockSupported(cpu, &clock)) {
+        const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x86c1u;
+        return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
+    }
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
+    const Lufia2Memory memory = {Lufia2NmiClockRead, Lufia2NmiClockWrite, &clock.span, NULL, NULL};
+    Lufia2CpuState state;
+    Lufia2BridgeLoadCpuState(cpu, &state);
+    const Lufia2ExecutionResult result = Lufia2ScreenFade(&memory, &state);
+    Lufia2NmiClockBeginOpcode(&clock.span);
+    assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x808702u);
+    assert(clock.span.index == clock.span.count && !clock.span.remaining);
+    Lufia2BridgeStoreCpuState(cpu, &state);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
+}
+
 enum { NMI_SCROLL_MAX_OPCODES = 100u, NMI_SCROLL_CLOCK_RESERVE = 4096u };
 
 typedef struct NmiScrollClock {
@@ -90,25 +185,17 @@ static bool NmiScrollRangeQuiet(uint32_t entry) {
 static bool NmiScrollClockSupported(CpuState *cpu, bool tilemaps_only,
                                    NmiScrollClock *clock) {
     const uint32_t entry = tilemaps_only ? 0x8087fcu : 0x8087a7u;
-    if (!g_snes || !g_snes->inNmi || g_snes->inIrq || !g_snes->dma || !g_snes->apu ||
-        cpu != &g_cpu || !cpu->ram || cpu->ram != g_snes->ram || cpu->emulation ||
-        cpu->PB != 0x80u || cpu->DB != 0x80u || cpu->D || cpu->_flag_D ||
+    if (!NmiDisplayCpuReady(cpu) ||
         cpu->m_flag > 1u || cpu->x_flag > 1u ||
         (tilemaps_only && (cpu->m_flag != 1u || cpu->x_flag)) ||
         cpu->S < 0x1f04u || cpu->S > 0x1ff3u || cpu->host_return_valid != 2u ||
-        !Lufia2DecompFramePairedCallReady(cpu, entry) || g_interp_apu_driving ||
-        cpu->coprocessor_master_cycles != cpu->master_cycles ||
-        g_snes->beamMasterLast != cpu->master_cycles ||
-        cpu->master_cycles > UINT64_MAX - NMI_SCROLL_CLOCK_RESERVE ||
-        g_snes->hIrqEnabled || g_snes->vIrqEnabled || !g_snes->hdmaBeamOff ||
-        g_snes->dma->dmaBusy || g_snes->dma->dmaTimer || g_snes->dma->hdmaPendingInit ||
-        g_snes->vPos >= 262u || g_snes->hPos >= 1364u || !g_snes->cart ||
-        !g_snes->cart->rom || g_snes->cart->type != CART_LOROM ||
-        g_snes->cart->romSize < 0x082eu)
+        !Lufia2DecompFramePairedCallReady(cpu, entry) ||
+        !NmiDisplayClockReady(cpu, NMI_SCROLL_CLOCK_RESERVE) ||
+        !g_snes->hdmaBeamOff || g_snes->dma->hdmaPendingInit ||
+        !NmiDisplayBusReady(0x082eu))
         return false;
-    for (unsigned channel = 0u; channel < 8u; ++channel)
-        if (g_snes->dma->channel[channel].dmaActive)
-            return false;
+    if (!NmiDisplayDmaIdle())
+        return false;
     if (cpu->ram[0x74u] & 0xfcu)
         return false;
     if (!tilemaps_only)
@@ -117,39 +204,29 @@ static bool NmiScrollClockSupported(CpuState *cpu, bool tilemaps_only,
                 return false;
     PrepareNmiScrollClock(clock, cpu, tilemaps_only);
     const uint32_t return_pc = tilemaps_only ? 0x80882du : 0x8087fbu;
-    unsigned budget = cpu_region_speed(return_pc) + 2u * 8u + 3u * 6u +
+    const unsigned return_budget = cpu_region_speed(return_pc) + 2u * 8u + 3u * 6u +
         (tilemaps_only ? 40u : 120u);
-    for (unsigned i = 0u; i < clock->span.count; ++i) {
-        const FixedSpanOpcode *timing = clock->timing + i;
-        budget += timing->fetched * cpu_region_speed(0x800000u | timing->pc) +
-            timing->data_bytes * 8u +
-            (timing->cycles - timing->fetched - timing->data_bytes) * 6u;
-    }
+    const unsigned budget = Lufia2FixedSpanRawBudget(&clock->span, return_budget, 8u);
     assert(budget < NMI_SCROLL_CLOCK_RESERVE);
-    const unsigned end_line = g_snes->vPos < 225u ? 225u : 262u;
-    if ((end_line - g_snes->vPos) * 1364u - g_snes->hPos < budget)
+    if (Lufia2ClocksUntilBlankEdge() < budget)
         return false;
-    const uint64_t deadline = Lufia2DecompFrameReturnDeadline();
-    if (deadline && (deadline <= cpu->master_cycles ||
-        deadline - cpu->master_cycles < budget))
+    if (!NmiDisplayDeadlineFits(cpu, budget))
         return false;
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    return phase < 1364u && (!current || current == cpu->master_cycles) &&
+    return Lufia2RuntimeRefreshAligned(cpu) &&
         NmiScrollRangeQuiet(entry);
 }
 
-static RecompReturn ActorBridgeTimedNmiScroll(CpuState *cpu, bool tilemaps_only) {
+RecompReturn Lufia2TimedNmiScroll(CpuState *cpu, bool tilemaps_only) {
     const uint32_t entry = tilemaps_only ? 0x8087fcu : 0x8087a7u;
     NmiScrollClock clock = {0};
     if (!NmiScrollClockSupported(cpu, tilemaps_only, &clock)) {
         const uint32_t original = (uint32_t)cpu->PB << 16 | (entry & 0xffffu);
         return interp_tier_dispatch_tail(cpu, original, original, cpu->S, cpu->host_return_valid);
     }
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
     const Lufia2Memory memory = {Lufia2NmiClockRead, Lufia2NmiClockWrite, &clock.span, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = tilemaps_only
         ? Lufia2NmiTilemapUploads(&memory, &state)
         : Lufia2NmiScrollAndUploads(&memory, &state);
@@ -157,6 +234,7 @@ static RecompReturn ActorBridgeTimedNmiScroll(CpuState *cpu, bool tilemaps_only)
     assert(result.flow == LUFIA2_EXECUTION_RETURNED &&
         result.pc == (tilemaps_only ? 0x80882du : 0x8087fbu));
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
+#endif
