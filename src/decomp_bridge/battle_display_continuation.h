@@ -1,0 +1,31 @@
+#ifndef LUFIA2_BATTLE_DISPLAY_CONTINUATION_H
+#define LUFIA2_BATTLE_DISPLAY_CONTINUATION_H
+
+#include "cpu_state.h"
+#include "snes/interp_bridge.h"
+#include "snes/interp816.h"
+
+typedef bool (*BattleDisplayChild)(CpuState *, uint32_t *, long *, long,
+    uint64_t *, uint64_t *, int *);
+
+typedef struct BattleDisplayChildren {
+    BattleDisplayChild resume_effect;
+    BattleDisplayChild run_effect_tail;
+    BattleDisplayChild queue_rows;
+    bool (*frame_upkeep)(CpuState *, uint32_t *, long *, long,
+        uint64_t *, uint64_t *, int *, uint16_t, uint32_t, uint8_t);
+    int (*second_upload)(Interp816 *, uint32_t, uint8_t);
+    bool (*counter_wait_owned)(uint32_t, InterpPreOpcodeHook);
+} BattleDisplayChildren;
+
+bool Lufia2ResumeBattleEffectDisplayCommand(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    const BattleDisplayChildren *children);
+bool Lufia2ResumeBattleDisplayMode(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    const BattleDisplayChildren *children);
+bool Lufia2RunBattleDisplayCleanupWait(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    const BattleDisplayChildren *children);
+
+#endif

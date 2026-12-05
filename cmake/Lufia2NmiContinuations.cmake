@@ -5871,6 +5871,7 @@ void Lufia2DecompNmiInstallTickHook(void) {
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/direct_rom_tail.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_install_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_graphics_continuation.c"
+                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_display_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_reload_presentation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_actor_continuation.c")
                                         if(_scene_rebuild_spans)
