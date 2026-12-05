@@ -1,10 +1,14 @@
+#include "menu_text_position_spans.h"
+
+#include "native_span_support.h"
+
 static int FinishWorldMenuIdle(Interp816 *registers, CpuState *cpu, unsigned cycles, bool can_return,
-                                  uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+    uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
     if (registers->pc != 0x9b2fu || !can_return)
         return cycles;
 
     Lufia2SpanNearReturn(registers, cpu, 0x869b2fu);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         *tail_steps = 0;
     else
         *tail_steps += *tail_steps < 0 ? -1 : 1;
@@ -12,13 +16,13 @@ static int FinishWorldMenuIdle(Interp816 *registers, CpuState *cpu, unsigned cyc
     return cycles + 6u;
 }
 
-static int Lufia2DecompRunWorldMenuIdle(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-                                   uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
+int Lufia2DecompRunWorldMenuIdle(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
+     uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
     const uint32_t bank = (uint32_t)registers->db << 16;
     if (pc != 0x869adbu || opcode != 0xa5u || registers->e || !registers->mf || registers->dp ||
         !Lufia2DecompIsWramByte(bank | 0x09e1u) ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 20u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 20u)
         return 0;
 
     unsigned offset;
@@ -28,14 +32,14 @@ static int Lufia2DecompRunWorldMenuIdle(Interp816 *registers, CpuState *cpu, uin
         return 0;
 
     const bool can_return = registers->sp >= 0x1f00u && registers->sp <= 0x1ffdu &&
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) >= 26u &&
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) >= 26u &&
         offset + 0x54u < cart->romSize && cart->rom[offset + 0x54u] == 0x60u;
 
     Lufia2SpanFetch(registers, pc, 2u, false);
     const uint8_t input = registers->read(registers->mem, 0x46u);
     Lufia2DecompApplyOperand(registers, 0xa9u, input, true);
     Lufia2SpanAccountInstruction(cpu, 3u);
-    long progress = dynamic_epoch != s_interp_dynamic_progress_epoch ? 1 : 0;
+    long progress = Lufia2SpanReadProgressChanged(dynamic_epoch) ? 1 : 0;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     Lufia2SpanFetch(registers, pc + 2u, 2u, true);
@@ -56,7 +60,7 @@ static int Lufia2DecompRunWorldMenuIdle(Interp816 *registers, CpuState *cpu, uin
     const uint8_t menu_open = registers->read(registers->mem, bank | 0x09e1u);
     Lufia2DecompApplyOperand(registers, 0xa9u, menu_open, true);
     Lufia2SpanAccountInstruction(cpu, 4u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 4;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
@@ -74,7 +78,7 @@ static int Lufia2DecompRunWorldMenuIdle(Interp816 *registers, CpuState *cpu, uin
     const uint8_t blocked = registers->read(registers->mem, bank | 0x09e0u);
     Lufia2DecompApplyOperand(registers, 0xa9u, blocked, true);
     Lufia2SpanAccountInstruction(cpu, 4u);
-    if (dynamic_epoch != s_interp_dynamic_progress_epoch)
+    if (Lufia2SpanReadProgressChanged(dynamic_epoch))
         progress = 6;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 

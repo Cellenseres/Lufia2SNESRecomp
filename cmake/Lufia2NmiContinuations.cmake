@@ -2280,22 +2280,21 @@ function(lufia2_add_nmi_continuations target core_root)
                         "            if (bounce_ok && has_body && !Lufia2DecompNeedsTimedCall(pc_before, target, &in)) {"
                         _text "${_text}")
                     string(PREPEND _text
-                        "#include \"interp816.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE 1\n#include \"decomp_bridge/render_prep.h\"\n#include \"decomp_bridge/inventory_span_dispatch.h\"\n#include \"decomp_bridge/menu_buffer_operations.h\"\n#include \"decomp_bridge/sprite_slot_operations.h\"\n#include \"decomp_bridge/spell_record_spans.h\"\n")
+                        "#include \"interp816.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE 1\n#include \"decomp_bridge/render_prep.h\"\n#include \"decomp_bridge/inventory_span_dispatch.h\"\n#include \"decomp_bridge/menu_buffer_operations.h\"\n#include \"decomp_bridge/sprite_slot_operations.h\"\n#include \"decomp_bridge/menu_text_position_spans.h\"\n#include \"decomp_bridge/spell_record_spans.h\"\n")
                     list(APPEND _result
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/inventory_span_dispatch.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_buffer_operations.c"
-                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/sprite_slot_operations.c")
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/sprite_slot_operations.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_text_position_spans.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/world_menu_idle_span.c")
                     string(APPEND _timing_suffix
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/effect_slot_cursor_opcode.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/sprite_oam_rotate_span.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/rom_wram_move_span.inc\"\n"
-                        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/world_menu_idle_span.inc\"\n"
                         "#define LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS 1\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_status_icon_span.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_span_clock.inc\"\n"
-                        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_mark_span.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_action_result_fill_span.inc\"\n"
-                        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_cursor_correct_span.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_display_spans.h\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_cursor_spans.h\"\n")
                     if(_continuation_table)
@@ -2307,7 +2306,7 @@ function(lufia2_add_nmi_continuations target core_root)
                             "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2RunNativeContinuation(Interp816 *, CpuState *, uint32_t, uint64_t, uint64_t, bool, unsigned, long *);\nstatic bool Lufia2FindNativeOpcode(const CpuState *, uint32_t, uint8_t *);\nint Lufia2RunCompiledInstruction(Interp816 *, uint8_t);\n")
                     endif()
                     string(PREPEND _text
-                        "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *, CpuState *, uint32_t, uint8_t, bool);\nstatic int Lufia2DecompRunBackwardByteCopy(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);\nstatic int Lufia2DecompRunBattleStatusIcon(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);\nstatic int Lufia2DecompRunWorldMenuIdle(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);\nstatic int Lufia2DecompRunForwardBlockMove(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long, long *);\nstatic int Lufia2DecompRunMenuMark(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, unsigned, long *);\nstatic int Lufia2DecompRunBattleActionResultFill(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, unsigned, long *);\nstatic int Lufia2DecompRunMenuCursorCorrect(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, unsigned, long *);\nstatic int Lufia2DecompRunBank82Span(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, unsigned, long *);\n")
+                        "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *, CpuState *, uint32_t, uint8_t, bool);\nstatic int Lufia2DecompRunBackwardByteCopy(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);\nstatic int Lufia2DecompRunBattleStatusIcon(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);\nstatic int Lufia2DecompRunForwardBlockMove(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long, long *);\nstatic int Lufia2DecompRunBattleActionResultFill(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, unsigned, long *);\n")
                     string(APPEND _native_opcode
                         "        if (!_cyc && (pc_before >> 16) == 0x85u && ((pc_before >= 0x85ae74u && pc_before <= 0x85ae92u) || pc_before == 0x85ae68u || pc_before == 0x85ade1u || pc_before == 0x85ae94u || pc_before == 0x85aeb0u || pc_before == 0x85a76du) && !n_stop &&\n"
                         "            !trace && !dtrace && !wlog_state_sync && !s_interp_pctrace &&\n"
@@ -5889,10 +5888,6 @@ void Lufia2DecompNmiInstallTickHook(void) {
         if (stop_on_rti && op == 0x40) {
 ]=] _text "${_text}")
                 string(PREPEND _text "#include \"decomp_bridge/nmi_resume.h\"\n")
-            endif()
-            if(_manifest_calls)
-                string(APPEND _timing_suffix
-                    "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/bank82_span_dispatch.inc\"\n")
             endif()
             if(_continuation_table AND _frame_returns AND
                "LUFIA2_HAVE_NATIVE_NMI_ENTRY=1" IN_LIST _definitions)
