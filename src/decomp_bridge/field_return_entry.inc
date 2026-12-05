@@ -9,6 +9,7 @@
 #include "battle_command_continuation.h"
 #include "battle_display_continuation.h"
 #include "battle_result_continuation.h"
+#include "battle_round_outcome.h"
 #include "battle_script_steps.h"
 #include "field_fade_continuation.h"
 #include "field_contact_continuation.h"
@@ -7649,66 +7650,6 @@ static bool RunDirectBattlePreparedCommandBoundary(CpuState *cpu, uint32_t *pc, 
     return true;
 }
 
-static bool ResumeDirectBattleFrameStatusIcons(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint16_t stack = cpu->S;
-    if (*pc != 0x85ec81u || stack < 0x1f08u || stack > 0x1ffcu ||
-        !RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, 0x22u, 0x85919cu))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    if (*pc != 0x85919cu || cpu->S + 3u != stack ||
-        !RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, 0x22u, 0x858850u))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result) ||
-        RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-            result, 0x858850u, 0x858905u))
-        return true;
-    if (*pc != 0x8588f1u || cpu->S + 6u != stack ||
-        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x85919fu ||
-        !RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, 0x6bu, 0u))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    if (*pc != 0x8591a0u || cpu->S + 3u != stack ||
-        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x85ec84u ||
-        !RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, 0x6bu, 0u))
-        return false;
-    return FinishDirectWait(cpu, *pc, *steps, cap, result);
-}
-
-static bool ResumeDirectBattleActionFinishWait(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint16_t stack = cpu->S;
-    const uint32_t saved_return = *pc + 3u;
-    const uint8_t data_bank = cpu->DB;
-    if (!RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, 0x22u, 0x85ec81u))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result) ||
-        ResumeDirectBattleFrameUpkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-            result, stack - 3u, saved_return, data_bank))
-        return true;
-    while (*pc == 0x85ec94u || *pc == 0x85ec96u || *pc == 0x85ec98u) {
-        if (!RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2NativeCounterWaitHookOwned))
-            return false;
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-    }
-    return false;
-}
-
-static bool DirectBattleVictoryMusicSite(uint32_t site) {
-    return (site >= 0x8093feu && site <= 0x80953au) ||
-        (site >= 0x809911u && site <= 0x8099b1u) ||
-        (site >= 0x8099fdu && site <= 0x809a33u);
-}
-
 #if defined(LUFIA2_HAVE_DIRECT_MUSIC_CACHE_SPANS)
 static int RunDirectBattleMusicCacheSpan(Interp816 *registers, CpuState *cpu, uint32_t site,
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned room, long *steps) {
@@ -7724,240 +7665,6 @@ static int RunDirectBattleMusicCacheSpan(Interp816 *registers, CpuState *cpu, ui
     return cycles;
 }
 #endif
-
-static bool ContinueDirectBattleVictoryMusic(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    static const struct { uint32_t site, target; uint8_t frame_size; } calls[] = {
-        {0x80940eu, 0x8099fdu, 2u}, {0x809411u, 0x809a0au, 2u},
-        {0x809425u, 0x8095d2u, 3u}, {0x80943bu, 0x808e9du, 3u},
-        {0x809479u, 0x8099fdu, 2u}, {0x80947cu, 0x809a0au, 2u},
-        {0x809514u, 0x809911u, 3u}, {0x80951au, 0x8099fdu, 2u},
-        {0x80951du, 0x809a0au, 2u}, {0x8099aeu, 0x809a0au, 2u},
-    };
-    if (*pc != 0x809a0fu || cpu->S != 0x1fc8u || cpu->PB != 0x80u ||
-        cpu->DB != 0x80u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
-        cpu->ram[0x1fcau] != 0x36u || cpu->ram[0x1fcbu] != 0x95u ||
-        Lufia2DecompStackLongReturn(cpu->ram + 0x1fcfu) != 0x809424u ||
-        Lufia2DecompStackLongReturn(cpu->ram + 0x1fdcu) != 0x818903u)
-        return false;
-    while (DirectBattleVictoryMusicSite(*pc)) {
-        const uint32_t site = *pc;
-        if (cpu->PB != 0x80u || cpu->S < 0x1fb0u || cpu->S > 0x1fdbu)
-            return false;
-        if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompSoundBoundaryHookOwned)) {
-            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-                return true;
-            continue;
-        }
-        if (!DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
-            return false;
-        Interp816 registers = DirectFieldRegisters(cpu, site);
-        registers.write_word = bridge_bus_write_word;
-        uint8_t opcode;
-        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
-            opcode == 0x40u || opcode == 0xfcu || opcode == 0x6cu || opcode == 0x7cu || opcode == 0xdcu)
-            return false;
-        if (opcode == 0x20u || opcode == 0x22u) {
-            unsigned index = 0u;
-            while (index < sizeof calls / sizeof calls[0] && calls[index].site != site)
-                ++index;
-            if (index == sizeof calls / sizeof calls[0])
-                return false;
-            const DirectFieldCallFlow child = RunDirectFieldCall(cpu, pc, calls[index].target,
-                calls[index].frame_size, steps, cap, write_epoch, dynamic_epoch, result,
-                Lufia2DecompRunRomCall);
-            if (child == DIRECT_FIELD_CALL_NEXT)
-                cpu->PB = 0x80u;
-            if (child == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
-                return true;
-            if (child != DIRECT_FIELD_CALL_NEXT && child != DIRECT_FIELD_CALL_HANDOFF)
-                return false;
-            continue;
-        }
-        if (opcode == 0x60u || opcode == 0x6bu) {
-            const unsigned size = opcode == 0x60u ? 2u : 3u;
-            if (cpu->S + size > 0x1fdeu || interp_owner_crossed(cpu->S + size))
-                return false;
-            const uint8_t *saved = cpu->ram + cpu->S + 1u;
-            const uint32_t bank = opcode == 0x60u ? 0x800000u : (uint32_t)saved[2] << 16;
-            const uint32_t landing = bank | (uint16_t)((saved[0] | (uint16_t)saved[1] << 8) + 1u);
-            if (!DirectBattleVictoryMusicSite(landing) &&
-                !(landing == 0x818904u && cpu->S == 0x1fdbu))
-                return false;
-        }
-        DirectAccountedSpan span = NULL;
-#if defined(LUFIA2_HAVE_DIRECT_MUSIC_CACHE_SPANS)
-        if (site == 0x8094b0u || site == 0x8094deu)
-            span = RunDirectBattleMusicCacheSpan;
-#endif
-        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
-            write_epoch, dynamic_epoch, span);
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-    }
-    return false;
-}
-
-static bool ContinueDirectBattleResultSetup(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    for (;;) {
-        const uint32_t site = *pc;
-        if ((site != 0x81b0bfu && site != 0x81b0c2u &&
-             (site < 0x8188d5u || site >= 0x8188fau) && site != 0x8188feu) ||
-            cpu->PB != 0x81u || !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
-            return false;
-        if (site == 0x8188e9u &&
-            RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                Lufia2DecompBattleTilemapHookOwned)) {
-            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-                return true;
-            continue;
-        }
-        Interp816 registers = DirectFieldRegisters(cpu, site);
-        registers.write_word = bridge_bus_write_word;
-        uint8_t opcode;
-        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
-            opcode == 0x20u || opcode == 0x22u || opcode == 0x40u || opcode == 0x60u ||
-            opcode == 0x6bu || opcode == 0xfcu || opcode == 0x6cu || opcode == 0x7cu || opcode == 0xdcu)
-            return false;
-        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
-            write_epoch, dynamic_epoch, NULL);
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-    }
-}
-
-static bool ResumeDirectBattleRoundOutcome(CpuState *cpu, uint32_t *pc, long *steps,
-    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint16_t stack = cpu->S;
-    const long cap = interp_step_cap();
-    if (*pc != 0x81b0bbu || !cpu->ram || stack != 0x1fd0u ||
-        cpu->PB != 0x81u || cpu->DB != 0x97u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D || cpu->_flag_D ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x81b088u ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 4u) != 0x81a966u)
-        return false;
-    const DirectFieldCallFlow outcome = RunDirectFieldCall(cpu, pc, 0x8593b7u, 3u,
-        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
-    if (outcome == DIRECT_FIELD_CALL_NEXT && *pc == 0x81b0bfu)
-        cpu->PB = 0x81u;
-    if (outcome == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    if (outcome != DIRECT_FIELD_CALL_NEXT || *pc != 0x81b0bfu || cpu->S != stack)
-        return false;
-    if (ContinueDirectBattleResultSetup(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-        return true;
-    if (*pc != 0x8188fau || cpu->S != 0x1fdeu || cpu->DB != 0x81u)
-        return false;
-    const DirectFieldCallFlow transition = RunDirectFieldCall(cpu, pc, 0x85e7bcu, 3u,
-        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
-    if (transition == DIRECT_FIELD_CALL_NEXT && *pc == 0x8188feu)
-        cpu->PB = 0x81u;
-    if (transition == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    if (transition != DIRECT_FIELD_CALL_NEXT || *pc != 0x8188feu || cpu->S != 0x1fdeu)
-        return false;
-    if (ContinueDirectBattleResultSetup(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-        return true;
-    if (*pc != 0x818900u || cpu->S != 0x1fdeu)
-        return false;
-    const DirectFieldCallFlow music = RunDirectFieldCall(cpu, pc, 0x8093feu, 3u,
-        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
-    if (music == DIRECT_FIELD_CALL_NEXT && *pc == 0x818904u)
-        cpu->PB = 0x81u;
-    if (music == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    if (music == DIRECT_FIELD_CALL_HANDOFF &&
-        ContinueDirectBattleVictoryMusic(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-        return true;
-    if (*pc != 0x818904u || cpu->S != 0x1fdeu)
-        return false;
-    const DirectFieldCallFlow results = RunDirectFieldCall(cpu, pc, 0x81d9e1u, 2u,
-        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
-    if (results == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    if (results != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x81d9e1u || cpu->S != 0x1fdcu ||
-        cpu->PB != 0x81u || cpu->DB != 0x81u || cpu->ram[0x1fddu] != 0x06u ||
-        cpu->ram[0x1fdeu] != 0x89u)
-        return false;
-    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, result, 0x81d9e1u, 0x81d9f4u))
-        return true;
-    return *pc == 0x81d9f4u && cpu->S == 0x1fdbu &&
-        ResumeDirectBattleActionFinishWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
-}
-
-static bool ResumeDirectBattleActionFinish(CpuState *cpu, uint32_t *pc, long *steps,
-    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint16_t stack = cpu->S;
-    const long cap = interp_step_cap();
-    if (!cpu->ram || stack != 0x1fcdu || cpu->PB != 0x81u || cpu->DB != 0x97u ||
-        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x81b0a1u ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 4u) != 0x81b088u)
-        return false;
-
-    if (*pc == 0x81b196u) {
-        if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
-                write_epoch, dynamic_epoch, result, 0x81b196u, 0x81b198u))
-            return true;
-        if (*pc != 0x81b198u || cpu->m_flag)
-            return false;
-        const DirectFieldCallFlow status = RunDirectFieldCall(cpu, pc, 0x859bdau, 3u,
-            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
-        if (status == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-        if (status == DIRECT_FIELD_CALL_HANDOFF && (*pc == 0x85ecdbu || *pc == 0x85ecefu) &&
-            cpu->S + 6u == stack &&
-            Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) == 0x859bddu) {
-            if (RunDirectBattleQueueRows(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-                return true;
-            if (*pc != 0x85ecefu ||
-                !RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
-                    write_epoch, dynamic_epoch, 0x6bu, 0u))
-                return false;
-            if (FinishDirectWait(cpu, *pc, *steps, cap, result) ||
-                RunDirectMapGraphicsInstructions(cpu, pc, steps, cap,
-                    write_epoch, dynamic_epoch, result, 0x859bdeu, 0x859bf0u))
-                return true;
-            if (*pc != 0x859bf0u || cpu->S + 3u != stack ||
-                Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x81b19bu ||
-                !RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
-                    write_epoch, dynamic_epoch, 0x6bu, 0u))
-                return false;
-        }
-        if (*pc != 0x81b19cu || cpu->S != stack)
-            return false;
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result) ||
-            RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                result, 0x81b19cu, 0x81b19eu))
-            return true;
-        return *pc == 0x81b19eu && cpu->m_flag &&
-            ResumeDirectBattleActionFinishWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
-    }
-
-    if (*pc != 0x81b1a2u || !RunDirectBattlePreparedCommandBoundary(cpu, pc, steps, cap,
-            write_epoch, dynamic_epoch, 0x6bu, 0u))
-        return false;
-    if (FinishDirectWait(cpu, *pc, *steps, cap, result) ||
-        RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-            result, 0x81b0a2u, 0x81b0adu))
-        return true;
-    if (*pc != 0x81b0adu || cpu->S != stack + 3u)
-        return false;
-    const DirectFieldCallFlow render = RunDirectFieldCall(cpu, pc, 0x858a39u, 3u,
-        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
-    if (render == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
-        return true;
-    if (render != DIRECT_FIELD_CALL_NEXT || *pc != 0x81b0b1u)
-        return false;
-    if (RunDirectMapGraphicsInstructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-            result, 0x81b0b1u, 0x81b0b7u))
-        return true;
-    return *pc == 0x81b0b7u && cpu->S == stack + 3u &&
-        ResumeDirectBattleActionFinishWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
-}
 
 #if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
 static bool ResumeDirectBattleDisplayCommandEntry(CpuState *cpu, uint32_t *pc, long *steps,
@@ -8193,6 +7900,11 @@ static const BattleResultHost battle_result_host = {
     .run_queue_rows = RunDirectBattleQueueRows,
     .resume_upkeep = ResumeDirectBattleFrameUpkeep,
     .run_command_boundary = RunDirectBattlePreparedCommandBoundary,
+    .sound_hook_owned = Lufia2DecompSoundBoundaryHookOwned,
+    .tilemap_hook_owned = Lufia2DecompBattleTilemapHookOwned,
+#if defined(LUFIA2_HAVE_DIRECT_MUSIC_CACHE_SPANS)
+    .music_cache_span = RunDirectBattleMusicCacheSpan,
+#endif
 };
 
 #endif
@@ -9536,7 +9248,7 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT) && defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && \
     defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
     if (entry == 0x85ec9au && *pc == 0x81b0bbu) {
-        if (ResumeDirectBattleRoundOutcome(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        if (Lufia2ResumeBattleRoundOutcome(&battle_result_host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
         if (*pc == 0x81b0c1u && Lufia2ResumeBattleCommandPhase(&battle_command_runtime, cpu, pc, steps,
                 write_epoch, dynamic_epoch, result))
@@ -9546,7 +9258,7 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
             return true;
     }
     if (entry == 0x85ec9au && (*pc == 0x81b196u || *pc == 0x81b1a2u) &&
-        ResumeDirectBattleActionFinish(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        Lufia2ResumeBattleActionFinish(&battle_result_host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
 #if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
     if (entry == 0x85ec9au && *pc == 0x81958fu &&
@@ -10682,7 +10394,7 @@ static bool ResumeDirectBattleFrameUpkeep(CpuState *cpu, uint32_t *pc, long *ste
         if (site == 0x85ec81u && data_bank == 0x81u &&
             (return_address == 0x8195c1u || return_address == 0x8195f5u ||
              return_address == 0x819601u || return_address == 0x819633u)) {
-            if (ResumeDirectBattleFrameStatusIcons(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            if (Lufia2ResumeBattleFrameStatusIcons(&battle_result_host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;
             if (*pc == 0x85ec85u)
                 continue;

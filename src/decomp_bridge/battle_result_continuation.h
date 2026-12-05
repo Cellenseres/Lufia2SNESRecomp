@@ -9,6 +9,9 @@ typedef struct BattleResultHost {
         int *, uint16_t, uint32_t, uint8_t);
     bool (*run_command_boundary)(CpuState *, uint32_t *, long *, long, uint64_t *, uint64_t *,
         uint8_t, uint32_t);
+    bool (*sound_hook_owned)(uint32_t, InterpPreOpcodeHook);
+    bool (*tilemap_hook_owned)(uint32_t, InterpPreOpcodeHook);
+    DirectAccountedSpan music_cache_span;
 } BattleResultHost;
 
 static inline bool Lufia2BattleResultEntry(uint32_t pc) {
