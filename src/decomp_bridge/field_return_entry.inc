@@ -8,6 +8,7 @@
 #include "map_graphics_continuation.h"
 #include "map_reload_presentation.h"
 #include "menu_frame_continuation.h"
+#include "menu_status_continuation.h"
 #include "field_scene_hooks.h"
 #include "scene_actor_continuation.h"
 #if defined(LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS)
@@ -12571,86 +12572,21 @@ static bool EquipmentListDrawHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return (pc == 0x82a3b4u || pc == 0x82a3f0u) && hook == Lufia2DecompEquipmentListDraw;
 }
 
-static int RunDirectStatusLayerSpan(Interp816 *registers, CpuState *cpu, uint32_t site,
-    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned room, long *steps) {
-#if defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
-    if (site >= 0x808878u && site <= 0x808e15u) {
-        const int cycles = Lufia2RunMenuWindowStringBatch(registers, cpu, site, opcode,
-            dynamic_epoch, write_epoch, room, steps);
-        if (cycles)
-            return cycles;
-    }
-#endif
-    if (Lufia2DecompIsInventorySpritePc(site)) {
-        const int cycles = Lufia2DecompRunInventorySpriteSpan(registers, cpu, site, opcode,
-            dynamic_epoch, write_epoch, room, steps);
-        if (cycles)
-            return cycles;
-    }
-    return Lufia2RunNativeContinuation(registers, cpu, site, dynamic_epoch, write_epoch,
-        true, room, steps);
-}
-
 static bool ResumeDirectStatusLayer(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if (cpu->PB != 0x82u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
-        return false;
-    while (!FinishDirectWait(cpu, *pc, *steps, cap, result)) {
-        const uint32_t site = *pc;
-        const bool portrait = site == 0x8283b4u || (site >= 0x82b7d8u && site <= 0x82b7e4u) ||
-            (site >= 0x829f0cu && site < 0x829f6fu) ||
-            (site >= 0x829214u && site < 0x82922du) ||
-            (site >= 0x868d47u && site < 0x868dbbu);
-        const bool status = (site >= 0x82a318u && site < 0x82a432u) ||
-            (site >= 0x828028u && site < 0x828044u) ||
-            (site >= 0x829971u && site < 0x82999bu) ||
-            (site >= 0x82f703u && site < 0x82f9f0u) ||
-            (site >= 0x81f194u && site <= 0x81f2e6u) ||
-            (site >= 0x8294c0u && site <= 0x82950du);
-        const bool text = site >= 0x808878u && site <= 0x808e15u;
-        bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = NULL;
-        if (site == 0x81f194u || site == 0x81f19du)
-            owns_hook = Lufia2DecompItemRecordHookOwned;
-        if (site == 0x82a3b4u || site == 0x82a3f0u)
-            owns_hook = EquipmentListDrawHookOwned;
+    static const MenuStatusHost host = {
+        .boundary_ready = DirectFieldBoundaryReadyWithHook,
+        .has_hook = SchedulerWaitHasHook,
+        .number_hook = MenuWindowNumberHookOwned,
+        .item_hook = Lufia2DecompItemRecordHookOwned,
+        .equipment_hook = EquipmentListDrawHookOwned,
+        .write_word = bridge_bus_write_word,
 #if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
-        if (site == 0x82803du)
-            owns_hook = PalettePanelDispatchHookOwned;
+        .palette_hook = PalettePanelDispatchHookOwned,
+        .correct_palette_sound = Lufia2SoundMenuCorrectTarget,
 #endif
-        if ((!portrait && !status && !text) ||
-            !DirectFieldBoundaryReadyWithHook(cpu, site, 1u, *steps, cap, owns_hook))
-            return false;
-#if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
-        if (site == 0x82803du && SchedulerWaitHasHook(site, PalettePanelDispatchHookOwned))
-            Lufia2SoundMenuCorrectTarget(cpu, site);
-#endif
-        if (owns_hook == Lufia2DecompItemRecordHookOwned &&
-            RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, owns_hook))
-            continue;
-        if (site == 0x808922u && RunDirectFieldHook(cpu, pc, steps, write_epoch,
-                dynamic_epoch, MenuWindowNumberHookOwned))
-            continue;
-        Interp816 registers = DirectFieldRegisters(cpu, site);
-        registers.write_word = bridge_bus_write_word;
-        uint8_t opcode;
-        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
-            opcode == 0x40u || opcode == 0xfcu ||
-            (opcode == 0x60u && (cpu->S > 0x1ffdu || interp_owner_crossed(cpu->S + 2u))) ||
-            (opcode == 0x6bu && (cpu->S > 0x1ffcu || interp_owner_crossed(cpu->S + 3u))))
-            return false;
-        if (owns_hook == EquipmentListDrawHookOwned &&
-            SchedulerWaitHasHook(site, EquipmentListDrawHookOwned)) {
-            if (*steps < 0 || cap - *steps < 16 || s_interp_continuous_read_epoch > UINT64_MAX - 16u)
-                return false;
-            if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, EquipmentListDrawHookOwned))
-                continue;
-            registers = DirectFieldRegisters(cpu, site);
-            registers.write_word = bridge_bus_write_word;
-        }
-        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap, write_epoch,
-            dynamic_epoch, RunDirectStatusLayerSpan);
-    }
-    return true;
+    };
+    return Lufia2ResumeMenuStatusLayer(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, &host);
 }
 
 static bool ResumeDirectMenuWindowString(CpuState *cpu, uint32_t *pc, long *steps,

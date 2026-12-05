@@ -2,6 +2,7 @@
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "frame_return_host.h"
+#include "menu_display_opcode.h"
 #include "native_rom_control.h"
 
 static bool ReadMenuDisplayOpcode(CpuState *cpu, uint32_t site, long steps, long cap,
@@ -10,14 +11,7 @@ static bool ReadMenuDisplayOpcode(CpuState *cpu, uint32_t site, long steps, long
         cpu->S < min_stack || cpu->S > max_stack ||
         !lufia2_direct_continuation_runtime.read_accounted_opcode(cpu, site, registers, opcode))
         return false;
-    if (*opcode == 0xfcu || *opcode == 0x40u)
-        return false;
-    if (*opcode == 0x60u || *opcode == 0x6bu) {
-        const unsigned returned_stack = cpu->S + (*opcode == 0x60u ? 2u : 3u);
-        return returned_stack <= max_stack &&
-            !lufia2_direct_continuation_runtime.owner_crossed((uint16_t)returned_stack);
-    }
-    return true;
+    return MenuDisplayOpcodeAllowed(cpu, *opcode, max_stack);
 }
 
 bool Lufia2ResumeMenuSpriteFrame(CpuState *cpu, uint32_t *pc, long *steps,
