@@ -6055,6 +6055,7 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                                                 APPEND PROPERTY COMPILE_DEFINITIONS LUFIA2_HAVE_DIRECT_SCENE_REBUILD_FLAGS=1)
                                         endif()
                                     endif()
+                                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_slot_traversal.c")
                                     if(_scene_slot_reset_steps AND _scene_claim_steps)
                                         string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_SCENE_ACTOR_RESET 1\n")
                                     endif()
