@@ -5867,6 +5867,7 @@ void Lufia2DecompNmiInstallTickHook(void) {
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_status_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_reload_presentation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_map_reload.c"
+                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/save_and_name_menu.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_actor_continuation.c")
                                         if(_scene_rebuild_spans)
                                             set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_actor_continuation.c"
