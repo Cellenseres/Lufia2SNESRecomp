@@ -5863,6 +5863,7 @@ void Lufia2DecompNmiInstallTickHook(void) {
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_install_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_graphics_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_display_continuation.c"
+                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_target_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_frame_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_status_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_reload_presentation.c"

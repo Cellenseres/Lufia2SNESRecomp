@@ -1,6 +1,7 @@
 #include "battle_display_continuation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "battle_counter_continuation.h"
 #include "boundary_opcode.h"
 #include "direct_continuation_runtime.h"
 #include "native_rom_control.h"
@@ -23,14 +24,9 @@ static bool RunDisplayBoundary(CpuState *cpu, uint32_t *pc, long *steps,
 
 static bool FinishBattleDisplayWait(CpuState *cpu, uint32_t *pc, long *steps, long cap,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result, const BattleDisplayChildren *children) {
-    while (*pc == 0x85ec94u || *pc == 0x85ec96u || *pc == 0x85ec98u) {
-        if (lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result))
-            return true;
-        if (!lufia2_direct_continuation_runtime.run_hook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                children->counter_wait_owned))
-            break;
-    }
-    return lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result);
+    return RunBattleCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+               children->counter_wait_owned) ||
+           lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result);
 }
 
 bool Lufia2ResumeBattleEffectDisplayCommand(CpuState *cpu, uint32_t *pc, long *steps,
