@@ -33,6 +33,7 @@ typedef struct DirectContinuationRuntime {
     bool (*find_opcode)(const CpuState *, uint32_t, uint8_t *);
     int (*run_continuation)(Interp816 *, CpuState *, uint32_t,
         uint64_t, uint64_t, bool, unsigned, long *);
+    bool (*read_accounted_opcode)(CpuState *, uint32_t, Interp816 *, uint8_t *);
 } DirectContinuationRuntime;
 
 extern const DirectContinuationRuntime lufia2_direct_continuation_runtime;

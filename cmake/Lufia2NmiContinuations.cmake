@@ -5814,6 +5814,7 @@ function(lufia2_add_nmi_continuations target core_root)
                                         list(APPEND _result
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/direct_rom_tail.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_install_continuation.c"
+                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_graphics_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_actor_continuation.c")
                                         if(_scene_rebuild_spans)
                                             set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_actor_continuation.c"
