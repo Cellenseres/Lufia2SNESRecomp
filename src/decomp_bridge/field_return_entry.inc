@@ -5667,137 +5667,7 @@ static bool ReadDirectAccountedOpcode(CpuState *cpu, uint32_t pc,
 
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN) && defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE) && \
     !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
-static bool DirectBattleRefreshTurnSite(uint32_t site) {
-    return (site >= 0x819968u && site <= 0x819975u) ||
-        (site >= 0x81dee9u && site <= 0x81def3u) ||
-        (site >= 0x81e2afu && site <= 0x81e2c6u) ||
-        (site >= 0x81e308u && site <= 0x81e38eu) ||
-        (site >= 0x81e593u && site <= 0x81e807u) ||
-        (site >= 0x81e835u && site <= 0x81e847u) ||
-        (site >= 0x80834cu && site <= 0x80844fu) ||
-        (site >= 0x8591a1u && site <= 0x8591dfu) ||
-        (site >= 0x859dd4u && site <= 0x859e04u) ||
-        (site >= 0x85ecdbu && site <= 0x85ecefu);
-}
-
-static bool DirectBattleRefreshTurnCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
-    static const struct {
-        uint32_t site;
-        uint32_t target;
-    } calls[] = {
-        {0x819969u, 0x81dee9u}, {0x81996cu, 0x859dd4u}, {0x819970u, 0x8591a1u},
-        {0x81deecu, 0x81e593u}, {0x81deefu, 0x81e63au},
-        {0x81e318u, 0x80834cu}, {0x81e32au, 0x808378u},
-        {0x81e5a1u, 0x81e5c1u}, {0x81e5aau, 0x81e604u}, {0x81e5bbu, 0x81e5c1u},
-        {0x81e63du, 0x81e645u}, {0x81e674u, 0x81e7d2u}, {0x81e687u, 0x81e835u},
-        {0x81e6eeu, 0x81e2afu}, {0x81e711u, 0x81e2afu}, {0x81e735u, 0x81e2afu},
-        {0x859dd6u, 0x85ecdbu}, {0x859decu, 0x85ecdbu},
-    };
-    unsigned offset;
-    const unsigned length = opcode == 0x20u ? 3u : 4u;
-    const Cart *cart = Lufia2DecompPlainRomOpcode(registers, site, opcode, length, &offset);
-    if (!cart)
-        return false;
-    const uint32_t target = cart->rom[offset + 1u] | (uint32_t)cart->rom[offset + 2u] << 8 |
-        (length == 3u ? site & 0xff0000u : (uint32_t)cart->rom[offset + 3u] << 16);
-    for (unsigned index = 0u; index < sizeof calls / sizeof calls[0]; ++index)
-        if (calls[index].site == site)
-            return calls[index].target == target;
-    return false;
-}
-
-static bool RunDirectBattleRefreshTurnSpan(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
-    uint16_t stack, uint32_t exit_site, uint32_t return_site) {
-    while (DirectBattleRefreshTurnSite(*pc)) {
-        const uint32_t site = *pc;
-        if (cpu->PB != site >> 16 || cpu->S > stack || cpu->S + 32u < stack)
-            return false;
-        bool (*owns_hook)(uint32_t, InterpPreOpcodeHook) = Lufia2DecompBattleTurnSupportHookOwned;
-        switch (site) {
-        case 0x80834cu: owns_hook = Lufia2DecompBattleMultiplyHookOwned; break;
-#if defined(LUFIA2_HAVE_NATIVE_TURN_DISPLAY_STEPS)
-        case 0x859ddau: case 0x859df0u: owns_hook = Lufia2DecompTurnDisplayRegionHookOwned; break;
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS)
-        case 0x85ecdbu: case 0x85ecdeu: case 0x85ece3u: owns_hook = Lufia2DecompBattleQueueHookOwned; break;
-#endif
-        default: break;
-        }
-        if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch, owns_hook)) {
-            if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-                return true;
-            continue;
-        }
-        uint32_t paired_target = 0u;
-        uint8_t call_frame = 3u;
-        switch (site) {
-        case 0x81e674u:
-            if (exit_site == 0x81def3u) {
-                paired_target = 0x81e7d2u;
-                call_frame = 2u;
-            }
-            break;
-        case 0x81e6eeu: case 0x81e711u: case 0x81e735u:
-            paired_target = 0x81e2afu;
-            call_frame = 2u;
-            break;
-        case 0x81e318u: paired_target = 0x80834cu; break;
-        case 0x81e32au: paired_target = 0x808378u; break;
-        default: break;
-        }
-        if (paired_target) {
-            const DirectFieldCallFlow call = RunDirectFieldCall(cpu, pc, paired_target, call_frame,
-                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
-            if (call == DIRECT_FIELD_CALL_FINISHED)
-                return true;
-            if (call != DIRECT_FIELD_CALL_DECLINED) {
-                if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-                    return true;
-                continue;
-            }
-        }
-        if (!DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
-            return false;
-        Interp816 registers = DirectFieldRegisters(cpu, site);
-        registers.write_word = bridge_bus_write_word;
-        uint8_t opcode;
-        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
-            opcode == 0x40u || opcode == 0xfcu ||
-            ((opcode == 0x20u || opcode == 0x22u) &&
-             !DirectBattleRefreshTurnCall(&registers, site, opcode)))
-            return false;
-        if (opcode == 0x60u || opcode == 0x6bu) {
-            const unsigned size = opcode == 0x60u ? 2u : 3u;
-            if (cpu->S + size > 0x1fffu || interp_owner_crossed(cpu->S + size))
-                return false;
-            const uint8_t *frame = cpu->ram + cpu->S + 1u;
-            const uint32_t bank = opcode == 0x60u ? site & 0xff0000u : (uint32_t)frame[2] << 16;
-            const uint32_t landing = bank | (uint16_t)((frame[0] | (uint16_t)frame[1] << 8) + 1u);
-            if (!DirectBattleRefreshTurnSite(landing) &&
-                !(site == exit_site && cpu->S == stack && landing == return_site))
-                return false;
-        }
-        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
-            write_epoch, dynamic_epoch, NULL);
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-    }
-    return false;
-}
-
-static bool ResumeDirectBattleRefreshTurn(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint16_t stack = cpu->S;
-    if (*pc != 0x819968u || !cpu->ram || stack < 0x1f20u || stack > 0x1ffbu ||
-        cpu->PB != 0x81u || cpu->DB != 0x81u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D || cpu->_flag_D || cpu->ram[stack + 1u] != 0xa6u ||
-        cpu->ram[stack + 2u] != 0x8au || cpu->ram[stack + 3u] != 0xa8u ||
-        cpu->ram[stack + 4u] != 0x8au)
-        return false;
-    return RunDirectBattleRefreshTurnSpan(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-        result, stack, 0x819975u, 0x818aa7u);
-}
+#include "battle_effect_presentation.h"
 
 static int RunDirectBattleEffectPopupSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned step_budget, long *step_count) {
@@ -5829,139 +5699,46 @@ static int RunDirectBattleEffectCallersSpan(Interp816 *registers, CpuState *cpu,
         step_budget, step_count, &s_lle_master_deadline);
 }
 
-static bool ResumeDirectBattlePartyTargetToggle(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint16_t stack = cpu->S;
-    if (*pc != 0x85920eu || !cpu->ram || stack < 0x1f08u || stack > 0x1ff5u ||
-        cpu->PB != 0x85u || cpu->DB != 0x81u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D || cpu->_flag_D || cpu->ram[stack + 4u] != 0x81u ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x819bbau ||
-        cpu->ram[stack + 7u] != 0xa6u || cpu->ram[stack + 8u] != 0x8au ||
-        cpu->ram[stack + 9u] != 0xa8u || cpu->ram[stack + 10u] != 0x8au)
-        return false;
-
-    while (*pc != 0x818aa7u) {
-        const uint32_t site = *pc;
-        const bool toggle = site >= 0x85920eu && site <= 0x85922cu && cpu->S == stack;
-        const bool restore = (site == 0x819bbbu && cpu->S == stack + 3u) ||
-            (site == 0x819bbcu && cpu->S == stack + 4u) ||
-            (site == 0x819bbdu && cpu->S == stack + 6u);
-        if ((!toggle && !restore) ||
-            (site == 0x85922cu && interp_owner_crossed(stack + 3u)) ||
-            (site == 0x819bbdu && interp_owner_crossed(stack + 8u)) ||
-            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
-            return false;
-        Interp816 registers = DirectFieldRegisters(cpu, site);
-        registers.write_word = bridge_bus_write_word;
-        uint8_t opcode;
-        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
-            opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu || opcode == 0x40u ||
-            (opcode == 0x6bu && site != 0x85922cu) || (opcode == 0x60u && site != 0x819bbdu))
-            return false;
-        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
-            write_epoch, dynamic_epoch, restore ? RunDirectBattleEffectCallersSpan : NULL);
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-    }
-    return false;
-}
-
-static bool ResumeDirectBattleTargetRender(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint16_t stack = cpu->S;
-    if ((*pc != 0x819b7eu && *pc != 0x819bbeu) || !cpu->ram || stack != 0x1fc4u ||
-        cpu->PB != 0x81u || cpu->DB != 0x81u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D || cpu->_flag_D || cpu->ram[stack + 1u] != 0xa6u ||
-        cpu->ram[stack + 2u] != 0x8au || cpu->ram[stack + 3u] != 0xa8u ||
-        cpu->ram[stack + 4u] != 0x8au)
-        return false;
-
-    while (!FinishDirectWait(cpu, *pc, *steps, cap, result)) {
-        const uint32_t site = *pc;
-        if (site == 0x818aa7u && cpu->S == stack + 2u) {
-            if (ResumeDirectBattleEffectCommand(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-                return true;
-            if (*pc == 0x819b7eu && cpu->S == stack)
-                continue;
-            return false;
-        }
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS) && \
-    defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
-        if (site == 0x85ec81u && cpu->S == stack - 5u) {
-            if (ResumeDirectBattleFrameUpkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                    result, stack - 5u, 0x819ba0u, cpu->DB))
-                return true;
-            if (*pc != site)
-                continue;
-            return false;
-        }
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
-        if (site == 0x85ec94u || site == 0x85ec96u || site == 0x85ec98u) {
-            if (RunDirectFieldHook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                    Lufia2NativeCounterWaitHookOwned))
-                continue;
-            return false;
-        }
-#endif
-        const bool command = (site >= 0x819b7eu && site <= 0x819b9du) ||
-            (site >= 0x819bbeu && site <= 0x819c75u);
-        const bool renderer = site >= 0x858a39u && site <= 0x858d2fu;
-        const bool tile_draw = site >= 0x81bd47u && site <= 0x81be54u;
-        const bool publish = site >= 0x81b9afu && site <= 0x81b9c6u;
-        if ((!command && !renderer && !tile_draw && !publish) ||
-            cpu->S > stack || cpu->S < stack - 32u ||
-            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
-            return false;
-        Interp816 registers = DirectFieldRegisters(cpu, site);
-        registers.write_word = bridge_bus_write_word;
-        uint8_t opcode;
-        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
-            opcode == 0x40u || opcode == 0xfcu ||
-            (opcode == 0x60u && (cpu->S + 2u > (site == 0x819c75u ? stack + 2u : stack) ||
-                interp_owner_crossed(cpu->S + 2u))) ||
-            (opcode == 0x6bu && (cpu->S + 3u > stack || interp_owner_crossed(cpu->S + 3u))))
-            return false;
-        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
-            write_epoch, dynamic_epoch, Lufia2DecompRunInventorySpriteSpan);
-    }
-    return true;
-}
-
 static int RunDirectBattleTargetStateSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned step_budget, long *step_count) {
     return Lufia2DecompRunBattleTargetStateSpan(registers, cpu, pc, opcode, dynamic_epoch, write_epoch,
         step_budget, step_count, &s_lle_master_deadline);
 }
 
-static bool ResumeDirectScriptTargetStatus(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const uint16_t stack = cpu->S;
-    if (*pc != 0x819c76u || cpu->PB != 0x81u || cpu->DB != 0x81u ||
-        !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
-        stack < 0x1f08u || stack > 0x1ffbu || interp_owner_crossed(stack + 2u) ||
-        cpu->ram[stack + 1u] != 0xa6u || cpu->ram[stack + 2u] != 0x8au ||
-        cpu->ram[stack + 3u] != 0xa8u || cpu->ram[stack + 4u] != 0x8au)
-        return false;
-    while (*pc >= 0x819c76u && *pc <= 0x819ccbu) {
-        const uint32_t site = *pc;
-        if (cpu->S > stack || (site == 0x819ccbu && cpu->S != stack) ||
-            !DirectFieldBoundaryReady(cpu, site, 1u, *steps, cap))
-            return false;
-        Interp816 registers = DirectFieldRegisters(cpu, site);
-        registers.write_word = bridge_bus_write_word;
-        uint8_t opcode;
-        if (BoundarySkipsInstruction(&registers) || !Lufia2FindNativeOpcode(cpu, site, &opcode) ||
-            opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu ||
-            (opcode == 0x60u && site != 0x819ccbu) || opcode == 0x6bu || opcode == 0x40u)
-            return false;
-        RunDirectAccountedSpan(cpu, &registers, pc, opcode, steps, cap,
-            write_epoch, dynamic_epoch, RunDirectBattleTargetStateSpan);
-        if (FinishDirectWait(cpu, *pc, *steps, cap, result))
-            return true;
-    }
-    return false;
+static const BattleEffectPresentationHost battle_effect_presentation = {
+    .run_effect_caller = RunDirectBattleEffectCallersSpan,
+    .run_target_state = RunDirectBattleTargetStateSpan,
+    .owns_turn_support = Lufia2DecompBattleTurnSupportHookOwned,
+    .owns_multiply = Lufia2DecompBattleMultiplyHookOwned,
+#if defined(LUFIA2_HAVE_NATIVE_TURN_DISPLAY_STEPS)
+    .owns_turn_display = Lufia2DecompTurnDisplayRegionHookOwned,
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS)
+    .owns_queue = Lufia2DecompBattleQueueHookOwned,
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
+    .owns_counter_wait = Lufia2NativeCounterWaitHookOwned,
+#endif
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK) && \
+    defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS)
+    .resume_effect = ResumeDirectBattleEffectCommand,
+#endif
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
+    defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT) && defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && \
+    defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
+    .resume_upkeep = ResumeDirectBattleFrameUpkeep,
+#endif
+};
+
+static bool RunDirectBattleRefreshTurnSpan(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    uint16_t stack, uint32_t exit_site, uint32_t return_site) {
+    return Lufia2RunBattleRefreshTurnSpan(&battle_effect_presentation, cpu, pc, steps, cap,
+        write_epoch, dynamic_epoch, result, stack, exit_site, return_site);
 }
+
+
+
 #endif
 
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_PREPARATION) && \
@@ -6252,7 +6029,7 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
                 if (*pc == 0x819c76u &&
-                    ResumeDirectScriptTargetStatus(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                    Lufia2ResumeBattleScriptTargetStatus(&battle_effect_presentation, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                     return true;
                 if (*pc == 0x81929eu) {
                     if (Lufia2ResumeBattleActorSpawn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
@@ -6925,7 +6702,7 @@ static const BattleCommandContinuation battle_command_runtime = {
     .owns_turn_display = Lufia2DecompTurnDisplayRegionHookOwned,
 #endif
 #if defined(LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN) && defined(LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE)
-    .is_turn_refresh_site = DirectBattleRefreshTurnSite,
+    .is_turn_refresh_site = Lufia2BattleRefreshTurnSite,
 #endif
 };
 #endif
@@ -7011,13 +6788,13 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
     defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_COMMAND_STEPS)
     if (entry == 0x85ec9au && *pc == 0x85920eu) {
         const long cap = interp_step_cap();
-        if (ResumeDirectBattlePartyTargetToggle(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        if (Lufia2ResumeBattlePartyTargetToggle(&battle_effect_presentation, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
         if (*pc == 0x818aa7u &&
             (ResumeDirectBattleEffectCommand(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result) ||
              RunDirectBattleEffectCommandTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)))
             return true;
-        if (ResumeDirectBattleTargetRender(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        if (Lufia2ResumeBattleTargetRender(&battle_effect_presentation, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
     }
 #endif
@@ -7166,10 +6943,10 @@ static bool Lufia2DecompRunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long
             Lufia2ResumeBattleActorSound(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
         if (*pc == 0x819c76u &&
-            ResumeDirectScriptTargetStatus(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            Lufia2ResumeBattleScriptTargetStatus(&battle_effect_presentation, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
         if (*pc == 0x819968u &&
-            ResumeDirectBattleRefreshTurn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            Lufia2ResumeBattleRefreshTurn(&battle_effect_presentation, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
         if (*pc == 0x81a455u &&
             Lufia2ResumeBattleActorSpawn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))

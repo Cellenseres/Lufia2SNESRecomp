@@ -5981,7 +5981,9 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                             list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_reload_decompression.c")
                             if(_text MATCHES "#define LUFIA2_HAVE_BATTLE_EFFECT_REPEAT_SPAN 1" AND
                                _text MATCHES "#define LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE 1")
-                                list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_actor_effects.c")
+                                list(APPEND _result
+                                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_actor_effects.c"
+                                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_effect_presentation.c")
                             endif()
                             if(_battle_effect_dispatch_steps)
                                 set(_sprite_continuation "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_sprite_continuation.c")
