@@ -1,5 +1,9 @@
 #include "lufia2_apu_clock_state.h"
 
+#include "apu_frame_clock.h"
+#include "lufia2_apu_clock_state_host.h"
+#include "snes/saveload.h"
+
 enum {
     LUFIA2_APU_CLOCK_MAGIC = 0x4c324143u,
     LUFIA2_APU_CLOCK_VERSION = 1u
@@ -23,7 +27,7 @@ static bool s_loaded_extended_frame_timing;
 void Lufia2ApuClockSaveState(SaveLoadInfo *sli) {
     Lufia2ApuClockState state = {
         LUFIA2_APU_CLOCK_MAGIC, LUFIA2_APU_CLOCK_VERSION,
-        g_extended_frame_timing, 0u, g_apu_frame_clock
+        *lufia2_apu_clock_state_host.extended_timing, 0u, *lufia2_apu_clock_state_host.clock
     };
     sli->func(sli, &state, sizeof(state));
 }
@@ -55,9 +59,9 @@ bool Lufia2ApuClockLoadState(SaveLoadInfo *sli) {
 
 void Lufia2ApuClockApplyLoadedState(void) {
     if (s_loaded_apu_timing_present)
-        g_extended_frame_timing = s_loaded_extended_frame_timing;
+        *lufia2_apu_clock_state_host.extended_timing = s_loaded_extended_frame_timing;
     if (s_loaded_apu_clock_present)
-        g_apu_frame_clock = s_loaded_apu_clock;
+        *lufia2_apu_clock_state_host.clock = s_loaded_apu_clock;
     s_loaded_apu_clock_present = false;
     s_loaded_apu_timing_present = false;
 }

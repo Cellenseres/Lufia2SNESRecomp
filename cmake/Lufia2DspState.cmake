@@ -22,7 +22,7 @@ function(lufia2_prepare_dsp_state sources_var snesrecomp_root)
         string(REPLACE "\r\n" "\n" _source "${_source}")
         if(_name STREQUAL "dsp.c")
             set(_old "void dsp_saveload(Dsp *dsp, SaveLoadInfo *sli) {\n  sli->func(sli, &dsp->ram, sizeof(Dsp) - offsetof(Dsp, ram));\n}")
-            set(_new "void Lufia2SaveLoadDspState(Dsp *dsp, SaveLoadInfo *sli);\n\nvoid dsp_saveload(Dsp *dsp, SaveLoadInfo *sli) {\n  Lufia2SaveLoadDspState(dsp, sli);\n}")
+            set(_new "#include \"lufia2_dsp_state.h\"\n\nvoid dsp_saveload(Dsp *dsp, SaveLoadInfo *sli) {\n  Lufia2SaveLoadDspState(dsp, sli);\n}")
             math(EXPR _dsp_count "${_dsp_count}+1")
         else()
             set(_old "#define RTL_SAV_VERSION 9u /* Super FX architectural state in cart_saveload. */")
@@ -35,7 +35,19 @@ function(lufia2_prepare_dsp_state sources_var snesrecomp_root)
         endif()
         string(REPLACE "${_old}" "${_new}" _source "${_source}")
         if(_name STREQUAL "common_rtl.c")
-            string(APPEND _source "\n#include \"${CMAKE_SOURCE_DIR}/src/lufia2_dsp_state.inc\"\n")
+            string(APPEND _source [=[
+
+#include "lufia2_dsp_state.h"
+
+void Lufia2RejectDspState(SaveLoadInfo *sli) {
+    /* A failed load has already replaced other guest fields. */
+    g_fail = true;
+    if (sli->func == memory_sli_func)
+        ((MemorySli *)sli)->error = true;
+    else if (sli->func == file_sli_func)
+        ((FileSli *)sli)->error = true;
+}
+]=])
         endif()
         set(_output "${_directory}/${_name}")
         file(WRITE "${_output}" "${_source}")
@@ -55,5 +67,6 @@ function(lufia2_prepare_dsp_state sources_var snesrecomp_root)
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${snesrecomp_root}/runner/src/snes/dsp.h")
+    list(APPEND _sources "${CMAKE_SOURCE_DIR}/src/lufia2_dsp_state.c")
     set(${sources_var} "${_sources}" PARENT_SCOPE)
 endfunction()

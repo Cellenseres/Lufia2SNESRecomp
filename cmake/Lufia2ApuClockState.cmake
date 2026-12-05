@@ -17,7 +17,16 @@ function(lufia2_prepare_apu_clock_state sources_var)
             message(FATAL_ERROR "APU state requires the reviewed extended frame clock")
         endif()
         set(_output "${_directory}/common_rtl.c")
-        file(WRITE "${_output}" "${_source}\n#include \"${CMAKE_SOURCE_DIR}/src/lufia2_apu_clock_state.inc\"\n")
+        file(WRITE "${_output}" "${_source}")
+        file(APPEND "${_output}" [=[
+
+#include "lufia2_apu_clock_state_host.h"
+
+const Lufia2ApuClockStateHost lufia2_apu_clock_state_host = {
+    .clock = &g_apu_frame_clock,
+    .extended_timing = &g_extended_frame_timing,
+};
+]=])
         snesrecomp_platform_copy_source_contract("${_input}" "${_output}")
         get_source_file_property(_includes "${_input}" INCLUDE_DIRECTORIES)
         if(NOT _includes STREQUAL "NOTFOUND")
@@ -29,5 +38,6 @@ function(lufia2_prepare_apu_clock_state sources_var)
     if(NOT _runtime_count EQUAL 1)
         message(FATAL_ERROR "APU state requires exactly one runtime source")
     endif()
+    list(APPEND _sources "${CMAKE_SOURCE_DIR}/src/lufia2_apu_clock_state.c")
     set(${sources_var} "${_sources}" PARENT_SCOPE)
 endfunction()

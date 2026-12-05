@@ -1,3 +1,11 @@
+#include "lufia2_dsp_state.h"
+
+#include <stddef.h>
+
+#include "snes/ppu.h"
+#include "snes/snes.h"
+#include "snes/spc.h"
+
 enum {
     LUFIA2_DSP_PAYLOAD_SIZE = 33660u,
     LUFIA2_DSP_PADDING_SIZE = 4u,
@@ -8,15 +16,6 @@ _Static_assert(offsetof(Dsp, sampleRead) + sizeof(((Dsp *)0)->sampleRead) -
     offsetof(Dsp, ram) == LUFIA2_DSP_PAYLOAD_SIZE, "DSP snapshot fields changed");
 _Static_assert(offsetof(Spc, cyclesUsed) - offsetof(Spc, a) == 15u,
     "SPC snapshot fields changed");
-
-static void Lufia2RejectDspState(SaveLoadInfo *sli) {
-    /* A failed load has already replaced other guest fields. */
-    g_fail = true;
-    if (sli->func == memory_sli_func)
-        ((MemorySli *)sli)->error = true;
-    else if (sli->func == file_sli_func)
-        ((FileSli *)sli)->error = true;
-}
 
 static bool Lufia2DspStateHasPpuHeader(SaveLoadInfo *sli, size_t offset) {
     uint32_t header[2];
