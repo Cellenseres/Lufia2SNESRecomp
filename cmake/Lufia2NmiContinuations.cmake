@@ -5124,11 +5124,26 @@ function(lufia2_add_nmi_continuations target core_root)
                     "            if (redirected) {\n                Lufia2DecompFrameReturnContinue(&steps, auto_quiescent,\n                    &progress_write_epoch, &progress_dynamic_epoch);\n                continue;\n            }"
                     _text "${_text}")
                 string(PREPEND _text
-                    "#include <stdint.h>\n#include \"decomp_bridge/frame_returns.h\"\nstatic int s_frame_return_auto_quiescent;\nstatic int s_frame_return_batch_allowed;\nstatic unsigned s_frame_return_poll_opcode_budget;\nstatic int s_frame_return_interrupt_blocked = 1;\nstatic void Lufia2DecompFrameReturnContinue(long *, int, uint64_t *, uint64_t *);\n")
+                    "#include <stdint.h>\n#include \"decomp_bridge/frame_returns.h\"\n#include \"decomp_bridge/frame_return_host.h\"\nstatic int s_frame_return_auto_quiescent;\nstatic int s_frame_return_batch_allowed;\nstatic unsigned s_frame_return_poll_opcode_budget;\nstatic int s_frame_return_interrupt_blocked = 1;\n")
+                set(_frame_hook_table [=[
+static struct {
+    uint32_t pc24;
+    InterpPreOpcodeHook hook;
+} s_pre_opcode_hooks[kInterpPreOpcodeHookSlots];
+]=])
+                string(FIND "${_text}" "${_frame_hook_table}" _frame_hook_table_at)
+                if(_frame_hook_table_at EQUAL -1)
+                    message(FATAL_ERROR "Native frame returns require the reviewed hook table")
+                endif()
+                string(REPLACE "${_frame_hook_table}"
+                    "static FrameReturnHook s_pre_opcode_hooks[kInterpPreOpcodeHookSlots];\n"
+                    _text "${_text}")
                 string(APPEND _timing_suffix
                     "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/frame_return_cycles.inc\"\n")
                 list(APPEND _result
                     "${CMAKE_SOURCE_DIR}/src/decomp_bridge/certified_frame_clock.c"
+                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/frame_hook_admission.c"
+                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/frame_progress.c"
                     "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_frame_poll_idle.c")
                 if(_native_fade_wait)
                     string(APPEND _timing_suffix "\n#define LUFIA2_HAVE_NATIVE_FADE_WAIT 1\n")

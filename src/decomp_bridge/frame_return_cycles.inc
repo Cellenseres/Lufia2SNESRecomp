@@ -4,37 +4,25 @@
 #include "decomp_bridge/certified_frame_clock.h"
 #include "decomp_bridge/runtime_timing.h"
 
-static unsigned s_frame_return_opcodes;
-static unsigned s_frame_return_progress_mask;
-static unsigned s_frame_return_last_progress;
+static bool FrameReturnObserversActive(void) {
+    return Lufia2NativeObserversActive();
+}
+
+const FrameReturnHost lufia2_frame_return_host = {
+    .hooks = s_pre_opcode_hooks,
+    .hook_count = &s_pre_opcode_hook_count,
+    .page_heads = s_pre_opcode_hook_heads,
+    .next_slot = s_pre_opcode_hook_next,
+    .batch_allowed = &s_frame_return_batch_allowed,
+    .bus_timing_active = &s_interp_bus_timing_active,
+    .poll_opcode_budget = &s_frame_return_poll_opcode_budget,
+    .continuous_read_epoch = &s_interp_continuous_read_epoch,
+    .dynamic_progress_epoch = &s_interp_dynamic_progress_epoch,
+    .observers_active = FrameReturnObserversActive,
+};
 
 bool Lufia2DecompFrameReturnCpuReady(void) {
     return !s_frame_return_interrupt_blocked;
-}
-
-bool Lufia2DecompFrameRangeAllows(uint32_t first, uint32_t end,
-    bool (*owned)(uint32_t, void (*)(struct CpuState *, uint32_t))) {
-    if (g_interp_bridge_pc_hook || Lufia2NativeObserversActive())
-        return false;
-    first &= 0x7fffffu;
-    end &= 0x7fffffu;
-    if (first >= end || end - first > 256u ||
-        (first >> 16) != ((end - 1u) >> 16))
-        return false;
-    for (unsigned page = first >> 8; page <= ((end - 1u) >> 8); ++page) {
-        for (unsigned link = s_pre_opcode_hook_heads[page]; link;
-             link = s_pre_opcode_hook_next[link - 1u]) {
-            const uint32_t pc = s_pre_opcode_hooks[link - 1u].pc24;
-            if (pc >= first && pc < end &&
-                (!owned || !owned(0x800000u | pc, s_pre_opcode_hooks[link - 1u].hook)))
-                return false;
-        }
-    }
-    return true;
-}
-
-bool Lufia2DecompFrameRangeQuiet(uint32_t first, uint32_t end) {
-    return Lufia2DecompFrameRangeAllows(first, end, NULL);
 }
 
 void Lufia2DecompFrameReturnWriteByte(CpuState *cpu, uint32_t address, uint8_t value,
@@ -177,148 +165,6 @@ int Lufia2DecompFramePairedFieldChild(CpuState *cpu, uint32_t target,
     s_frame_paired_return_pc = previous_return;
     s_frame_return_auto_quiescent = previous_auto;
     return (int)result;
-}
-
-void Lufia2DecompFrameReturnComplete(unsigned count, unsigned progress_mask) {
-    s_frame_return_opcodes = count;
-    s_frame_return_progress_mask = progress_mask;
-    s_frame_return_last_progress = 0u;
-}
-
-void Lufia2DecompFrameReturnCompleteSpan(unsigned count, unsigned last_progress) {
-    s_frame_return_opcodes = count;
-    s_frame_return_progress_mask = 0u;
-    s_frame_return_last_progress = last_progress;
-}
-
-static unsigned FrameSpanHookBudget(uint32_t first, uint32_t end,
-    void (*owner)(CpuState *, uint32_t), bool allow_internal) {
-    if ((allow_internal && g_interp_bridge_pc_hook) ||
-        !s_frame_return_batch_allowed || s_interp_bus_timing_active ||
-        !owner || !s_frame_return_poll_opcode_budget ||
-        s_frame_return_poll_opcode_budget > LUFIA2_FRAME_POLL_MAX_OPCODES ||
-        Lufia2NativeObserversActive() || s_interp_continuous_read_epoch >
-            UINT64_MAX - 8u * s_frame_return_poll_opcode_budget)
-        return 0u;
-    first &= 0x7fffffu;
-    end &= 0x7fffffu;
-    if (first >= end || end - first > 256u)
-        return 0u;
-    bool found = false;
-    for (unsigned page = first >> 8; page <= ((end - 1u) >> 8); ++page) {
-        for (unsigned link = s_pre_opcode_hook_heads[page]; link;
-             link = s_pre_opcode_hook_next[link - 1u]) {
-            const unsigned slot = link - 1u;
-            const uint32_t pc = s_pre_opcode_hooks[slot].pc24;
-            if (pc < first || pc >= end)
-                continue;
-            if ((!allow_internal && pc != first) ||
-                s_pre_opcode_hooks[slot].hook != owner)
-                return 0u;
-            found |= pc == first;
-        }
-    }
-    return found ? s_frame_return_poll_opcode_budget : 0u;
-}
-
-unsigned Lufia2DecompFrameSpanBudget(uint32_t first, uint32_t end,
-    void (*owner)(CpuState *, uint32_t)) {
-    return FrameSpanHookBudget(first, end, owner, false);
-}
-
-unsigned Lufia2DecompFrameOwnedSpanBudget(uint32_t first, uint32_t end,
-    void (*owner)(CpuState *, uint32_t)) {
-    return FrameSpanHookBudget(first, end, owner, true);
-}
-
-static void Lufia2DecompFrameReturnContinue(long *steps, int auto_quiescent,
-                                            uint64_t *write_epoch,
-                                            uint64_t *dynamic_epoch) {
-    if (!s_frame_return_opcodes)
-        return;
-    *steps += (long)s_frame_return_opcodes - 1;
-    if (auto_quiescent) {
-        if (s_frame_return_last_progress)
-            *steps = (long)(s_frame_return_opcodes - s_frame_return_last_progress);
-        for (unsigned opcode = 0, mask = s_frame_return_progress_mask;
-             opcode < s_frame_return_opcodes && mask; ++opcode, mask >>= 1u)
-            if (mask & 1u)
-                *steps = (long)(s_frame_return_opcodes - opcode - 1u);
-        *write_epoch = g_interp_bridge_write_epoch;
-        *dynamic_epoch = s_interp_dynamic_progress_epoch;
-    }
-    s_frame_return_opcodes = 0u;
-    s_frame_return_progress_mask = 0u;
-    s_frame_return_last_progress = 0u;
-}
-
-/* No opcode hook/observer may be bypassed by a native pair. Every CMP
- * advances the continuous-read epoch, so omitted intermediate ring entries
- * cannot match later states. Admission excludes the epoch-wrap boundary. */
-bool Lufia2DecompFramePollBatchSupported(uint32_t entry) {
-    if (!s_frame_return_batch_allowed || s_interp_bus_timing_active ||
-        s_interp_continuous_read_epoch > UINT64_MAX - LUFIA2_FRAME_POLL_MAX_OPCODES ||
-        Lufia2NativeObserversActive()) return false;
-    /* The setter replaces an existing normalized PC in place. Cached slots
-     * remain valid only while BOTH current keys and callbacks still match;
-     * clearing/rebuilding the table is therefore safe without live pointers. */
-    typedef struct PairSlots { uint32_t key; int slot[2]; bool valid; } PairSlots;
-    static PairSlots cache[4];
-    const uint32_t normalized = entry & 0x7fffffu;
-    PairSlots *const saved = cache + ((normalized ^ (normalized >> 8)) & 3u);
-    if (saved->valid && saved->key == normalized) {
-        bool current = true;
-        for (unsigned part = 0; part < 2u; ++part) {
-            const int slot = saved->slot[part];
-            if (slot < 0 || slot >= s_pre_opcode_hook_count ||
-                s_pre_opcode_hooks[slot].pc24 != ((normalized + part * 2u) & 0x7fffffu)) {
-                current = false; break;
-            }
-        }
-        if (current)
-            return Lufia2DecompFramePollHookIsNative(s_pre_opcode_hooks[saved->slot[0]].hook) &&
-                Lufia2DecompFramePollHookIsNative(s_pre_opcode_hooks[saved->slot[1]].hook);
-    }
-    saved->valid = false;
-    saved->key = normalized;
-    for (unsigned part = 0; part < 2u; ++part) {
-        const uint32_t key = (entry + part * 2u) & 0x7fffffu;
-        bool native = false;
-        for (int slot = (int)s_pre_opcode_hook_heads[key >> 8] - 1; slot >= 0;
-             slot = (int)s_pre_opcode_hook_next[slot] - 1) {
-            if (s_pre_opcode_hooks[slot].pc24 == key) {
-                native = Lufia2DecompFramePollHookIsNative(s_pre_opcode_hooks[slot].hook);
-                saved->slot[part] = slot;
-                break;
-            }
-        }
-        if (!native) return false;
-    }
-    saved->valid = true;
-    return true;
-}
-
-/* Only an observer-free native poll may fold its pure LoROM opcode bytes.
- * There is no intervening clock or device work;
- * Fetched bytes are discarded; the last supplies the final bus latches.
- * Data reads and every opcode's clock accounting stay on the original path.
- * No pointer is retained past this call, and mapper/allocation/timing refusal
- * leaves every latch untouched for the ordinary fetch callbacks. */
-bool Lufia2DecompPollFetchOpcode(CpuState *cpu, uint32_t pc, uint32_t fetched) {
-    if (fetched < 1u || fetched > 4u || (pc & 0xff000000u) ||
-        !s_frame_return_batch_allowed || s_interp_bus_timing_active ||
-        Lufia2NativeObserversActive() || !g_snes ||
-        !g_snes->cart || g_snes->cart->type != CART_LOROM ||
-        (pc & 0xffffu) < 0x8000u || (pc & 0xffffu) > 0x10000u - fetched ||
-        ((pc >> 16) & 0x7fu) >= 0x40u)
-        return false;
-    Cart *cart = g_snes->cart;
-    const uint32_t offset = (((pc >> 16) & 0x7fu) << 15) | (pc & 0x7fffu);
-    if (!cart->rom || offset >= cart->romSize || cart->romSize - offset < fetched)
-        return false;
-    cpu->open_bus = cart->rom[offset + fetched - 1u];
-    cart->cpuBusAddress = (pc + fetched - 1u) & 0xffffffu;
-    return true;
 }
 
 #include "native_frame_poll_idle.h"
