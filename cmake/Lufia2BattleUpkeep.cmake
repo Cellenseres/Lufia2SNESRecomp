@@ -30,21 +30,3 @@ function(lufia2_battle_upkeep_available output)
     endif()
     set(${output} TRUE PARENT_SCOPE)
 endfunction()
-
-function(lufia2_compose_battle_upkeep output source)
-    set(_marker "        const uint8_t  op = bridge_bus_read(cpu, pc_before);")
-    string(REGEX MATCHALL "const uint8_t  op = bridge_bus_read[(]cpu, pc_before[)]"
-        _matches "${source}")
-    list(LENGTH _matches _count)
-    string(FIND "${source}" "${_marker}" _position)
-    if(NOT _count EQUAL 1 OR _position EQUAL -1 OR
-       source MATCHES "battle_upkeep_owner[.]inc|Lufia2DecompBattleUpkeepCanResume")
-        message(FATAL_ERROR "Battle upkeep continuation requires one reviewed opcode boundary")
-    endif()
-    string(REPLACE "${_marker}"
-        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_upkeep_owner.inc\"\n${_marker}"
-        _text "${source}")
-    string(PREPEND _text
-        "#define LUFIA2_HAVE_NATIVE_BATTLE_UPKEEP_OWNER 1\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_upkeep_owner.h\"\n")
-    set(${output} "${_text}" PARENT_SCOPE)
-endfunction()

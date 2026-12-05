@@ -21,28 +21,6 @@ function(lufia2_world_frame_loop_available output)
     endif()
 endfunction()
 
-function(lufia2_compose_world_frame_loop output source)
-    set(_marker "        const uint8_t  op = bridge_bus_read(cpu, pc_before);")
-    string(REGEX MATCHALL "const uint8_t  op = bridge_bus_read[(]cpu, pc_before[)]"
-        _matches "${source}")
-    list(LENGTH _matches _count)
-    string(FIND "${source}" "${_marker}" _position)
-    if(NOT _count EQUAL 1 OR _position EQUAL -1 OR
-       source MATCHES "world_frame_owner[.]inc|Lufia2DecompWorldFrameCanResume")
-        message(FATAL_ERROR "World frame loop requires one reviewed opcode boundary")
-    endif()
-    string(REPLACE "${_marker}"
-        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/world_frame_owner.inc\"\n${_marker}"
-        _text "${source}")
-    string(PREPEND _text
-        "#define LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER 1\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/world_frame_owner.h\"\n")
-    lufia2_world_frame_tail_available(_tail)
-    if(_tail)
-        string(PREPEND _text "#define LUFIA2_HAVE_NATIVE_WORLD_FRAME_TAIL 1\n")
-    endif()
-    set(${output} "${_text}" PARENT_SCOPE)
-endfunction()
-
 function(lufia2_world_frame_tail_available output)
     set(${output} FALSE PARENT_SCOPE)
     lufia2_world_frame_loop_available(_loop)

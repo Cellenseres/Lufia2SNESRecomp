@@ -30,21 +30,3 @@ function(lufia2_field_region_continuations_available output)
     endif()
     set(${output} TRUE PARENT_SCOPE)
 endfunction()
-
-function(lufia2_compose_field_region_continuations output source)
-    set(_marker "        const uint8_t  op = bridge_bus_read(cpu, pc_before);")
-    string(REGEX MATCHALL "const uint8_t  op = bridge_bus_read[(]cpu, pc_before[)]"
-        _matches "${source}")
-    list(LENGTH _matches _count)
-    string(FIND "${source}" "${_marker}" _position)
-    if(NOT _count EQUAL 1 OR _position EQUAL -1 OR
-       source MATCHES "field_region_owner[.]inc|Lufia2DecompFieldRegionCanResume")
-        message(FATAL_ERROR "Field region continuation requires one reviewed opcode boundary")
-    endif()
-    string(REPLACE "${_marker}"
-        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_region_owner.inc\"\n${_marker}"
-        _text "${source}")
-    string(PREPEND _text
-        "#define LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME 1\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_region_owner.h\"\n")
-    set(${output} "${_text}" PARENT_SCOPE)
-endfunction()
