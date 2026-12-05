@@ -2258,6 +2258,7 @@ function(lufia2_add_nmi_continuations target core_root)
                         "#include \"interp816.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE 1\n#include \"decomp_bridge/render_prep.h\"\n#include \"decomp_bridge/inventory_span_dispatch.h\"\n#include \"decomp_bridge/menu_buffer_operations.h\"\n#include \"decomp_bridge/sprite_slot_operations.h\"\n#include \"decomp_bridge/menu_text_position_spans.h\"\n#include \"decomp_bridge/spell_record_spans.h\"\n")
                     list(APPEND _result
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/inventory_span_dispatch.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_render_batches.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_buffer_operations.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/sprite_slot_operations.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_text_position_spans.c"
@@ -5861,6 +5862,7 @@ void Lufia2DecompNmiInstallTickHook(void) {
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_install_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_graphics_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_display_continuation.c"
+                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_frame_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_reload_presentation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_actor_continuation.c")
                                         if(_scene_rebuild_spans)
