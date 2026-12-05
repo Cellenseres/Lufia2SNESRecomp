@@ -1,10 +1,10 @@
-#define LUFIA2_HAVE_MENU_BUFFER_SPANS 1
+#include "buffer_spans.h"
 
 #include "lufia2/menu_buffers.h"
 #include "buffer_span_bus.h"
 
-static int Lufia2DecompRunMenuBufferSpan(
-    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode) {
+int Lufia2DecompRunMenuBufferSpan(
+    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode, uint64_t deadline) {
     const bool inventory = pc == 0x82f695u;
     if ((pc != 0x82f685u && !inventory) || opcode != 0xbfu ||
         registers->k != 0x82u || !BufferSpanReady(registers) ||
@@ -14,7 +14,7 @@ static int Lufia2DecompRunMenuBufferSpan(
     const unsigned limit = inventory ? 347u : 4312u;
     if (registers->x >= limit)
         return 0;
-    const uint64_t budget = BufferSpanCycleBudget(cpu, s_lle_master_deadline);
+    const uint64_t budget = BufferSpanCycleBudget(cpu, deadline);
     unsigned count = limit - registers->x;
     if (count > BUFFER_SPAN_MAX_BYTES)
         count = BUFFER_SPAN_MAX_BYTES;

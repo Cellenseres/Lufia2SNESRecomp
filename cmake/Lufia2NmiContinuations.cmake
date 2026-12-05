@@ -2081,18 +2081,16 @@ function(lufia2_add_nmi_continuations target core_root)
                         "#include \"decomp_bridge/field_scene_boundaries.h\"\n")
                 endif()
                 if(_menu_buffer_spans)
-                    string(APPEND _native_opcode "        if (!_cyc && !n_stop && (!yield_pc || auto_quiescent))\n            _cyc = Lufia2DecompRunMenuBufferSpan(&in, cpu, pc_before, op);\n")
+                    string(APPEND _native_opcode "        if (!_cyc && !n_stop && (!yield_pc || auto_quiescent))\n            _cyc = Lufia2DecompRunMenuBufferSpan(&in, cpu, pc_before, op, s_lle_master_deadline);\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_buffer_spans.c")
                     string(PREPEND _text
-                        "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2DecompRunMenuBufferSpan(Interp816 *, CpuState *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_buffer_spans.inc\"\n")
+                        "#include \"decomp_bridge/buffer_spans.h\"\n#define LUFIA2_HAVE_MENU_BUFFER_SPANS 1\n")
                 endif()
                 if(_save_buffer_spans)
-                    string(APPEND _native_opcode "        if (!_cyc && !n_stop && (!yield_pc || auto_quiescent))\n            _cyc = Lufia2DecompRunSaveBufferSpan(&in, cpu, pc_before, op);\n")
+                    string(APPEND _native_opcode "        if (!_cyc && !n_stop && (!yield_pc || auto_quiescent))\n            _cyc = Lufia2DecompRunSaveBufferSpan(&in, cpu, pc_before, op, s_lle_master_deadline);\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/save_buffer_spans.c")
                     string(PREPEND _text
-                        "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2DecompRunSaveBufferSpan(Interp816 *, CpuState *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/save_buffer_spans.inc\"\n")
+                        "#include \"decomp_bridge/buffer_spans.h\"\n#define LUFIA2_HAVE_SAVE_BUFFER_SPANS 1\n")
                 endif()
                 if(_menu_wait_polls)
                     if(_frame_register_boundaries)
@@ -2116,11 +2114,10 @@ function(lufia2_add_nmi_continuations target core_root)
                         "            !wlog_state_sync && !s_interp_pctrace && !g_interp_bridge_pc_hook &&\n"
                         "            !Lufia2NativeObserversActive() && g_snes && !g_snes->inNmi && !g_snes->inIrq)\n"
                         "            _cyc = Lufia2DecompRunDirectCall(&in, pc_before, op, 0x828afau, false);\n")
-                    string(APPEND _native_opcode "        if (!_cyc && !n_stop && (!yield_pc || auto_quiescent) &&\n            (!g_snes || (!g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&\n             (!g_snes->nmiEnabled || s_lle_master_deadline)))) {\n            _cyc = Lufia2DecompRunCursorPixelSpan(&in, cpu, pc_before, op, Lufia2SpanAccountInstruction);\n            _lufia2_span_accounted = _cyc != 0;\n        }\n")
+                    string(APPEND _native_opcode "        if (!_cyc && !n_stop && (!yield_pc || auto_quiescent) &&\n            (!g_snes || (!g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&\n             (!g_snes->nmiEnabled || s_lle_master_deadline)))) {\n            _cyc = Lufia2DecompRunCursorPixelSpan(&in, cpu, pc_before, op, s_lle_master_deadline, Lufia2SpanAccountInstruction);\n            _lufia2_span_accounted = _cyc != 0;\n        }\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/cursor_pixel_spans.c")
                     string(PREPEND _text
-                        "#include \"interp816.h\"\n#include \"cpu_state.h\"\nvoid Lufia2SpanAccountInstruction(CpuState *, unsigned);\nstatic int Lufia2DecompRunCursorPixelSpan(Interp816 *, CpuState *, uint32_t, uint8_t, void (*)(CpuState *, unsigned));\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/cursor_pixel_spans.inc\"\n")
+                        "#include \"decomp_bridge/buffer_spans.h\"\nvoid Lufia2SpanAccountInstruction(CpuState *, unsigned);\n")
                 endif()
                 if(_cursor_pixel_spans OR _manifest_calls)
                     string(PREPEND _native_opcode "        int _lufia2_span_accounted = 0;\n")

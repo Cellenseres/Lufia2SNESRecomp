@@ -4662,7 +4662,7 @@ static int RunDirectMenuCursorPixel(Interp816 *registers, CpuState *cpu, uint32_
     (void)write_epoch;
     (void)budget;
     (void)steps;
-    return Lufia2DecompRunCursorPixelSpan(registers, cpu, site, opcode, Lufia2SpanAccountInstruction);
+    return Lufia2DecompRunCursorPixelSpan(registers, cpu, site, opcode, s_lle_master_deadline, Lufia2SpanAccountInstruction);
 }
 
 #if defined(LUFIA2_HAVE_DIRECT_SPRITE_WAIT_RETURN) && defined(LUFIA2_HAVE_DIRECT_MENU_WAIT_SETUP)
@@ -10069,7 +10069,7 @@ static bool ResumeDirectMenuSpriteMotion(CpuState *cpu, uint32_t *pc, long *step
 static int RunDirectNameSaveBuffer(Interp816 *registers, CpuState *cpu, uint32_t site,
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
     (void)budget;
-    const int cycles = Lufia2DecompRunSaveBufferSpan(registers, cpu, site, opcode);
+    const int cycles = Lufia2DecompRunSaveBufferSpan(registers, cpu, site, opcode, s_lle_master_deadline);
     if (!cycles)
         return 0;
     Lufia2SpanAccountInstruction(cpu, (unsigned)cycles);
@@ -10746,7 +10746,7 @@ static bool ResumeDirectBattleBackgroundReturn(CpuState *cpu, uint32_t *pc, long
 static int RunDirectMenuFieldBufferSpan(Interp816 *registers, CpuState *cpu, uint32_t site,
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
     (void)budget;
-    const int cycles = Lufia2DecompRunMenuBufferSpan(registers, cpu, site, opcode);
+    const int cycles = Lufia2DecompRunMenuBufferSpan(registers, cpu, site, opcode, s_lle_master_deadline);
     if (!cycles)
         return 0;
     Lufia2SpanAccountInstruction(cpu, (unsigned)cycles);

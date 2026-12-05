@@ -1,10 +1,10 @@
-#define LUFIA2_HAVE_SAVE_BUFFER_SPANS 1
+#include "buffer_spans.h"
 
 #include "lufia2/save_buffers.h"
 #include "buffer_span_bus.h"
 
 static int Lufia2DecompRunSaveRecordTailSpan(
-    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode) {
+    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode, uint64_t deadline) {
     static const struct SaveRecordTailOperation {
         uint32_t pc;
         Lufia2SaveRecordTail tail;
@@ -28,7 +28,7 @@ static int Lufia2DecompRunSaveRecordTailSpan(
     const bool restoring = operation->direction == LUFIA2_SAVE_FROM_RECORD;
     if (opcode != (restoring ? 0xb9u : 0xbfu))
         return 0;
-    const uint64_t budget = BufferSpanCycleBudget(cpu, s_lle_master_deadline);
+    const uint64_t budget = BufferSpanCycleBudget(cpu, deadline);
     unsigned available = registers->x + 1u;
     if (available > BUFFER_SPAN_MAX_BYTES)
         available = BUFFER_SPAN_MAX_BYTES;
@@ -56,8 +56,8 @@ static int Lufia2DecompRunSaveRecordTailSpan(
     return (int)cycles;
 }
 
-static int Lufia2DecompRunSaveBufferSpan(
-    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode) {
+int Lufia2DecompRunSaveBufferSpan(
+    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode, uint64_t deadline) {
     static const struct SaveBufferOperation {
         uint32_t pc;
         Lufia2SaveBuffer buffer;
@@ -78,7 +78,7 @@ static int Lufia2DecompRunSaveBufferSpan(
             break;
         }
     if (!operation)
-        return Lufia2DecompRunSaveRecordTailSpan(registers, cpu, pc, opcode);
+        return Lufia2DecompRunSaveRecordTailSpan(registers, cpu, pc, opcode, deadline);
     if (opcode != operation->opcode || !BufferSpanReady(registers) ||
         registers->k != 0x85u)
         return 0;
@@ -87,7 +87,7 @@ static int Lufia2DecompRunSaveBufferSpan(
     if (registers->db != (counts ? 0x7fu : 0x7eu) ||
         registers->y > (counts ? 0xffu : 0xe9u))
         return 0;
-    const uint64_t budget = BufferSpanCycleBudget(cpu, s_lle_master_deadline);
+    const uint64_t budget = BufferSpanCycleBudget(cpu, deadline);
     unsigned available = registers->y + 1u;
     if (available > BUFFER_SPAN_MAX_BYTES)
         available = BUFFER_SPAN_MAX_BYTES;

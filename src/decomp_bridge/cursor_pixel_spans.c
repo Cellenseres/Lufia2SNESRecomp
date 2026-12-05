@@ -1,3 +1,5 @@
+#include "buffer_spans.h"
+
 #include "lufia2/menu_cursor_step.h"
 #include "buffer_span_bus.h"
 
@@ -110,9 +112,9 @@ static void CursorPixelFinish(CursorPixelBus *bus, uint32_t next) {
     }
 }
 
-static int Lufia2DecompRunCursorPixelSpan(
+int Lufia2DecompRunCursorPixelSpan(
     Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
-    void (*account_instruction)(CpuState *, unsigned)) {
+    uint64_t deadline, void (*account_instruction)(CpuState *, unsigned)) {
     const bool vertical = pc == 0x828a75u || pc == 0x828a9bu || pc == 0x828a81u;
     const bool continuation = pc == 0x828a9bu || pc == 0x828ad6u;
     const bool position = pc == 0x828a81u || pc == 0x828ab2u;
@@ -124,7 +126,7 @@ static int Lufia2DecompRunCursorPixelSpan(
         registers->sp < 0x1f12u || registers->sp > 0x1ffcu ||
         !(registers->db < 0x40u ||
             (registers->db >= 0x80u && registers->db < 0xc0u)) ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < CURSOR_PIXEL_CYCLE_RESERVE)
+        BufferSpanCycleBudget(cpu, deadline) < CURSOR_PIXEL_CYCLE_RESERVE)
         return 0;
     CursorPixelBus bus = {0};
     bus.registers = registers;
