@@ -63,6 +63,7 @@
 #include "battle_action_hooks.h"
 #include "battle_effect_hooks.h"
 #include "battle_target_hooks.h"
+#include "battle_target_effect_timing.h"
 #include "battle_command_hooks.h"
 #include "native_opcode_window.h"
 #include "action_clear_clock.h"
@@ -20393,13 +20394,9 @@ RecompReturn Lufia2DecompBridge_85AAC3(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_LISTED_TARGET_SCRIPTS_API)
-#include "target_scripts_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_819D75(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_LISTED_TARGET_SCRIPTS_API)
-    return ActorBridgeTargetScripts(cpu, false);
+    return Lufia2TimedTargetScripts(cpu, false);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x819d75u);
@@ -20408,20 +20405,16 @@ RecompReturn Lufia2DecompBridge_819D75(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_819FAB(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_LISTED_TARGET_SCRIPTS_API)
-    return ActorBridgeTargetScripts(cpu, true);
+    return Lufia2TimedTargetScripts(cpu, true);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x819fabu);
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_TARGET_RECORD_RESET_API)
-#include "target_record_clear_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_81C586(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_BATTLE_TARGET_RECORD_RESET_API)
-    return ActorBridgeClearTargetRecords(cpu);
+    return Lufia2TimedClearTargetRecords(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81c586u);
