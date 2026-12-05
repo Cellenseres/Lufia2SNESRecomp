@@ -5795,12 +5795,17 @@ const NativeOwnerRunnerHost lufia2_owner_runner_host = {
                 if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls AND _nmi_restore_width)
                     string(PREPEND _text
                         "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_CALLBACKS 1\n#include \"decomp_bridge/nmi_callback_sequence.h\"\n")
+                    if(_continuation_source)
+                        string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_NMI_CIRCLE_WINDOW 1\n")
+                        list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_circle_window.c")
+                    endif()
                     set(_nmi_sequence "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_callback_sequence.c")
                     list(APPEND _result "${_nmi_sequence}")
                     # Match the capabilities selected for the generated interpreter bridge.
                     set(_nmi_sequence_definitions)
                     foreach(_feature IN ITEMS
                         DIRECT_NMI_BATTLE_MESSAGE
+                        DIRECT_NMI_CIRCLE_WINDOW
                         NATIVE_BATTLE_CONTROL_STEPS
                         NATIVE_BATTLE_HDMA_BUILDERS
                         NATIVE_BATTLE_NMI_CALLBACKS

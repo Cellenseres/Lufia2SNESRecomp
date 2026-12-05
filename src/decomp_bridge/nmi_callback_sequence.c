@@ -10,6 +10,10 @@
 #include "nmi_child_call.h"
 #include "nmi_resume.h"
 
+#if defined(LUFIA2_HAVE_DIRECT_NMI_CIRCLE_WINDOW)
+#include "nmi_circle_window.h"
+#endif
+
 #if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_CLOCK)
 bool Lufia2BridgeRunDirectNmiReturn(CpuState *cpu, uint32_t *pc, long *steps) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || SNESRECOMP_REVERSE_DEBUG
@@ -138,6 +142,14 @@ int Lufia2DecompRunDirectNmiCallbacks(CpuState *cpu, uint32_t *pc, long *steps) 
         const uint32_t site = *pc;
         uint32_t target;
         switch (site) {
+#if defined(LUFIA2_HAVE_DIRECT_NMI_CIRCLE_WINDOW)
+        case 0x85b208u: {
+            const int done = Lufia2RunDirectNmiCircleWindow(cpu, pc, steps);
+            if (done || *pc != 0x858f3cu)
+                return done;
+            continue;
+        }
+#endif
         case 0x85a736u: case 0x85a8e7u:
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_HDMA_BUILDERS)
         case 0x85afe0u: case 0x85b1a4u:
