@@ -12,7 +12,7 @@ function(lufia2_prepare_spc_bootstrap sources_var core_root)
     endif()
 
     file(READ "${_input}" _text)
-    string(PREPEND _text "#include \"lufia2_spc_native.h\"\n")
+    string(PREPEND _text "#include \"lufia2_spc_native.h\"\n#include \"lufia2_spc_resume.h\"\n")
     _snesrecomp_apu_program_edit(_text
         "static bool apu_program_cycle(Apu *apu);"
         "static bool apu_program_cycle(Apu *apu);\nstatic void PrepareNativeSpcTransfer(void);\nstatic unsigned RunNativeSpcTransfer(Apu *apu);")
@@ -27,8 +27,6 @@ function(lufia2_prepare_spc_bootstrap sources_var core_root)
       apu->cpuCyclesLeft = RunNativeSpcTransfer(apu);
     }]=])
     string(APPEND _text [=[
-
-unsigned Lufia2SpcResumeInstruction(Spc *spc);
 
 #if defined(LUFIA2_ENABLE_SPC_REFERENCE)
 static bool s_reference_spc;
@@ -130,12 +128,6 @@ static unsigned RunNativeSpcTransfer(Apu *apu) {
         "int spc_runOpcode(Spc* spc) {")
     _snesrecomp_apu_program_edit(_spc_text "int spc_runOpcode(Spc* spc) {" "${_trace_wrapper}")
 
-    set(_dispatch "static void spc_doOpcode(Spc* spc, uint8_t opcode) {")
-    string(FIND "${_spc_text}" "${_dispatch}" _dispatch_at)
-    string(SUBSTRING "${_spc_text}" ${_dispatch_at} -1 _specialized_dispatch)
-    string(REPLACE "${_dispatch}"
-        "static LUFIA2_SPC_INLINE void SpcResumeDoOpcode(Spc *spc, uint8_t opcode) {"
-        _specialized_dispatch "${_specialized_dispatch}")
     if(NOT LUFIA2_ENABLE_SPC_REFERENCE)
         string(FIND "${_spc_text}" "int spc_runOpcode(Spc* spc) {" _reference_begin)
         string(FIND "${_spc_text}" "static uint8_t spc_readOpcode(Spc* spc) {" _reference_end)
@@ -143,22 +135,31 @@ static unsigned RunNativeSpcTransfer(Apu *apu) {
             message(FATAL_ERROR "SPC reference opcode entry does not match the reviewed core")
         endif()
         string(SUBSTRING "${_spc_text}" 0 ${_reference_begin} _spc_prefix)
-        math(EXPR _tail_length "${_dispatch_at} - ${_reference_end}")
-        string(SUBSTRING "${_spc_text}" ${_reference_end} ${_tail_length} _spc_tail)
+        string(SUBSTRING "${_spc_text}" ${_reference_end} -1 _spc_tail)
         string(CONCAT _spc_text "${_spc_prefix}" "${_spc_tail}")
-        _snesrecomp_apu_program_edit(_spc_text
-            "static void spc_doOpcode(Spc* spc, uint8_t opcode);\n" "")
     endif()
 
+    string(PREPEND _spc_text "#include \"lufia2_spc_resume.h\"\n")
     string(APPEND _spc_text [=[
 
-#if defined(_MSC_VER)
-#define LUFIA2_SPC_INLINE __forceinline
-#else
-#define LUFIA2_SPC_INLINE inline __attribute__((always_inline))
-#endif
+unsigned Lufia2SpcResumeInstruction(Spc *spc) {
+    if (spc->stopped) {
+        spc->cyclesUsed = 0u;
+        return 1u;
+    }
+    const uint8_t opcode = Lufia2SpcResumeOpcode(spc->pc);
+    const Apu *apu = spc->apu;
+    if (!opcode || (spc->pc >= 0xffc0u ? !apu->romReadable : apu->ram[spc->pc] != opcode))
+        return 0u;
+    spc->cyclesUsed = 0u;
+    (void)spc_readOpcode(spc);
+    SpcTraceBefore(spc, opcode);
+    spc->cyclesUsed = cyclesPerOpcode[opcode];
+    spc_doOpcode(spc, opcode);
+    SpcTraceAfter(spc, opcode);
+    return spc->cyclesUsed;
+}
 ]=])
-    string(APPEND _spc_text "${_specialized_dispatch}\n#include \"${CMAKE_SOURCE_DIR}/src/lufia2_spc_resume.inc\"\n")
     set(_spc_output "${CMAKE_BINARY_DIR}/generated/lufia2-spc-bootstrap/spc.c")
     file(CONFIGURE OUTPUT "${_spc_output}" CONTENT "${_spc_text}" @ONLY)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_spc_input}")
@@ -169,7 +170,7 @@ static unsigned RunNativeSpcTransfer(Apu *apu) {
     endif()
     set_property(SOURCE "${_spc_output}" APPEND PROPERTY INCLUDE_DIRECTORIES "${core_root}/runner/src/snes")
     list(REMOVE_AT _sources ${_spc_index})
-    list(INSERT _sources ${_spc_index} "${_spc_output}")
+    list(INSERT _sources ${_spc_index} "${_spc_output}" "${CMAKE_SOURCE_DIR}/src/lufia2_spc_resume.c")
 
     set(${sources_var} "${_sources}" PARENT_SCOPE)
 endfunction()
