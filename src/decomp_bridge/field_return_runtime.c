@@ -2208,6 +2208,8 @@ static const BattleFrameLoopHost battle_frame_loop = {
 
 static bool ResumeDirectBattleFrameLoop(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc == 0x85ec81u)
+        return Lufia2ResumeBattlePartyFrameWait(&battle_frame_loop, cpu, pc, steps, write_epoch, dynamic_epoch, result);
     if (Lufia2BattleRenderCountdownSite(*pc))
         return Lufia2ResumeBattlePreparedFrames(&battle_frame_loop, cpu, pc, steps, write_epoch, dynamic_epoch, result);
     return Lufia2ResumeBattleFadeFrame(&battle_frame_loop, cpu, pc, steps, write_epoch, dynamic_epoch, result);

@@ -1,3 +1,4 @@
+#include "battle_command_continuation.h"
 #include "field_scheduler_continuation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
@@ -59,6 +60,14 @@ bool Lufia2RunFieldSchedulerContinuation(const FieldSchedulerContinuationHost *h
     if (Lufia2BattleSchedulerEntry(entry) &&
         Lufia2RunBattleScheduler(battle, entry, cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
+    if (entry == 0x85ec9au && *pc != battle_site && host->battle_command &&
+        Lufia2BattlePartyCommandCommitSite(*pc)) {
+        if (Lufia2ResumeBattleCommandPhase(host->battle_command, cpu, pc, steps,
+                write_epoch, dynamic_epoch, result))
+            return true;
+        return (*pc == 0x81cc93u || *pc == 0x81ccacu) &&
+            Lufia2RunBattleScheduler(battle, entry, cpu, pc, steps, write_epoch, dynamic_epoch, result);
+    }
     return entry == 0x85ec9au && *pc != battle_site &&
         (*pc == 0x8181d1u || *pc == 0x818796u) && host->battle_opening &&
         Lufia2RunBattleOpeningScheduler(host->battle_opening, host->battle_command, entry,

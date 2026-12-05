@@ -74,6 +74,19 @@ static bool ResumeBattleLoopWait(const BattleFrameLoopHost *host, CpuState *cpu,
     return *pc == 0x85ec9au && host->resume_scheduler(cpu, pc, steps, write_epoch, dynamic_epoch, result);
 }
 
+bool Lufia2ResumeBattlePartyFrameWait(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x85ec81u || stack != 0x1fd5u || !cpu->ram || cpu->DB != 0x97u ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x81ccebu ||
+        cpu->ram[stack + 4u] != 0xbfu || cpu->ram[stack + 5u] != 0xcau ||
+        timing->owner_crossed(stack + 5u))
+        return false;
+    return ResumeBattleLoopWait(host, cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch,
+        result, stack, 0x81ccebu, 0x97u);
+}
+
 bool Lufia2ResumeBattlePreparedFrames(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;

@@ -22,6 +22,10 @@ typedef struct BattleCommandContinuation {
     bool (*is_turn_refresh_site)(uint32_t);
 } BattleCommandContinuation;
 
+static inline bool Lufia2BattlePartyCommandCommitSite(uint32_t site) {
+    return site == 0x81cd93u || site == 0x81ce61u || site == 0x81d004u;
+}
+
 bool Lufia2ResumeBattleCommandPhase(const BattleCommandContinuation *continuation,
     CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);

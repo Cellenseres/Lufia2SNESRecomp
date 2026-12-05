@@ -22,6 +22,8 @@ static inline bool Lufia2BattleRenderCountdownSite(uint32_t site) {
     return site == 0x81ac6bu || site == 0x81ace5u || site == 0x81ad36u;
 }
 
+bool Lufia2ResumeBattlePartyFrameWait(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 bool Lufia2ResumeBattlePreparedFrames(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 bool Lufia2BattleFadeCallerMatches(const CpuState *cpu, uint16_t stack, bool dimming);
