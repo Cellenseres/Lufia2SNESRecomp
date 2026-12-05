@@ -11,6 +11,7 @@ typedef struct SpriteLoopRuntime {
     int (*owner_crossed)(uint16_t);
     bool (*run_span)(CpuState *, uint32_t *, uint8_t, unsigned, long, long *, long,
         uint64_t *, uint64_t *, DirectSpanRunner);
+    bool (*run_occupied_roster_slot)(CpuState *, uint32_t *, long *, long, uint64_t *, uint64_t *, int *);
     DirectFieldCallFlow (*draw_slot)(CpuState *, uint32_t *, uint32_t, long *, long,
         uint64_t *, uint64_t *, int *);
 } SpriteLoopRuntime;

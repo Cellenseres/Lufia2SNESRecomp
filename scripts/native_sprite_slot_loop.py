@@ -24,7 +24,7 @@ ROSTER_SPANS = (
     (0x858C90, 0x858C98, "RunBattleTilemapReturn"),
 )
 
-def emit_loop(code, function_name, spans, branches, *, allow_return_entry=False, max_slots=None):
+def emit_loop(code, function_name, spans, branches, *, allow_return_entry=False, max_slots=None, occupied_slot=None):
     first, last_span = spans[0][0], spans[-1][0]
     labels = {target for _, target in branches.values()}
     lines = [f"bool {function_name}(const SpriteLoopRuntime *runtime, CpuState *cpu,",
@@ -86,8 +86,13 @@ def emit_loop(code, function_name, spans, branches, *, allow_return_entry=False,
             budget = " && --remaining" if max_slots is not None and target < start else ""
             lines += [f"    if (*pc == 0x{target:06x}u{budget})", f"        goto span_{target:06x};"]
             if end != spans[index + 1][0]:
-                # An occupied roster slot continues through the regular boundary.
-                lines.append("    return runtime->finish_wait(cpu, *pc, *steps, cap, result);")
+                if occupied_slot != end:
+                    raise ValueError(f"Unmanaged sprite loop edge at {end:06x}")
+                lines += [
+                    f"    if (*pc == 0x{end:06x}u &&",
+                    "        runtime->run_occupied_roster_slot(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))",
+                    "        return true;",
+                ]
     lines += ["    return runtime->finish_wait(cpu, *pc, *steps, cap, result);", "}", ""]
     return "\n".join(lines)
 
@@ -97,8 +102,12 @@ def generate(rom):
     records = emit_loop(code, "Lufia2RunSpriteSlotLoop", RECORD_SPANS,
                         {0x858B67: (0x10, 0x858BB0), 0x858BB0: (0xD0, 0x858B67)},
                         allow_return_entry=True)
+    _, name, target, _ = code.decode(0x858C76, 1, 0)
+    if name != "JSL" or target != 0x81BD47:
+        raise ValueError("Unexpected occupied sprite roster draw target")
     roster = emit_loop(code, "Lufia2RunSpriteRosterLoop", ROSTER_SPANS,
-                       {0x858C3B: (0x10, 0x858C82), 0x858C82: (0xD0, 0x858C3B)}, max_slots=5)
+                       {0x858C3B: (0x10, 0x858C82), 0x858C82: (0xD0, 0x858C3B)}, max_slots=5,
+                       occupied_slot=0x858C40)
     return ('#include "decomp_bridge/sprite_loop_runtime.h"\n'
             '#include "decomp_bridge/render_timing_spans.h"\n\n' + records + "\n" + roster + "\n")
 

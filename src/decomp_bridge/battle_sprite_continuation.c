@@ -164,11 +164,36 @@ static DirectFieldCallFlow RunDirectSpriteSlotDraw(CpuState *cpu, uint32_t *pc, 
     return *pc == return_pc ? DIRECT_FIELD_CALL_NEXT : DIRECT_FIELD_CALL_DECLINED;
 }
 
+static bool RunOccupiedSpriteRosterSlot(CpuState *cpu, uint32_t *pc, long *steps, long cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x858c40u || cpu->PB != 0x85u || cpu->DB ||
+        !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        stack < 0x1f00u || stack > 0x1ff9u ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 2u) != 0x858a77u ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 5u) != 0x819e05u)
+        return false;
+    if (Lufia2RunDirectInstructions(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result, 0x858c40u, 0x858c76u))
+        return true;
+    if (*pc != 0x858c76u || cpu->S != stack - 2u)
+        return false;
+    const DirectFieldCallFlow drawn = RunDirectSpriteSlotDraw(cpu, pc, 0x81bd47u,
+        steps, cap, write_epoch, dynamic_epoch, result);
+    if (drawn == DIRECT_FIELD_CALL_FINISHED || FinishDirectWait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (drawn != DIRECT_FIELD_CALL_NEXT || *pc != 0x858c7au || cpu->S != stack - 2u)
+        return false;
+    return Lufia2RunDirectInstructions(cpu, pc, steps, cap,
+        write_epoch, dynamic_epoch, result, 0x858c7au, 0x858c82u);
+}
+
 static const SpriteLoopRuntime sprite_loop_runtime = {
     .finish_wait = FinishDirectWait,
     .owner_crossed = Lufia2DirectSpriteOwnerCrossed,
     .run_span = RunDirectSpriteSlotSpan,
     .draw_slot = RunDirectSpriteSlotDraw,
+    .run_occupied_roster_slot = RunOccupiedSpriteRosterSlot,
 };
 #endif
 
