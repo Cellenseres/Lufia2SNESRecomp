@@ -25,4 +25,37 @@ typedef struct NativeOwnerRunnerHost {
 
 extern const NativeOwnerRunnerHost lufia2_owner_runner_host;
 
+extern int g_recomp_stack_top;
+
+typedef struct OwnerBounceScope {
+    int apu_driving;
+    int stack_base;
+    int owner;
+} OwnerBounceScope;
+
+static inline OwnerBounceScope CaptureOwnerBounce(void) {
+    const NativeOwnerRunnerHost *host = &lufia2_owner_runner_host;
+    return (OwnerBounceScope){*host->apu_driving, *host->bounce_stack_base, *host->bounce_owner};
+}
+
+static inline void ActivateOwnerBounce(void) {
+    const NativeOwnerRunnerHost *host = &lufia2_owner_runner_host;
+    *host->apu_driving = 0;
+    *host->bounce_stack_base = g_recomp_stack_top;
+    *host->bounce_owner = *host->bridge_depth;
+}
+
+static inline OwnerBounceScope EnterOwnerBounce(void) {
+    const OwnerBounceScope saved = CaptureOwnerBounce();
+    ActivateOwnerBounce();
+    return saved;
+}
+
+static inline void LeaveOwnerBounce(OwnerBounceScope saved) {
+    const NativeOwnerRunnerHost *host = &lufia2_owner_runner_host;
+    *host->bounce_owner = saved.owner;
+    *host->bounce_stack_base = saved.stack_base;
+    *host->apu_driving = saved.apu_driving;
+}
+
 #endif

@@ -9,30 +9,6 @@
 
 #include <stdio.h>
 
-extern int g_recomp_stack_top;
-
-typedef struct OwnerBounceScope {
-    int apu_driving;
-    int stack_base;
-    int owner;
-} OwnerBounceScope;
-
-static OwnerBounceScope EnterOwnerBounce(void) {
-    const NativeOwnerRunnerHost *host = &lufia2_owner_runner_host;
-    const OwnerBounceScope saved = {*host->apu_driving, *host->bounce_stack_base, *host->bounce_owner};
-    *host->apu_driving = 0;
-    *host->bounce_stack_base = g_recomp_stack_top;
-    *host->bounce_owner = *host->bridge_depth;
-    return saved;
-}
-
-static void LeaveOwnerBounce(OwnerBounceScope saved) {
-    const NativeOwnerRunnerHost *host = &lufia2_owner_runner_host;
-    *host->bounce_owner = saved.owner;
-    *host->bounce_stack_base = saved.stack_base;
-    *host->apu_driving = saved.apu_driving;
-}
-
 #if defined(LUFIA2_HAVE_NATIVE_OWNED_ENTRY)
 OwnedEntryFlow Lufia2DecompRunOwnedEntry(Interp816 *registers, CpuState *cpu, uint32_t entry) {
     if (!Lufia2IsOwnedEntry(entry) || !cpu_dispatch_has_entry(cpu, entry))

@@ -5602,9 +5602,12 @@ void Lufia2DecompNmiInstallTickHook(void) {
                 lufia2_compose_native_call_owner(_text "${_text}")
                 list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_call_owner.c")
             endif()
-            if(_world_frame_loop OR _field_region_continuations OR _battle_upkeep OR _owned_entry)
+            set(_direct_nmi_entry FALSE)
+            if(_frame_returns AND "LUFIA2_HAVE_NATIVE_NMI_ENTRY=1" IN_LIST _definitions)
+                set(_direct_nmi_entry TRUE)
+            endif()
+            if(_world_frame_loop OR _field_region_continuations OR _battle_upkeep OR _owned_entry OR _direct_nmi_entry)
                 set(_owner_runners "${CMAKE_SOURCE_DIR}/src/decomp_bridge/owner_runners.c")
-                list(APPEND _result "${_owner_runners}")
                 set(_owner_features)
                 if(_world_frame_loop)
                     list(APPEND _owner_features LUFIA2_HAVE_NATIVE_WORLD_FRAME_OWNER=1)
@@ -5629,8 +5632,11 @@ void Lufia2DecompNmiInstallTickHook(void) {
                     string(REPLACE "=" " " _owner_define "${_owner_feature}")
                     string(PREPEND _text "#define ${_owner_define}\n")
                 endforeach()
-                set_property(SOURCE "${_owner_runners}" APPEND PROPERTY COMPILE_DEFINITIONS
-                    "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:${_owner_features}>")
+                if(_owner_features)
+                    list(APPEND _result "${_owner_runners}")
+                    set_property(SOURCE "${_owner_runners}" APPEND PROPERTY COMPILE_DEFINITIONS
+                        "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:${_owner_features}>")
+                endif()
                 string(APPEND _timing_suffix [=[
 
 #include "decomp_bridge/owner_runner_host.h"
@@ -5676,7 +5682,7 @@ const NativeOwnerRunnerHost lufia2_owner_runner_host = {
                 string(APPEND _timing_suffix
                     "\nbool Lufia2DecompFrameSchedulerBounces(void) { return lle_yield_bounce_enabled() != 0; }\n")
             endif()
-            if(_frame_returns AND "LUFIA2_HAVE_NATIVE_NMI_ENTRY=1" IN_LIST _definitions)
+            if(_direct_nmi_entry)
                 set(_nmi_core_args "static int _interp_run_core(CpuState *cpu, uint32_t entry_pc24,")
                 set(_nmi_first_pc "    in.k  = (uint8)((entry_pc24 >> 16) & 0xFF);\n    in.pc = (uint16)(entry_pc24 & 0xFFFF);")
                 set(_nmi_steps "    const long step_cap = interp_step_cap();\n    long steps = 0;")
@@ -5708,7 +5714,7 @@ const NativeOwnerRunnerHost lufia2_owner_runner_host = {
         entry_steps = Lufia2DecompRunDirectNmiEntry(cpu, &start_pc);
 #ifdef LUFIA2_HAVE_DIRECT_NMI_UPLOAD
         if (entry_steps == 2 && start_pc == 0x808649u)
-            _r = Lufia2DecompRunDirectNmiUpload(cpu, &start_pc, &entry_steps);
+            _r = Lufia2BridgeRunDirectNmiCall(cpu, &start_pc, &entry_steps, 0x808703u);
 #endif
 #ifdef LUFIA2_HAVE_DIRECT_NMI_CALLBACKS
         if (!_r && (start_pc == 0x80864cu
@@ -5773,16 +5779,16 @@ const NativeOwnerRunnerHost lufia2_owner_runner_host = {
             entry_write_epoch, entry_dynamic_epoch, s_exit, out_landing,
 ]=] _text "${_text}")
                 string(PREPEND _text
-                    "#include <stdint.h>\n#include \"decomp_bridge/nmi_resume.h\"\n#include \"decomp_bridge/nmi_prologue_sequence.h\"\nstatic long Lufia2DecompRunDirectNmiEntry(CpuState *, uint32_t *);\n")
+                    "#include <stdint.h>\n#include \"decomp_bridge/nmi_resume.h\"\n#include \"decomp_bridge/nmi_runtime_entry.h\"\n")
                 list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_prologue_sequence.c")
                 if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls)
                     list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_child_call.c")
                     string(PREPEND _text
-                        "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_UPLOAD 1\nstatic int Lufia2DecompRunDirectNmiUpload(CpuState *, uint32_t *, long *);\n")
+                        "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_UPLOAD 1\n#include \"decomp_bridge/nmi_child_call.h\"\n")
                 endif()
                 if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls AND _nmi_restore_width)
                     string(PREPEND _text
-                        "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_CALLBACKS 1\nstatic bool Lufia2DecompDirectNmiContinuationAvailable(void);\n#include \"decomp_bridge/nmi_callback_sequence.h\"\n")
+                        "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_CALLBACKS 1\n#include \"decomp_bridge/nmi_callback_sequence.h\"\n")
                     set(_nmi_sequence "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_callback_sequence.c")
                     list(APPEND _result "${_nmi_sequence}")
                     # Match the capabilities selected for the generated interpreter bridge.
@@ -5851,8 +5857,6 @@ const NativeOwnerRunnerHost lufia2_owner_runner_host = {
                 endif()
                 if(_nmi_call_boundaries AND _nmi_callback_clock AND _manifest_calls AND
                    _nmi_restore_width AND _nmi_display_clock)
-                    string(PREPEND _text
-                        "#include \"cpu_state.h\"\n#include \"interp816.h\"\nstatic bool Lufia2DecompResumeDirectNmiDisplay(Interp816 *, CpuState *, long *);\n")
                     set(_nmi_fade_return [=[
                 in.k  = (uint8)((ret >> 16) & 0xFF);
                 in.pc = (uint16)(ret & 0xFFFF);
@@ -5906,8 +5910,63 @@ const NativeOwnerRunnerHost lufia2_owner_runner_host = {
                 continue;
 ]=] _text "${_text}")
                 endif()
-                string(APPEND _timing_suffix
-                    "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_entry.inc\"\n")
+                set(_nmi_runtime_entry "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_runtime_entry.c")
+                list(APPEND _result "${_nmi_runtime_entry}")
+                set(_nmi_runtime_definitions)
+                foreach(_feature IN ITEMS DIRECT_NMI_UPLOAD DIRECT_NMI_CALLBACKS DIRECT_NMI_BATTLE_MESSAGE
+                    NATIVE_NMI_CHILD_BOUNDARIES NATIVE_NMI_DISPLAY_CLOCK
+                    NATIVE_NMI_RESTORE_CLOCK NATIVE_NMI_SCROLL_PAIRS)
+                    if("${_text}${_timing_suffix}" MATCHES "#define LUFIA2_HAVE_${_feature} 1[\n\r]")
+                        list(APPEND _nmi_runtime_definitions "LUFIA2_HAVE_${_feature}=1")
+                    endif()
+                endforeach()
+                set_property(SOURCE "${_nmi_runtime_entry}" APPEND PROPERTY COMPILE_DEFINITIONS
+                    "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:${_nmi_runtime_definitions}>")
+                string(APPEND _timing_suffix [=[
+
+#include "decomp_bridge/nmi_owner.h"
+
+#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#if defined(LUFIA2_HAVE_DIRECT_NMI_UPLOAD)
+static void RecordNmiOpcode(uint32_t pc, int frame, uint16_t stack, uint8_t opcode) {
+    ITraceRecentEnt *recent = &g_itrace_recent[g_itrace_recent_n++ & (ITRACE_RECENT_LEN - 1)];
+    *recent = (ITraceRecentEnt){.pc = pc, .frame = frame, .sp = stack, .op = opcode};
+}
+
+static void RecordNmiCallGap(CpuState *cpu, uint32_t site, uint32_t target) {
+    tier2_record(site, target, tier2_entry_mx(cpu), TIER2_KIND_CALL_GAP, 1);
+}
+#endif
+
+const NmiEntryHost lufia2_nmi_entry_host = {
+    .cpu = &g_cpu,
+    .scheduler_depth = &s_lle_sched_depth,
+    .deadline = &s_lle_master_deadline,
+    .redirect_valid = &s_pre_opcode_redirect_valid,
+    .redirect_pc = &s_pre_opcode_redirect_pc24,
+    .batch_allowed = &s_frame_return_batch_allowed,
+    .poll_budget = &s_frame_return_poll_opcode_budget,
+    .bus_timing_active = &s_interp_bus_timing_active,
+    .bus_master = &s_interp_bus_master,
+    .bus_cycles = &s_interp_bus_cycles,
+    .step_cap = interp_step_cap,
+    .instruction_trace = itrace_enabled,
+#if defined(LUFIA2_HAVE_DIRECT_NMI_CALLBACKS)
+    .interrupt_owner = &s_native_hook_interrupt,
+    .hook_has_owner = Lufia2DecompNmiHookHasOwner,
+#endif
+#if defined(LUFIA2_HAVE_DIRECT_NMI_UPLOAD)
+    .read = bridge_bus_read,
+    .write = bridge_bus_write,
+    .read_word = bridge_bus_read_word,
+    .write_word = bridge_bus_write_word,
+    .record_opcode = RecordNmiOpcode,
+    .target_excluded = lle_bounce_target_excluded,
+    .record_call_gap = RecordNmiCallGap,
+#endif
+};
+#endif
+]=])
                 string(FIND "${_text}" "Lufia2FieldResumeReturn(&in, pc_before)" _field_return_seam)
                 if(_frame_wait_boundaries AND _manifest_calls AND NOT _field_return_seam LESS 0)
                     string(PREPEND _text
