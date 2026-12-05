@@ -111,12 +111,14 @@ DirectFieldCallFlow Lufia2ResumeIdleScreenEffects(CpuState *cpu, uint32_t *pc,
     const uint32_t exit = 0x8480bfu;
     if (*pc != 0x848000u || !cpu->ram || cpu->PB != 0x84u || cpu->DB != 0x83u ||
         !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
-        (cpu->ram[0x1261u] && cpu->ram[0x1261u] != 0x04u) ||
         cpu->ram[0x1262u] || stack < 0x1f08u || stack > 0x1ffcu ||
         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x809c75u ||
         timing->owner_crossed(stack + 3u))
         return DIRECT_FIELD_CALL_HANDOFF;
-    if (cpu->ram[0x1261u] == 0x04u) {
+    const uint8_t effects = cpu->ram[0x1261u];
+    if (effects && effects != 0x04u && effects != 0x88u)
+        return DIRECT_FIELD_CALL_HANDOFF;
+    if (effects == 0x04u) {
         const uint32_t shake_call = 0x848007u;
         if (timing->run_instructions(cpu, pc, steps, cap,
                 write_epoch, dynamic_epoch, result, *pc, shake_call))
