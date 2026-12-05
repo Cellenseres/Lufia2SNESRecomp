@@ -209,6 +209,7 @@ function(lufia2_add_decomp_bridge target snesrecomp_root)
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/staged_gold_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/party_swap_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/timed_call_return.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/text_scene_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/card_score_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/card_animation_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_replay_timing.c"

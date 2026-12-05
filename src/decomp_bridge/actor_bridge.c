@@ -36,6 +36,7 @@
 #include "wram_words.h"
 #include "menu_interaction_hooks.h"
 #include "text_hooks.h"
+#include "text_scene_timing.h"
 #include "battle_hud_hooks.h"
 #include "boot_controller_timing.h"
 #include "boot_nmi_wait.h"
@@ -19773,13 +19774,9 @@ RecompReturn Lufia2DecompBridge_869748(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-#include "text_scene_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_80BC3D(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedTextScene(cpu, 0x80bc3du, Lufia2TextPlaceNextSceneActor);
+    return Lufia2TimedTextScene(cpu, 0x80bc3du);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x80bc3du);
@@ -19788,7 +19785,7 @@ RecompReturn Lufia2DecompBridge_80BC3D(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_80BCBC(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedTextScene(cpu, 0x80bcbcu, Lufia2TextSetWindowMode);
+    return Lufia2TimedTextScene(cpu, 0x80bcbcu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x80bcbcu);
@@ -19825,7 +19822,7 @@ RecompReturn Lufia2DecompBridge_8086C0(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_809D3E(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_TEXT_WINDOW_ENTRY)
-    return ActorBridgeTimedTextScene(cpu, 0x809d3eu, Lufia2TextOpenWindowWithServices);
+    return Lufia2TimedTextScene(cpu, 0x809d3eu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x809d3eu);
@@ -20432,10 +20429,6 @@ RecompReturn Lufia2DecompBridge_81B308(CpuState *cpu) {
     return ActorBridgeFallback(cpu, &frame, 0x81b308u);
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_TEXT_FREE_ACTOR_API)
-#include "text_free_slot_clock.inc"
-#endif
-
 
 RecompReturn Lufia2DecompBridge_85E7C5(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_DISSOLVE_SETUP)
@@ -20466,7 +20459,7 @@ RecompReturn Lufia2DecompBridge_85E85F(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_80C1C3(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_TEXT_FREE_ACTOR_API)
-    return ActorBridgeTextFreeSlot(cpu);
+    return Lufia2TimedTextFreeSlot(cpu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x80c1c3u);
