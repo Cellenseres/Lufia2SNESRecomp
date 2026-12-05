@@ -2077,8 +2077,28 @@ function(lufia2_add_nmi_continuations target core_root)
                 endif()
                 if(_cursor_pixel_spans OR _manifest_calls)
                     string(PREPEND _native_opcode "        int _lufia2_span_accounted = 0;\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/span_instruction_clock.inc\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_span_clock.c")
+                    string(APPEND _timing_suffix [=[
+
+#include "decomp_bridge/native_span_clock.h"
+#include "decomp_bridge/native_span_host.h"
+
+const NativeSpanTiming lufia2_native_span_timing = {
+    .deadline = &s_lle_master_deadline,
+    .read_epoch = &s_interp_dynamic_progress_epoch,
+    .write_epoch = &g_interp_bridge_write_epoch,
+};
+
+const NativeSpanBusHost lufia2_native_span_bus = {
+    .timing_active = &s_interp_bus_timing_active,
+    .transfer_cycles = &s_interp_bus_cycles,
+    .transfer_master = &s_interp_bus_master,
+    .read = bridge_bus_read,
+    .write = bridge_bus_write,
+    .write_word = bridge_bus_write_word,
+    .flush_apu = bridge_apu_flush,
+};
+]=])
                     set(_clock_block "        {\n            unsigned _internal = (unsigned)_cyc > s_interp_bus_cycles")
                     string(FIND "${_text}" "${_clock_block}" _clock_offset)
                     if(_clock_offset EQUAL -1)
@@ -2249,7 +2269,6 @@ function(lufia2_add_nmi_continuations target core_root)
                         "#include \"decomp_bridge/battle_icon_and_result.h\"\n#include \"decomp_bridge/render_transfer_spans.h\"\n")
                     string(APPEND _timing_suffix
                         "#define LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS 1\n"
-                        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_span_clock.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_display_spans.h\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_cursor_spans.h\"\n")
                     if(_continuation_source)
