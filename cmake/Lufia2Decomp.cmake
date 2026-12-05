@@ -161,6 +161,7 @@ function(lufia2_add_decomp_bridge target snesrecomp_root)
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/sound_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/frame_wait_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_timing_hooks.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/special_menu_entries.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_clear_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/raster_edge_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_spell_timing.c"
