@@ -15,6 +15,10 @@ static bool ReadMenuDisplayOpcode(CpuState *cpu, uint32_t site, long steps, long
 }
 
 static bool MenuSpriteFrameParent(const MenuSpriteFrameHost *host, const CpuState *cpu, uint16_t stack) {
+    if (stack == 0x1fe5u && Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x828b3fu &&
+        cpu->ram[stack + 4u] == 0x67u && cpu->ram[stack + 5u] == 0x92u &&
+        cpu->ram[stack + 6u] == 0xa3u)
+        return true;
     if (stack >= 0x1fe3u && stack <= 0x1fedu && host->panel_caller && host->panel_caller(cpu, stack + 3u) &&
         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x828b05u)
         return true;
@@ -31,6 +35,28 @@ static bool MenuSpriteFrameParent(const MenuSpriteFrameHost *host, const CpuStat
 }
 
 
+static bool MenuSpriteBank86Parent(const CpuState *cpu, uint16_t stack) {
+    if (stack < 0x1fd8u || stack > 0x1fe0u)
+        return false;
+    const uint8_t *saved = cpu->ram + stack + 1u;
+    const uint32_t caller = Lufia2DecompStackLongReturn(saved);
+    switch (stack) {
+    case 0x1fd8u:
+        return caller == 0x828b3fu && saved[3] == 0x67u && saved[4] == 0x92u;
+    case 0x1fdcu:
+        return caller == 0x868b2au && saved[3] == 0xa5u &&
+            Lufia2DecompStackLongReturn(saved + 4u) == 0x82871eu;
+    case 0x1fdeu:
+        return caller == 0x828b3fu && saved[3] == 0x1eu && saved[4] == 0xa7u;
+    case 0x1fe0u:
+        return (caller == 0x828b3fu && saved[3] == 0x62u && saved[4] == 0xa6u && saved[5] == 0xb3u) ||
+            (caller == 0x868b40u && saved[3] == 0x25u &&
+             Lufia2DecompStackLongReturn(saved + 4u) == 0x82a468u);
+    default:
+        return false;
+    }
+}
+
 bool Lufia2ResumeMenuSpriteFrame(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     const MenuSpriteFrameHost *host) {
@@ -39,9 +65,7 @@ bool Lufia2ResumeMenuSpriteFrame(CpuState *cpu, uint32_t *pc, long *steps,
     if ((!resuming && *pc != 0x868b55u) || !cpu->ram || cpu->PB != 0x86u ||
         !cpu->m_flag || cpu->x_flag != resuming || cpu->D || cpu->_flag_D)
         return false;
-    const bool menu_opening = !resuming && cpu->DB == 0x86u && parent == 0x1fdeu &&
-        Lufia2DecompStackLongReturn(cpu->ram + parent + 1u) == 0x828b3fu &&
-        cpu->ram[parent + 4u] == 0x1eu && cpu->ram[parent + 5u] == 0xa7u;
+    const bool menu_opening = !resuming && cpu->DB == 0x86u && MenuSpriteBank86Parent(cpu, parent);
     if (!menu_opening && (cpu->DB != 0x83u || !MenuSpriteFrameParent(host, cpu, parent)))
         return false;
     if (resuming && (cpu->S != 0x1fe3u ||
