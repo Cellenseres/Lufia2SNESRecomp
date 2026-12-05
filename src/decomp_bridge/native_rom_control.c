@@ -1,6 +1,8 @@
 #include "native_rom_control.h"
 
 #include "native_span_support.h"
+#include "native_continuation.h"
+#include "plain_rom_cart.h"
 
 #if defined(_MSC_VER)
 #define LUFIA2_ROM_NOINLINE __declspec(noinline)
@@ -883,6 +885,32 @@ LUFIA2_ROM_NOINLINE int Lufia2DecompRunNativeRomControl(Interp816 *registers, ui
     return Lufia2DecompRunRomCall(registers, pc, opcode);
 }
 
+int Lufia2DecompRunRomBreakBoundary(Interp816 *registers, uint32_t pc) {
+    const uint16_t address = (uint16_t)pc;
+    const unsigned bank = pc >> 16;
+    if (address < 0x8000u || bank == 0x7eu || bank == 0x7fu)
+        return 0;
+    const Cart *cart = Lufia2PlainLoRomCart();
+    const unsigned offset = (bank & 0x7fu) * 0x8000u + (address & 0x7fffu);
+    if (!cart || offset >= cart->romSize)
+        return 0;
+    if (pc == 0x00ffaau) {
+        if (cart->romSize - offset < 4u || cart->rom[offset] != 0x5cu ||
+            cart->rom[offset + 1u] != 0u || cart->rom[offset + 2u] != 0x80u ||
+            cart->rom[offset + 3u] != 0x80u)
+            return 0;
+        return Lufia2RunCompiledInstruction(registers, 0x5cu);
+    }
+    if (cart->rom[offset] != 0x00u)
+        return 0;
+    /* Cartridge BRK uses the guest vector even when bridge markers are enabled. */
+    const bool saved_marker = registers->brkHookEnabled;
+    registers->brkHookEnabled = false;
+    const int cycles = Lufia2RunCompiledInstruction(registers, 0x00u);
+    registers->brkHookEnabled = saved_marker;
+    return cycles;
+}
+
 LUFIA2_ROM_NOINLINE int Lufia2DecompRunAdditionalRomOpcode(Interp816 *registers,
     uint32_t pc, uint8_t opcode) {
     if (Lufia2DecompIsIndirectControlOpcode(opcode))
@@ -895,6 +923,9 @@ LUFIA2_ROM_NOINLINE int Lufia2DecompRunAdditionalRomOpcode(Interp816 *registers,
         return Lufia2DecompRunIndirectDataOpcode(registers, pc, opcode);
     if (opcode != 0x00u || !registers->brkHookEnabled)
         return 0;
+    const int rom_break = Lufia2DecompRunRomBreakBoundary(registers, pc);
+    if (rom_break)
+        return rom_break;
     unsigned rom_offset;
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, 1u, &rom_offset))
         return 0;

@@ -3,6 +3,7 @@
 #include "boundary_opcode.h"
 #include "buffer_span_bus.h"
 #include "native_scheduler.h"
+#include "native_rom_control.h"
 
 int Lufia2RunNativeContinuation(Interp816 *registers, CpuState *cpu, uint32_t pc,
     uint64_t dynamic_epoch, uint64_t write_epoch, bool batched, unsigned step_budget, long *step_count) {
@@ -49,10 +50,17 @@ int Lufia2RunNativeContinuation(Interp816 *registers, CpuState *cpu, uint32_t pc
 int Lufia2StepCompiledBoundary(Interp816 *registers) {
     const uint32_t pc = (uint32_t)registers->k << 16 | registers->pc;
     uint8_t opcode;
-    if (Lufia2FindNativeOpcode(registers->mem, pc, &opcode))
+    if (Lufia2FindNativeOpcode(registers->mem, pc, &opcode)) {
+        if (!opcode) {
+            const int rom_break = Lufia2DecompRunRomBreakBoundary(registers, pc);
+            if (rom_break)
+                return rom_break;
+        }
         return Lufia2RunCompiledInstruction(registers, opcode);
+    }
 
     if (BoundarySkipsInstruction(registers))
         return Lufia2RunCompiledInstruction(registers, 0u);
-    return -1;
+    const int rom_break = Lufia2DecompRunRomBreakBoundary(registers, pc);
+    return rom_break ? rom_break : -1;
 }
