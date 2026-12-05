@@ -1,6 +1,6 @@
 #include "display_opcode_spans.h"
 
-#include "display_opcode_bus.h"
+#include "native_opcode_fetch.h"
 
 int Lufia2DecompRunBattleDisplayOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -41,7 +41,7 @@ int Lufia2DecompRunBattleDisplayOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, 3u, &offset))
         return 0;
 
-    BeginDisplayOpcode(registers, pc);
+    BeginNativeOpcode(registers, pc);
     if (load) {
         const uint32_t low_address = 0x850000u | registers->pc++;
         const uint32_t high_address = 0x850000u | registers->pc++;

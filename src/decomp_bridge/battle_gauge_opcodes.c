@@ -1,6 +1,6 @@
 #include "display_opcode_spans.h"
 
-#include "display_opcode_bus.h"
+#include "native_opcode_fetch.h"
 
 int Lufia2DecompRunGaugeDataOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \
@@ -36,7 +36,7 @@ int Lufia2DecompRunGaugeDataOpcode(Interp816 *registers, uint32_t pc, uint8_t op
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginDisplayOpcode(registers, pc);
+    BeginNativeOpcode(registers, pc);
     registers->cyclesUsed = 3;
     if (push) {
         registers->write(registers->mem, registers->sp, (uint8_t)registers->a);
@@ -140,7 +140,7 @@ int Lufia2DecompRunGaugeLabelOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginDisplayOpcode(registers, pc);
+    BeginNativeOpcode(registers, pc);
     registers->cyclesUsed = 2;
     uint8_t value;
     switch (opcode) {

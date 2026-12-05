@@ -1,6 +1,6 @@
 #include "menu_command_opcodes.h"
 
-#include "display_opcode_bus.h"
+#include "native_opcode_fetch.h"
 
 int Lufia2DecompRunMenuOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -99,7 +99,7 @@ int Lufia2DecompRunMenuOpcode(
         if (cart->rom[offset + i] != (uint8_t)(expected_operand >> (8u * (i - 1u))))
             return 0;
 
-    BeginDisplayOpcode(registers, pc);
+    BeginNativeOpcode(registers, pc);
     registers->cyclesUsed = opcode == 0x8fu ? 5 : opcode == 0x80u ? 3 : length;
     if (opcode == 0x80u || opcode == 0xf0u) {
         const int8_t displacement = (int8_t)registers->read(registers->mem, bank | registers->pc++);

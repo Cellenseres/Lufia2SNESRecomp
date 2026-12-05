@@ -1,6 +1,6 @@
 #include "menu_command_opcodes.h"
 
-#include "display_opcode_bus.h"
+#include "native_opcode_fetch.h"
 
 /* The whole cursor hook runs first; partial steps keep frame events observable. */
 int Lufia2DecompRunEffectSlotCursorOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -22,7 +22,7 @@ int Lufia2DecompRunEffectSlotCursorOpcode(Interp816 *registers, uint32_t pc, uin
         (length == 3u && (cart->rom[offset + 1u] != stride || cart->rom[offset + 2u] != 0u)))
         return 0;
 
-    BeginDisplayOpcode(registers, pc);
+    BeginNativeOpcode(registers, pc);
     registers->cyclesUsed = cycles;
     for (unsigned byte = 1u; byte < length; ++byte)
         (void)registers->read(registers->mem, (pc & 0xff0000u) | registers->pc++);

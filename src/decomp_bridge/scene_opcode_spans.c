@@ -1,6 +1,6 @@
 #include "scene_opcode_spans.h"
 
-#include "display_opcode_bus.h"
+#include "native_opcode_fetch.h"
 
 int Lufia2DecompRunSceneLoopOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode) {
     const bool decrement = pc == 0x83a6c4u;
@@ -16,7 +16,7 @@ int Lufia2DecompRunSceneLoopOpcode(Interp816 *registers, uint32_t pc, uint8_t op
     if (!cart || (!decrement && cart->rom[offset + 1u] != (store_slot ? 0xa7u : 0xc5u)))
         return 0;
 
-    FetchDisplayOpcode(registers, pc);
+    FetchNativeOpcode(registers, pc);
     registers->cyclesUsed = 2;
     if (decrement) {
         registers->x = (uint8_t)(registers->x - 1u);
@@ -56,7 +56,7 @@ int Lufia2DecompRunWorldSceneGateOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginDisplayOpcode(registers, pc);
+    BeginNativeOpcode(registers, pc);
     if (opcode == 0xd0u || opcode == 0x30u || opcode == 0x80u) {
         const bool unconditional = opcode == 0x80u;
         registers->cyclesUsed = unconditional ? 3 : 2;

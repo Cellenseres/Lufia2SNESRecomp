@@ -1,6 +1,6 @@
 #include "native_loop_opcodes.h"
 
-#include "display_opcode_bus.h"
+#include "native_opcode_fetch.h"
 
 int Lufia2DecompRunDivideFrameOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -25,7 +25,7 @@ int Lufia2DecompRunDivideFrameOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginDisplayOpcode(registers, pc);
+    BeginNativeOpcode(registers, pc);
     registers->cyclesUsed = 3;
     switch (opcode) {
     case 0x08u:

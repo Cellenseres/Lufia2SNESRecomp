@@ -20,6 +20,11 @@ bool Lufia2DecompIsDecompressSourceByte(const Cart *cart, uint32_t address);
 int Lufia2DecompRunDirectCallWithWidths(
     Interp816 *registers, uint32_t pc, uint8_t opcode, uint32_t target,
     bool long_call, bool accumulator_8_bit, bool index_8_bit);
+static inline int Lufia2DecompRunDirectCall(
+    Interp816 *registers, uint32_t pc, uint8_t opcode, uint32_t target, bool long_call) {
+    return Lufia2DecompRunDirectCallWithWidths(registers, pc, opcode, target, long_call, true, false);
+}
+
 int Lufia2DecompRunReturn(
     Interp816 *registers, uint32_t pc, uint8_t opcode, bool long_return,
     bool accumulator_8_bit, bool allow_index_8_bit);

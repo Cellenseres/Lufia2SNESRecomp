@@ -1334,15 +1334,9 @@ function(lufia2_add_nmi_continuations target core_root)
                         COMMENT "Generating native Lufia II continuations"
                         VERBATIM)
                 endif()
-                if(_nmi_child_boundaries OR _battle_effect_frame_steps OR _cursor_pixel_spans OR
-                   _turn_display_steps OR _save_action_steps OR _battle_upkeep OR
-                   _scene_claim_steps OR _battle_status OR _world_frame_control_steps OR
-                   _battle_command_steps OR _menu_fade_continuations OR _battle_gauge_steps OR _item_record_steps OR _menu_leaves OR _field_actor_rebuild_steps OR _sound_frame_boundaries OR _manifest_calls)
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunDirectCall(Interp816 *, uint32_t, uint8_t, uint32_t, bool);\nint Lufia2DecompRunDirectCallWithWidths(Interp816 *, uint32_t, uint8_t, uint32_t, bool, bool, bool);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/direct_call_opcode.inc\"\n")
-                endif()
+                string(PREPEND _text "#include \"decomp_bridge/native_span_bus.h\"\n")
+                list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/stack_control_opcodes.c"
+                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/plain_rom_opcode.c")
                 set(_actor_record_return FALSE)
                 if("LUFIA2_HAVE_NATIVE_FIELD_MAP_CLOCK=1" IN_LIST _definitions OR
                    "LUFIA2_HAVE_NATIVE_ACTOR_SLOT_TRAVERSAL=1" IN_LIST _definitions)
@@ -1351,12 +1345,6 @@ function(lufia2_add_nmi_continuations target core_root)
                 set(_battle_multiply_return FALSE)
                 if("LUFIA2_HAVE_NATIVE_BATTLE_MULTIPLY_WINDOW=1" IN_LIST _definitions)
                     set(_battle_multiply_return TRUE)
-                endif()
-                if(_battle_upkeep OR _turn_display_steps OR _actor_record_return OR _battle_multiply_return OR _battle_gauge_steps OR _battle_command_steps OR _divide_bit_spans OR _item_record_steps OR _world_frame_control_steps OR _sound_frame_boundaries OR _manifest_calls OR (_battle_status AND _menu_leaves))
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nint Lufia2DecompRunReturn(Interp816 *, uint32_t, uint8_t, bool, bool, bool);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/long_return_opcode.inc\"\n")
                 endif()
                 set(_control_sites "")
                 set(_control_cases "")
@@ -1769,10 +1757,8 @@ function(lufia2_add_nmi_continuations target core_root)
                         "                break;\n")
                 endif()
                 if(_battle_status)
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunBattleStatusBranch(Interp816 *, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_status_branch_opcode.inc\"\n")
+                    string(PREPEND _text "#include \"decomp_bridge/battle_status_branch.h\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_status_branch.c")
                     list(APPEND _control_sites "pc_before == 0x81e532u" "pc_before == 0x81e535u")
                     string(APPEND _control_cases
                         "            case 0x81e532u:\n"
@@ -2042,10 +2028,8 @@ function(lufia2_add_nmi_continuations target core_root)
                         "            !n_stop && !stop_on_rti && !trace && !dtrace && !wlog_state_sync &&\n"
                         "            !s_interp_pctrace && !g_interp_bridge_pc_hook && !Lufia2NativeObserversActive())\n"
                         "            _cyc = Lufia2DecompRunCommandTileCall(&in, op);\n")
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunCommandTileCall(Interp816 *, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/command_tile_call.inc\"\n")
+                    string(PREPEND _text "#include \"decomp_bridge/battle_command_tile_opcode.h\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_command_tile_opcode.c")
                 endif()
                 if(_actor_slot_calls)
                     list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_slot_call_spans.c")

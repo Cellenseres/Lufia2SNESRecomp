@@ -1,6 +1,6 @@
 #include "native_loop_opcodes.h"
 
-#include "display_opcode_bus.h"
+#include "native_opcode_fetch.h"
 
 int Lufia2DecompRunActorLoopWidthOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -26,7 +26,7 @@ int Lufia2DecompRunActorLoopWidthOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginDisplayOpcode(registers, pc);
+    BeginNativeOpcode(registers, pc);
     registers->cyclesUsed = 3;
     if (opcode == 0xa2u) {
         const uint32_t low_address = 0x830000u | registers->pc++;

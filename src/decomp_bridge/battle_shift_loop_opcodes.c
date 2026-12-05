@@ -1,6 +1,6 @@
 #include "native_loop_opcodes.h"
 
-#include "display_opcode_bus.h"
+#include "native_opcode_fetch.h"
 
 int Lufia2DecompRunBattleShiftLoopOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -23,7 +23,7 @@ int Lufia2DecompRunBattleShiftLoopOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginDisplayOpcode(registers, pc);
+    BeginNativeOpcode(registers, pc);
     registers->cyclesUsed = 2;
     if (opcode == 0x90u) {
         const int8_t displacement = (int8_t)registers->read(registers->mem, 0x850000u | registers->pc++);

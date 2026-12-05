@@ -1,6 +1,6 @@
 #include "display_opcode_spans.h"
 
-#include "display_opcode_bus.h"
+#include "native_opcode_fetch.h"
 
 int Lufia2DecompRunDisplayRegisterLoopOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -26,7 +26,7 @@ int Lufia2DecompRunDisplayRegisterLoopOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginDisplayOpcode(registers, pc);
+    BeginNativeOpcode(registers, pc);
 
     if (opcode == 0x30u || opcode == 0x80u) {
         const bool unconditional = opcode == 0x80u;

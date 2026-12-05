@@ -1,6 +1,6 @@
 #include "menu_command_opcodes.h"
 
-#include "display_opcode_bus.h"
+#include "native_opcode_fetch.h"
 
 int Lufia2DecompRunBattleWidthOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -19,7 +19,7 @@ int Lufia2DecompRunBattleWidthOpcode(
     if (!cart || cart->rom[offset + 1u] != 0x20u)
         return 0;
 
-    BeginDisplayOpcode(registers, pc);
+    BeginNativeOpcode(registers, pc);
     registers->cyclesUsed = 3;
     const uint8_t mask = registers->read(registers->mem, 0x810000u | registers->pc++);
     if (mask == 0x20u) {
