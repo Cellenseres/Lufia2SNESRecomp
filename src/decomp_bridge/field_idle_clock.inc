@@ -39,7 +39,7 @@ static unsigned PlanFieldIdleClocks(const uint8_t *ram, FixedSpanOpcode *plan) {
 
 static bool FieldIdleClockSupported(const CpuState *cpu) {
     if (cpu != &g_cpu || !cpu->ram || cpu->emulation || cpu->D || cpu->_flag_D ||
-        cpu->PB != 0x83u || !ActorBridgeSystemBank(cpu->DB) ||
+        cpu->PB != 0x83u || !Lufia2BridgeSystemBank(cpu->DB) ||
         cpu->m_flag != 1u || cpu->x_flag != 1u || cpu->host_return_valid != 2u ||
         cpu->S < 0x1f20u || cpu->S > 0x1ffdu || g_interp_apu_driving ||
         !Lufia2DecompFramePairedCallReady(cpu, 0x8380cdu) ||

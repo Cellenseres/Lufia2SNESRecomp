@@ -122,7 +122,7 @@ static bool PrepareBootController(BootControllerClock *clock, uint32_t pc) {
     for (unsigned channel = 0u; channel < 8u; ++channel)
         if (g_snes->dma->channel[channel].hdmaActive)
             return false;
-    return Lufia2ClocksFitBeforeBlankEdge(budget) && Lufia2RuntimeRefreshAligned(cpu) &&
+    return Lufia2ClocksUntilBlankEdge() > budget && Lufia2RuntimeRefreshAligned(cpu) &&
         Lufia2FixedSpanHooksQuiet(clock->span.bank, clock->timing, count);
 }
 

@@ -1,3 +1,14 @@
+#include "field_paired_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_TICK_CLOCK)
+#include "text_hooks.h"
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_window.h"
+#include "lufia2/field.h"
+
+extern int g_interp_apu_driving;
+
 enum {
     FIELD_TICK_CLOCK_RESERVE = 256u,
     FIELD_TICK_EFFECT_FLAGS = 0x1261u,
@@ -83,26 +94,21 @@ static bool FieldTickTextHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 
 static bool FieldTickClockSupported(const CpuState *cpu, unsigned reserve, uint32_t end) {
     if (cpu != &g_cpu || !cpu->ram || cpu->emulation || cpu->D || cpu->_flag_D ||
-        cpu->PB != 0x80u || !ActorBridgeSystemBank(cpu->DB) ||
+        cpu->PB != 0x80u || !Lufia2BridgeSystemBank(cpu->DB) ||
         cpu->m_flag != 1u || cpu->x_flag > 1u ||
         cpu->S < 0x1f20u || cpu->S > 0x1ffcu || g_interp_apu_driving ||
         !Lufia2DecompFramePairedCallReady(cpu, 0x809c72u) ||
         cpu->coprocessor_master_cycles != cpu->master_cycles ||
         cpu->master_cycles > UINT64_MAX - reserve ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, 0x809c72u, 0x1ffcu,
-            false, 1363u, reserve) ||
+        !Lufia2BridgeTimedStepWindowSupported(cpu, 0x809c72u, 0x1ffcu,
+            false, LUFIA2_SCANLINE_CLOCKS - 1u, reserve) ||
         !g_snes->apu || (!g_snes->hdmaBeamOff && Lufia2BridgeHdmaMayTransfer()) ||
         g_snes->dma->hdmaPendingInit ||
         g_snes->vPos >= 262u || !g_snes->cart || !g_snes->cart->rom ||
         g_snes->cart->type != CART_LOROM || g_snes->cart->romSize < (end & 0xffffu) - 0x8000u ||
         !Lufia2DecompFrameRangeAllows(0x809c72u, end, FieldTickTextHookOwned))
         return false;
-    const unsigned end_line = g_snes->vPos < 225u ? 225u : 262u;
-    if ((end_line - g_snes->vPos) * 1364u - g_snes->hPos < reserve)
-        return false;
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    return phase < 1364u && (!current || current == cpu->master_cycles);
+    return Lufia2ClocksUntilBlankEdge() >= reserve && Lufia2RuntimeRefreshAligned(cpu);
 }
 
 static bool PrepareFieldTickClock(FieldTickClock *clock, uint32_t landing) {
@@ -184,9 +190,9 @@ static uint8_t FieldTickChild(void *context, Lufia2CpuState *state,
         (site == 0x809c76u && target == 0x80c21au && frame_size == 2u));
     Lufia2DecompFramePairedAccountSpan(clock->call.cpu, 0x809c72u,
         clock->span.count, clock->span.progress_mask);
-    if (!ActorBridgePushedChild(&clock->call, state, target, site, frame_size))
+    if (!Lufia2BridgePushedChild(&clock->call, state, target, site, frame_size))
         return 0u;
-    const uint32_t landing = ActorBridgePushedReturnPc(site, frame_size);
+    const uint32_t landing = Lufia2BridgePushedReturnPc(site, frame_size);
     if (PrepareFieldTickClock(clock, landing))
         return 1u;
     clock->call.unwound = (RecompReturn)((int)interp_tier_dispatch_tail(
@@ -195,7 +201,7 @@ static uint8_t FieldTickChild(void *context, Lufia2CpuState *state,
     return 0u;
 }
 
-static RecompReturn ActorBridgeTimedFieldTick(CpuState *cpu) {
+RecompReturn Lufia2TimedFieldTick(CpuState *cpu) {
     FieldTickClock clock = {0};
     clock.call = (ActorPushedCall){cpu,
         {cpu->S, cpu->host_return_valid, UINT32_MAX}, RECOMP_RETURN_NORMAL};
@@ -209,7 +215,7 @@ static RecompReturn ActorBridgeTimedFieldTick(CpuState *cpu) {
     const Lufia2Memory memory = {
         FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2FieldEventTickWithServices(
         &memory, &state, FieldTickChild, &clock);
     if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND)
@@ -217,12 +223,13 @@ static RecompReturn ActorBridgeTimedFieldTick(CpuState *cpu) {
     BeginFixedSpanOpcode(&clock.span);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == clock.return_pc);
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     bool return_progress = false;
-    const RecompReturn returned = ReturnTimedLongCallWithProgress(
+    const RecompReturn returned = Lufia2BridgeReturnTimedLongCallWithProgress(
         cpu, &clock.call.frame, result.pc, &return_progress);
     Lufia2DecompFramePairedAccountSpan(cpu, 0x809c72u,
         clock.span.count + 1u,
         clock.span.progress_mask | (unsigned)return_progress << clock.span.count);
     return returned;
 }
+#endif

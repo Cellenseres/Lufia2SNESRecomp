@@ -17,11 +17,11 @@ static inline unsigned Lufia2FixedSpanBudgetWithRefresh(const FixedSpanClock *sp
     return (unsigned)Lufia2RuntimeBudgetWithRefresh(budget);
 }
 
-static inline bool Lufia2ClocksFitBeforeBlankEdge(unsigned budget) {
+static inline unsigned Lufia2ClocksUntilBlankEdge(void) {
     if (g_snes->vPos >= 262u)
-        return false;
+        return 0u;
     const unsigned lines = (g_snes->vPos < 225u ? 225u : 262u) - g_snes->vPos;
-    return lines * LUFIA2_SCANLINE_CLOCKS - g_snes->hPos > budget;
+    return lines * LUFIA2_SCANLINE_CLOCKS - g_snes->hPos;
 }
 
 static inline bool Lufia2FixedSpanFitsOutsideHdma(const FixedSpanClock *span, unsigned resume_master) {
@@ -31,7 +31,7 @@ static inline bool Lufia2FixedSpanFitsOutsideHdma(const FixedSpanClock *span, un
         !Lufia2BridgeTimedStepWindowSupported(cpu, span->bank, 0x1ffcu, true, LUFIA2_SCANLINE_CLOCKS - 1u, budget) ||
         !g_snes->hdmaBeamOff)
         return false;
-    return Lufia2ClocksFitBeforeBlankEdge(budget) && Lufia2RuntimeRefreshAligned(cpu);
+    return Lufia2ClocksUntilBlankEdge() > budget && Lufia2RuntimeRefreshAligned(cpu);
 }
 
 static inline bool Lufia2TimingFitsBeforeBlankEdge(const CpuState *cpu, uint32_t entry,
@@ -40,7 +40,7 @@ static inline bool Lufia2TimingFitsBeforeBlankEdge(const CpuState *cpu, uint32_t
         Lufia2BridgeTimedStepWindowSupported(cpu, entry, stack_limit, true,
             LUFIA2_SCANLINE_CLOCKS - 1u, budget) &&
         (g_snes->vPos >= 225u || g_snes->hdmaBeamOff) &&
-        Lufia2ClocksFitBeforeBlankEdge(budget) && Lufia2RuntimeRefreshAligned(cpu);
+        Lufia2ClocksUntilBlankEdge() > budget && Lufia2RuntimeRefreshAligned(cpu);
 }
 
 static inline bool Lufia2FixedSpanFitsBeforeBlankEdge(const FixedSpanClock *span, uint32_t entry,

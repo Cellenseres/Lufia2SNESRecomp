@@ -4,6 +4,11 @@
 #include "cpu_state.h"
 #include "lufia2/execution.h"
 
+/* Banks that map the CPU registers and low WRAM. */
+static inline bool Lufia2BridgeSystemBank(uint8_t bank) {
+    return (bank & 0x7fu) < 0x40u;
+}
+
 static inline void Lufia2BridgeLoadCpuState(
     const CpuState *cpu, Lufia2CpuState *out) {
     out->accumulator = cpu->A;

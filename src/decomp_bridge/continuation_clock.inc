@@ -117,7 +117,7 @@ static bool PrepareContinuationClock(ContinuationClock *clock, uint32_t landing)
             ContinuationOpcode(clock, 0x9748u, 3u, 6u, 2u);
     } else {
         if ((landing != clock->entry && landing != (clock->entry == 0x828a9bu ? 0x828a81u : 0x828ab2u)) || !cpu->m_flag || cpu->x_flag ||
-            cpu->Y >= 48u || !ActorBridgeSystemBank(cpu->DB))
+            cpu->Y >= 48u || !Lufia2BridgeSystemBank(cpu->DB))
             return false;
         if (landing == clock->entry)
             PrepareCursorContinuation(clock, landing);

@@ -29,7 +29,7 @@ _Static_assert(sizeof field_timer_countdown_timing / sizeof *field_timer_countdo
 static bool FieldChildClockSupported(const CpuState *cpu, uint32_t entry,
     uint32_t return_source, uint32_t caller_return, uint8_t frame_size) {
     if (cpu != &g_cpu || !cpu->ram || cpu->emulation || cpu->D || cpu->_flag_D ||
-        cpu->PB != entry >> 16 || !ActorBridgeSystemBank(cpu->DB) ||
+        cpu->PB != entry >> 16 || !Lufia2BridgeSystemBank(cpu->DB) ||
         cpu->m_flag != 1u || cpu->x_flag > 1u || cpu->host_return_valid != frame_size ||
         cpu->S < 0x1f20u || cpu->S > (uint16_t)(0x1fffu - frame_size) ||
         g_interp_apu_driving || !Lufia2DecompFramePairedCallReady(cpu, entry) ||

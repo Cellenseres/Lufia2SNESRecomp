@@ -15,7 +15,7 @@ static void TextSceneOpcode(TextSceneClock *clock, unsigned pc,
 }
 
 static bool TextSceneDataByte(const CpuState *cpu, uint16_t address, uint8_t *value) {
-    if (ActorBridgeSystemBank(cpu->DB) || cpu->DB == 0x7eu || cpu->DB == 0x7fu) {
+    if (Lufia2BridgeSystemBank(cpu->DB) || cpu->DB == 0x7eu || cpu->DB == 0x7fu) {
         const unsigned offset = cpu->DB == 0x7fu ? 0x10000u : 0u;
         *value = cpu->ram[offset + address];
         return true;

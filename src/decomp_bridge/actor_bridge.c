@@ -48,6 +48,7 @@
 #include "nmi_hooks.h"
 #include "battle_turn_hooks.h"
 #include "menu_inventory_hooks.h"
+#include "field_paired_timing.h"
 #include "field_scene_hooks.h"
 #include "field_diagnostic.h"
 #include "game_session.h"
@@ -144,7 +145,6 @@ static RecompReturn ActorBridgeMemberDispatch(CpuState *cpu,
 
 #if defined(LUFIA2_HAVE_NATIVE_EVENT_TIMER_STEPS)
 #endif
-static int ActorBridgeSystemBank(uint8_t bank);
 #if defined(LUFIA2_HAVE_NATIVE_TEXT_PRINT_STEPS)
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FADE_WAIT) || defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT) || \
@@ -1026,26 +1026,18 @@ RecompReturn Lufia2DecompBridge_C627(CpuState *cpu) {
     return ActorBridgeWhole(cpu, 0x82c627u, Lufia2MenuCursorBlink, 2);
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_STAIR_CLOCK)
-static RecompReturn ActorBridgeTimedFieldStairs(CpuState *cpu);
-#endif
-
 RecompReturn Lufia2DecompBridge_B66E(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_STAIR_CLOCK)
-    return ActorBridgeTimedFieldStairs(cpu);
+    return Lufia2TimedFieldStairs(cpu);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0xb66eu;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_RECTANGLE_CLOCK)
-static RecompReturn ActorBridgeTimedFieldRectangles(CpuState *cpu, uint32_t entry);
-#endif
-
 RecompReturn Lufia2DecompBridge_B711(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_RECTANGLE_CLOCK)
-    return ActorBridgeTimedFieldRectangles(cpu, 0x83b711u);
+    return Lufia2TimedFieldRectangles(cpu, 0x83b711u);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0xb711u;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -1054,7 +1046,7 @@ RecompReturn Lufia2DecompBridge_B711(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_B747(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_RECTANGLE_CLOCK)
-    return ActorBridgeTimedFieldRectangles(cpu, 0x83b747u);
+    return Lufia2TimedFieldRectangles(cpu, 0x83b747u);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0xb747u;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -5475,11 +5467,6 @@ RecompReturn Lufia2DecompBridge_86E686(CpuState *cpu) {
     return ActorBridgeVisibleSort(cpu, 0x86e686u, Lufia2WorldMapSortVisible);
 }
 
-/* Banks that map the CPU registers and low WRAM. */
-static int ActorBridgeSystemBank(uint8_t bank) {
-    return bank < 0x40u || (bank >= 0x80u && bank < 0xc0u);
-}
-
 /* Slide corrections: M8, DP0, Y <= $0800, low-WRAM DB. */
 static RecompReturn ActorBridgeMenuSlideCorrection(
     CpuState *cpu, uint32_t entry_pc24, ActorWholeFunction correct_slide) {
@@ -5492,7 +5479,7 @@ static RecompReturn ActorBridgeMenuSlideCorrection(
 
     if (cpu->emulation || cpu->PB != 0x82u || !cpu->m_flag || cpu->D != 0u ||
         cpu->S < 0x1f00u || cpu->S > 0x1ffcu || cpu->Y > 0x0800u ||
-        !(ActorBridgeSystemBank(cpu->DB) || cpu->DB == 0x7eu))
+        !(Lufia2BridgeSystemBank(cpu->DB) || cpu->DB == 0x7eu))
         return ActorBridgeFallback(cpu, &frame, entry_pc24);
     frame = ActorBridgeEnter(cpu);
     ActorBridgeLoad(cpu, &state);
@@ -5522,7 +5509,7 @@ static RecompReturn ActorBridgeBattleColors(
 
     if (cpu->emulation || cpu->PB != 0x85u || !cpu->m_flag || cpu->x_flag ||
         cpu->S < 0x1f02u || cpu->S > 0x1ffcu ||
-        (needs_system_bank && !ActorBridgeSystemBank(cpu->DB)))
+        (needs_system_bank && !Lufia2BridgeSystemBank(cpu->DB)))
         return ActorBridgeFallback(cpu, &frame, entry_pc24);
     frame = ActorBridgeEnter(cpu);
     ActorBridgeLoad(cpu, &state);
@@ -5563,7 +5550,7 @@ static RecompReturn ActorBridgeWorldSprite(
 
     if (cpu->emulation || cpu->PB != 0x86u || cpu->m_flag || cpu->x_flag ||
         cpu->D != 0u || cpu->S < lowest_stack || cpu->S > 0x1ffcu ||
-        !(ActorBridgeSystemBank(cpu->DB) || cpu->DB == 0x7eu))
+        !(Lufia2BridgeSystemBank(cpu->DB) || cpu->DB == 0x7eu))
         return ActorBridgeFallback(cpu, &frame, entry_pc24);
     if (ActorBridgeReadWord(cpu, ((uint32_t)cpu->DB << 16) | 0x1467u) > counter_limit)
         return ActorBridgeFallback(cpu, &frame, entry_pc24);
@@ -6992,7 +6979,7 @@ RecompReturn Lufia2DecompBridge_83B851(CpuState *cpu) {
 }
 RecompReturn Lufia2DecompBridge_83B882(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_RECTANGLE_CLOCK)
-    return ActorBridgeTimedFieldRectangles(cpu, 0x83b882u);
+    return Lufia2TimedFieldRectangles(cpu, 0x83b882u);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0xb882u;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -11187,7 +11174,7 @@ RecompReturn Lufia2DecompBridge_85C60E(CpuState *cpu) {
 }
 
 static int ActorBridgeRecordBankSupported(uint8_t bank) {
-    return bank == 0x7eu || ActorBridgeSystemBank(bank);
+    return bank == 0x7eu || Lufia2BridgeSystemBank(bank);
 }
 
 RecompReturn Lufia2DecompBridge_82F703(CpuState *cpu) {
@@ -12394,7 +12381,7 @@ RecompReturn Lufia2DecompBridge_83A534(CpuState *cpu) {
 }
 
 RecompReturn Lufia2DecompBridge_83AEB5(CpuState *cpu) {
-    if (!ActorBridgeSystemBank(cpu->DB) || cpu->S < 0x1f20u || cpu->S > 0x1ffdu) {
+    if (!Lufia2BridgeSystemBank(cpu->DB) || cpu->S < 0x1f20u || cpu->S > 0x1ffdu) {
         const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
         return ActorBridgeFallback(cpu, &frame, 0x83aeb5u);
     }
@@ -14680,13 +14667,9 @@ RecompReturn Lufia2DecompBridge_83A0(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_TICK_CLOCK)
-static RecompReturn ActorBridgeTimedFieldTick(CpuState *cpu);
-#endif
-
 RecompReturn Lufia2DecompBridge_9C72(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_TICK_CLOCK)
-    return ActorBridgeTimedFieldTick(cpu);
+    return Lufia2TimedFieldTick(cpu);
 #else
     const uint32_t entry = (uint32_t)cpu->PB << 16 | 0x9c72u;
     return interp_tier_dispatch_tail(cpu, entry, entry, cpu->S, cpu->host_return_valid);
@@ -18282,9 +18265,6 @@ static RecompReturn ActorBridgeTimedWorldMenuIdle(CpuState *cpu) {
 }
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_MAP_CLOCK)
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_TICK_CLOCK)
-#include "field_service_clock.inc"
-#endif
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_CHILD_CLOCK)
 #include "field_child_clock.inc"
 #endif
@@ -18293,12 +18273,6 @@ static RecompReturn ActorBridgeTimedWorldMenuIdle(CpuState *cpu) {
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_IDLE_CLOCK)
 #include "field_idle_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_STAIR_CLOCK) || defined(LUFIA2_HAVE_NATIVE_FIELD_RECTANGLE_CLOCK)
-#include "field_rectangle_clock.inc"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_STAIR_CLOCK)
-#include "field_stair_clock.inc"
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_TRIGGER_CLOCK)
 #include "field_trigger_clock.inc"
