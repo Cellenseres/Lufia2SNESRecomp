@@ -530,7 +530,8 @@ static void PrepareHdmaBuilderClock(HdmaBuilderClock *clock) {
         for (unsigned index = 0u; index < count; ++index)
             clock->timing[index] = HdmaBuilderOpcode(clock->plan, clock->completed + index);
         clock->span = (FixedSpanClock){.cpu = clock->span.cpu, .bank = 0x850000u,
-            .timing = clock->timing, .count = count};
+            .timing = clock->timing, .count = count,
+            .fetch_dispatch_opcode = clock->span.fetch_dispatch_opcode};
         if (!count)
             return;
     }
@@ -560,11 +561,19 @@ static bool HdmaBuilderWindowSupported(const CpuState *cpu, const HdmaBuilderPla
         g_snes->ram != cpu->ram || !g_snes->inNmi || g_snes->inIrq ||
         g_snes->hIrqEnabled || g_snes->vIrqEnabled || g_snes->hPos >= 1364u ||
         g_snes->vPos >= 262u || g_snes->beamMasterLast != cpu->master_cycles ||
-        g_snes->dma->dmaBusy || g_snes->dma->dmaTimer || g_snes->dma->hdmaPendingInit ||
+        g_snes->dma->dmaBusy || g_snes->dma->dmaTimer ||
         g_snes->cart->type != CART_LOROM || !g_snes->cart->rom ||
         g_snes->cart->romSize < HDMA_BUILDER_ROM_END ||
         (cpu->ram[cpu->S + 1u] | (unsigned)cpu->ram[cpu->S + 2u] << 8) != 0x8f3bu)
         return false;
+    if (g_snes->dma->hdmaPendingInit) {
+#if defined(LUFIA2_HAVE_BEAM_HOLD_QUERY) || defined(SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY)
+        if (plan->mode != 1u || !g_snes->hdmaBeamOff || snesrecomp_beam_hold_active())
+            return false;
+#else
+        return false;
+#endif
+    }
     for (unsigned channel = 0u; channel < 8u; ++channel)
         if (g_snes->dma->channel[channel].dmaActive)
             return false;
@@ -610,7 +619,10 @@ void Lufia2HdmaBuilderHook(CpuState *cpu, uint32_t entry) {
         Lufia2BattleHdmaBuildMode5, Lufia2BattleHdmaBuildMode6, Lufia2BattleHdmaBuildMode7,
         Lufia2BattleHdmaBuildMode8, Lufia2BattleHdmaBuildMode9, Lufia2BattleHdmaBuildMode10
     };
-    HdmaBuilderClock clock = {.span = {.cpu = cpu}, .plan = &plan};
+    HdmaBuilderClock clock = {
+        .span = {.cpu = cpu, .fetch_dispatch_opcode = g_snes->dma->hdmaPendingInit != 0u},
+        .plan = &plan,
+    };
     const Lufia2Memory memory = {HdmaBuilderRead, HdmaBuilderWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
     Lufia2BridgeLoadCpuState(cpu, &state);
