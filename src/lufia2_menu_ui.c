@@ -1,5 +1,5 @@
 #include "lufia2_menu_ui.h"
-#include "lufia2_menu_layout_cache.h"
+#include "lufia2_menu_composition.h"
 #include "snes/dma.h"
 #include "lufia2_ppu_render_clone.h"
 #include "lufia2_ppu_row_cache.h"
@@ -831,7 +831,6 @@ void Lufia2MenuUiReset(Ppu *ppu) {
         PpuClearOverlayBindings(ppu);
     }
 }
-static void MenuBlitSourceRegionsChanged(void);
 static void PrepareSourceRegions(void) {
     bool equal=s_source_regions.valid && s_source_regions.count==s_count;
     for(unsigned i=0;equal && i<s_count;++i) {
@@ -848,7 +847,7 @@ static void PrepareSourceRegions(void) {
     ++s_source_regions.misses;
     ++s_source_region_version;
     /* Exact source inputs certify both derived masks and ordered owners. */
-    MenuBlitSourceRegionsChanged();
+    Lufia2MenuBlitSourceRegionsChanged();
     memset(s_coverage,0,sizeof s_coverage);memset(s_text_owner,255,sizeof s_text_owner);
     for(unsigned i=0;i<s_count;++i) {
         const Lufia2MenuUiObject *o=s_objects+i;
@@ -1541,12 +1540,6 @@ static MenuDestination ResolveObjectDestination(unsigned index, unsigned depth) 
     ResolveCursorPoint(index, &d, depth);
     return d;
 }
-static unsigned FrameSliceCoordinate(unsigned x, unsigned target, unsigned source) {
-    unsigned edge = source < 32 ? source / 2 : 16;
-    if (x < edge) return x;
-    if (x >= target - edge) return source - (target - x);
-    return edge + (x - edge) % (source > edge * 2 ? source - edge * 2 : 1);
-}
 static uint32_t SampleObjectSource(unsigned index, unsigned x, unsigned y,
                                   uint16_t *priority, uint32_t *source) {
     const Lufia2MenuUiObject *o = &s_objects[index];
@@ -1561,8 +1554,8 @@ static uint32_t SampleObjectSource(unsigned index, unsigned x, unsigned y,
     unsigned plane = o->kind == WINDOW ? 0 : o->kind == TEXT ? 1 : 2;
     unsigned sx = x, sy = y;
     if (o->kind == WINDOW) {
-        sx = FrameSliceCoordinate(x, s_targets[index].width, o->width);
-        sy = FrameSliceCoordinate(y, s_targets[index].height, o->height);
+        sx = MenuFrameSliceCoordinate(x, s_targets[index].width, o->width);
+        sy = MenuFrameSliceCoordinate(y, s_targets[index].height, o->height);
     }
     if (sx >= o->width || sy >= o->height) return 0;
     sx += o->x; sy += o->y;
@@ -1680,12 +1673,12 @@ static inline void ComposeObjectOutputRows(unsigned i, uint8_t *pixels,
      * even when an authored window extends far beyond either edge. */
     uint16_t source_x[kPpuBufWidth];
     for (int x = left; x < right; ++x) {
-        unsigned sx = o->kind == WINDOW ? FrameSliceCoordinate(x, d->width, o->width) : (unsigned)x;
+        unsigned sx = o->kind == WINDOW ? MenuFrameSliceCoordinate(x, d->width, o->width) : (unsigned)x;
         source_x[x - left] = sx < o->width && sx + o->x < WIDTH ?
             (uint16_t)(sx + o->x) : UINT16_MAX;
     }
     for (int y = top; y < bottom; ++y) {
-        unsigned sy = o->kind == WINDOW ? FrameSliceCoordinate(y, d->height, o->height) : (unsigned)y;
+        unsigned sy = o->kind == WINDOW ? MenuFrameSliceCoordinate(y, d->height, o->height) : (unsigned)y;
         if (sy >= o->height || sy + o->y >= HEIGHT) continue;
         sy += o->y;
         for (int x = left; x < right; ++x) {
@@ -1735,12 +1728,12 @@ static void ComposeObject(unsigned i, uint8_t *pixels, unsigned width,
      * even when an authored window extends far beyond either edge. */
     uint16_t source_x[kPpuBufWidth];
     for (int x = left; x < right; ++x) {
-        unsigned sx = o->kind == WINDOW ? FrameSliceCoordinate(x, d->width, o->width) : (unsigned)x;
+        unsigned sx = o->kind == WINDOW ? MenuFrameSliceCoordinate(x, d->width, o->width) : (unsigned)x;
         source_x[x - left] = sx < o->width && sx + o->x < WIDTH ?
             (uint16_t)(sx + o->x) : UINT16_MAX;
     }
     for (int y = top; y < bottom; ++y) {
-        unsigned sy = o->kind == WINDOW ? FrameSliceCoordinate(y, d->height, o->height) : (unsigned)y;
+        unsigned sy = o->kind == WINDOW ? MenuFrameSliceCoordinate(y, d->height, o->height) : (unsigned)y;
         if (sy >= o->height || sy + o->y >= HEIGHT) continue;
         sy += o->y;
         for (int x = left; x < right; ++x) {
@@ -1796,8 +1789,6 @@ unsigned Lufia2MenuUiObjects(const Lufia2MenuUiObject **objects, uint32_t *scene
     if (scene) *scene = s_scene;
     return s_active ? s_count : 0;
 }
-static void MenuBlitStats(Lufia2MenuUiCacheStats *stats);
-static void MenuPrimitiveStats(Lufia2MenuUiCacheStats *stats);
 void Lufia2MenuUiGetCacheStats(Lufia2MenuUiCacheStats *stats) {
     if (!stats) return;
     *stats = (Lufia2MenuUiCacheStats){0};
@@ -1807,8 +1798,8 @@ void Lufia2MenuUiGetCacheStats(Lufia2MenuUiCacheStats *stats) {
         stats->highlight_hits+=s_highlight_rows[i]->hits;
         stats->highlight_misses+=s_highlight_rows[i]->misses;
     }
-    MenuBlitStats(stats);
-    MenuPrimitiveStats(stats);
+    Lufia2MenuBlitStats(stats);
+    Lufia2MenuPrimitiveStats(stats);
     if (s_row_cache) {
         stats->hits = s_row_cache->hits;
         stats->misses = s_row_cache->misses;
@@ -1860,8 +1851,51 @@ bool Lufia2MenuUiResolveBlits(uint32_t *map, uint32_t pitch, size_t capacity,
     for (unsigned i = 0; i < s_count; ++i) s_targets[i] = ResolveObjectDestination(i, 0);
     return MenuResolveBlitRows(map, pitch, capacity, images, image_count, 0, HEIGHT);
 }
-#include "lufia2_menu_blit_plan.inc"
-#include "lufia2_menu_primitives.inc"
+static void ResolveMenuTargets(void) {
+    for (unsigned index = 0; index < s_count; ++index)
+        s_targets[index] = ResolveObjectDestination(index, 0);
+}
+
+static MenuCompositionSources MenuComposition(void) {
+    return (MenuCompositionSources){
+        .objects = s_objects,
+        .targets = s_targets,
+        .planes = s_planes,
+        .priority = s_priority,
+        .background = s_background_priority,
+        .coverage = s_coverage,
+        .sprite_owner = s_sprite_owner,
+        .text_owner = s_text_owner,
+        .oam_owners = s_oam_slot,
+        .highlight = s_highlight,
+        .region_generation = s_source_region_version,
+        .count = s_count,
+        .width = s_width,
+        .native_base = s_native_base,
+        .move_highlight = s_move_highlight,
+        .clock = MenuClock,
+        .check_time = &s_menu_check_us,
+        .resolve_time = &s_menu_resolve_us,
+        .compile_time = &s_menu_compile_us,
+        .resolve_targets = ResolveMenuTargets,
+    };
+}
+
+const SnesRecompBlitPlan *Lufia2MenuUiBlitPlan(unsigned width) {
+    if (!s_active || s_rows != HEIGHT || s_preview_path[0] ||
+        width != s_width || width > SNESRECOMP_BLIT_MAX_WIDTH)
+        return NULL;
+
+    const MenuCompositionSources sources = MenuComposition();
+    return Lufia2MenuBuildBlitPlan(&sources, MenuResolveBlitRows, Lufia2MenuUiResolveBlits);
+}
+
+const Lufia2MenuUiPrimitivePlan *Lufia2MenuUiPrimitives(const SnesRecompPpuFrame *graphics) {
+    const MenuCompositionSources sources = MenuComposition();
+    const bool ready = s_active && s_native_base && s_rows == HEIGHT &&
+        !s_move_highlight && !s_preview_path[0];
+    return Lufia2MenuBuildPrimitives(&sources, ready ? graphics : NULL);
+}
 
 
 const Lufia2MenuUiIndexedLayout *Lufia2MenuUiIndexedLayoutPlan(void) {

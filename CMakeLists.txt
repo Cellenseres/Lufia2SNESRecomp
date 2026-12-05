@@ -545,6 +545,7 @@ set(LUFIA2_HOST_SOURCES
     src/lufia2_battle_ui.c
     src/lufia2_menu_ui.c
     src/lufia2_menu_indexed_layout.c
+    src/lufia2_menu_blit_plan.c src/lufia2_menu_primitives.c
     src/lufia2_room_data.c
     src/lufia2_room_inflate.c
     src/lufia2_intro_margins.c
@@ -796,6 +797,7 @@ if(NOT VITA)
             scripts/tests/battle_effects.c
             src/lufia2_battle_effects.c src/lufia2_battle_ui.c src/lufia2_menu_ui.c src/lufia2_battle.c
             src/lufia2_menu_indexed_layout.c
+            src/lufia2_menu_blit_plan.c src/lufia2_menu_primitives.c
             src/lufia2_battle_widescreen.c src/lufia2_video_handoff.c src/lufia2_video_policy.c
             "${SNESRECOMP_ROOT}/runner/src/snes/ws_shadow.c")
         target_include_directories(Lufia2BattleEffectsTest PRIVATE

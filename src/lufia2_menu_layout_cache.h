@@ -72,4 +72,11 @@ static inline unsigned MenuPrimitiveMaterial(const SnesPpuRasterBand *band,unsig
     return plane+(isolated?0u:3u);
 }
 
+static inline unsigned MenuFrameSliceCoordinate(unsigned x, unsigned target, unsigned source) {
+    unsigned edge = source < 32 ? source / 2 : 16;
+    if (x < edge) return x;
+    if (x >= target - edge) return source - (target - x);
+    return edge + (x - edge) % (source > edge * 2 ? source - edge * 2 : 1);
+}
+
 #endif
