@@ -435,7 +435,8 @@ static bool ResumeDirectPlayerMapCell(CpuState *cpu, uint32_t *pc, long *steps,
     const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 1u);
     if ((stack != 0x1ff3u ||
             (caller != 0x83bd0au && caller != 0x83bd2eu && caller != 0x83bda5u && caller != 0x83c255u && caller != 0x83c2bcu)) &&
-        (stack != 0x1ff1u || (caller != 0x83be07u && caller != 0x83c423u && caller != 0x83c255u)))
+        (stack != 0x1ff1u ||
+            (caller != 0x83be07u && caller != 0x83c423u && caller != 0x83c255u && caller != 0x83c2bcu)))
         return false;
     const DirectFieldCallFlow offset = lufia2_direct_continuation_runtime.run_call(cpu, pc, 0x83f9d4u, 2u,
         steps, cap, write_epoch, dynamic_epoch, result, RunDirectPlayerCellProbeCall);
