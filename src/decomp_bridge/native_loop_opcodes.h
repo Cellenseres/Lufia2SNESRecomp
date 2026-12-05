@@ -8,4 +8,6 @@ int Lufia2DecompRunBattleShiftLoopOpcode(Interp816 *registers, uint32_t pc, uint
 int Lufia2DecompRunActorLoopWidthOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode);
 int Lufia2DecompRunSoundTableLoopOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode);
 
+int Lufia2DecompRunSoundCpuReturnOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode);
+
 #endif

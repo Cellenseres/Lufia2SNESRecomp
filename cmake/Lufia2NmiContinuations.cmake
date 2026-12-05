@@ -1517,10 +1517,6 @@ const NmiClockHost lufia2_nmi_clock_host = {
                         "            !s_interp_pctrace && !g_interp_bridge_pc_hook && !Lufia2NativeObserversActive() &&\n"
                         "            g_snes && !g_snes->inNmi && !g_snes->inIrq)\n"
                         "            _cyc = Lufia2DecompRunSoundTableLoopOpcode(&in, pc_before, op);\n")
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunSoundCpuReturnOpcode(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/sound_cpu_return_opcodes.inc\"\n")
                     string(APPEND _native_opcode
                         "        if (!_cyc && pc_before >= 0x8098a0u && pc_before <= 0x8098a3u &&\n"
                         "            !stop_on_rti && !n_stop && !trace && !dtrace && !wlog_state_sync &&\n"
@@ -5177,8 +5173,37 @@ static struct {
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:${_native_wait_definitions}>")
                 endif()
                 if(_sound_clock_barriers)
-                    string(APPEND _timing_suffix
-                        "\n#define LUFIA2_HAVE_SOUND_CLOCK_BARRIERS 1\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/sound_clock_barrier.inc\"\n")
+                    set(_sound_clock_source "${CMAKE_SOURCE_DIR}/src/decomp_bridge/sound_clock_barrier.c")
+                    list(APPEND _result "${_sound_clock_source}")
+                    set_property(SOURCE "${_sound_clock_source}" APPEND PROPERTY
+                        COMPILE_DEFINITIONS LUFIA2_HAVE_SOUND_CLOCK_BARRIERS=1)
+                    get_property(_sound_clock_beam_query GLOBAL PROPERTY SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY)
+                    if(_sound_clock_beam_query)
+                        set_property(SOURCE "${_sound_clock_source}" APPEND PROPERTY
+                            COMPILE_DEFINITIONS SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY=1)
+                    endif()
+                    string(APPEND _timing_suffix [=[
+
+#include "decomp_bridge/sound_clock_host.h"
+
+static bool SoundClockRecordContinuousRead(uint32_t address, uint8_t value) {
+    ++s_interp_continuous_read_epoch;
+    BridgeDynamicValue *dynamic =
+        &s_bridge_dynamic_values[(address ^ (address >> 8) ^ (address >> 16)) & 63u];
+    if (dynamic->valid && dynamic->address == address && dynamic->value == value)
+        return false;
+    dynamic->valid = 1;
+    dynamic->address = address;
+    dynamic->value = value;
+    ++s_interp_dynamic_progress_epoch;
+    return true;
+}
+
+const Lufia2SoundClockHost lufia2_sound_clock_host = {
+    .apu_per_master = &kInterpApuPerMaster,
+    .record_continuous_read = SoundClockRecordContinuousRead,
+};
+]=])
                 endif()
                 if("LUFIA2_HAVE_NATIVE_OPCODE_WINDOW_CONTEXT=1" IN_LIST _definitions)
                     set(_window_save "                        const unsigned old_poll_budget = s_frame_return_poll_opcode_budget;\n")

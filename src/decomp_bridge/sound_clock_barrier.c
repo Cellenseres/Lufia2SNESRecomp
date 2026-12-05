@@ -1,6 +1,20 @@
 #include "sound_clock_barrier.h"
+
+#include <stdlib.h>
+
+#include "common_cpu_infra.h"
+#include "common_rtl.h"
+#include "frame_return_host.h"
+#include "frame_returns.h"
+#include "plain_rom_cart.h"
+#include "snes/apu.h"
+#include "snes/dma.h"
+#include "snesrecomp_platform/beam_clock.h"
+#include "sound_clock_host.h"
 #include "../lufia2_spc_native.h"
 #include "snesrecomp_platform/apu_program.h"
+
+extern uint64_t g_interp_bridge_write_epoch;
 
 #if defined(LUFIA2_HAVE_SOUND_CLOCK_BARRIERS)
 static bool SoundClockCapture(Lufia2SoundClockBarrier *clock) {
@@ -29,7 +43,7 @@ static bool SoundClockCapture(Lufia2SoundClockBarrier *clock) {
         !interp_bridge_use_absolute_apu_timeline(timeline, false, false);
     clock->absolute_flush = interp_bridge_use_absolute_apu_timeline(
         timeline, false, extended && clock->apu->portTimeValid);
-    clock->flush_threshold = bridge_bounce_flush_thresh();
+    clock->flush_threshold = lufia2_frame_return_host.apu_flush_threshold();
     clock->refresh_phase = phase;
     return true;
 }
@@ -43,12 +57,12 @@ static bool SoundClockRestart(Lufia2SoundClockBarrier *clock) {
 }
 
 static bool SoundClockFlushApu(Lufia2SoundClockBarrier *clock) {
-    if (!s_apu_pending_master)
+    if (!*lufia2_frame_return_host.apu_pending_master)
         return false;
     RtlApuLock();
     if (!clock->absolute_flush) {
         clock->system->apuCatchupCycles +=
-            (double)s_apu_pending_master * kInterpApuPerMaster;
+            (double)*lufia2_frame_return_host.apu_pending_master * *lufia2_sound_clock_host.apu_per_master;
         g_apu_last_sync_master = clock->cpu->master_cycles;
         snes_catchupApu(clock->system);
     } else {
@@ -56,7 +70,7 @@ static bool SoundClockFlushApu(Lufia2SoundClockBarrier *clock) {
     }
     rtl_sync_apu_to_cpu_locked();
     RtlApuUnlock();
-    s_apu_pending_master = 0u;
+    *lufia2_frame_return_host.apu_pending_master = 0u;
     return true;
 }
 #endif
@@ -99,9 +113,9 @@ bool Lufia2DecompSoundClockBegin(CpuState *cpu,
     if (no_apu < 0)
         no_apu = getenv("SNESRECOMP_INTERP_NOAPU") != NULL;
     if (no_apu || cpu != &g_cpu || !budget || budget > 768u ||
-        !s_frame_return_batch_allowed || !s_frame_return_auto_quiescent ||
-        s_frame_return_interrupt_blocked || s_interp_bus_timing_active ||
-        g_interp_bridge_pc_hook || Lufia2NativeObserversActive() ||
+        !*lufia2_frame_return_host.batch_allowed || !*lufia2_frame_return_host.auto_quiescent ||
+        *lufia2_frame_return_host.interrupt_blocked || *lufia2_frame_return_host.bus_timing_active ||
+        g_interp_bridge_pc_hook || lufia2_frame_return_host.observers_active() ||
         !g_snes || !g_snes->apu || !g_snes->dma ||
         !g_snes->hdmaBeamOff || g_snes->dma->hdmaPendingInit ||
         g_snes->inNmi || g_snes->inIrq || g_snes->hIrqEnabled ||
@@ -110,13 +124,11 @@ bool Lufia2DecompSoundClockBegin(CpuState *cpu,
         g_snes->ram != cpu->ram || g_snes->dma->dmaBusy ||
         g_snes->dma->dmaTimer || snesrecomp_beam_hold_active() ||
         cpu->master_cycles > UINT64_MAX - budget ||
-        s_apu_pending_master > UINT64_MAX - budget ||
+        *lufia2_frame_return_host.apu_pending_master > UINT64_MAX - budget ||
         Lufia2DecompFrameReturnDeadline() <= cpu->master_cycles ||
         Lufia2DecompFrameReturnDeadline() - cpu->master_cycles < budget)
         return false;
-    const Cart *cart = g_snes->cart;
-    if (!cart || cart->type != CART_LOROM || !cart->rom || cart->superfx ||
-        cart->cx4 || cart->dsp1 || cart->sdd1 || cart->sa1)
+    if (!Lufia2PlainLoRomCart())
         return false;
     for (unsigned channel = 0u; channel < 8u; ++channel)
         if (g_snes->dma->channel[channel].dmaActive)
@@ -162,8 +174,8 @@ void Lufia2DecompSoundClockAccount(Lufia2SoundClockBarrier *clock,
             clock->refresh_phase = phase >= 1364u ? phase - 1364u : phase;
             bool synchronized = false;
             if (clock->relative_credit) {
-                s_apu_pending_master += master;
-                if (s_apu_pending_master >= clock->flush_threshold)
+                *lufia2_frame_return_host.apu_pending_master += master;
+                if (*lufia2_frame_return_host.apu_pending_master >= clock->flush_threshold)
                     synchronized = SoundClockFlushApu(clock);
             }
             if (progress && SoundClockFlushApu(clock))
@@ -198,19 +210,8 @@ uint8_t Lufia2DecompSoundClockRead(Lufia2SoundClockBarrier *clock,
         clock->cpu->open_bus = value;
         cart->cpuBusAddress = address & 0xffffffu;
         *progress = false;
-        if ((bank & 0x7fu) < 0x40u && offset < 0x2000u) {
-            /* Low WRAM mirrors participate in the interpreter's wait ledger. */
-            ++s_interp_continuous_read_epoch;
-            BridgeDynamicValue *dynamic =
-                &s_bridge_dynamic_values[(address ^ (address >> 8) ^ (address >> 16)) & 63u];
-            if (!dynamic->valid || dynamic->address != address || dynamic->value != value) {
-                dynamic->valid = 1;
-                dynamic->address = address;
-                dynamic->value = value;
-                ++s_interp_dynamic_progress_epoch;
-                *progress = true;
-            }
-        }
+        if ((bank & 0x7fu) < 0x40u && offset < 0x2000u)
+            *progress = lufia2_sound_clock_host.record_continuous_read(address, value);
         return value;
     }
 #endif

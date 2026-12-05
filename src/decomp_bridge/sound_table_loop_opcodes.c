@@ -59,3 +59,46 @@ int Lufia2DecompRunSoundTableLoopOpcode(
     Lufia2DecompApplyOperand(registers, 0xa9u, value, true);
     return registers->cyclesUsed;
 }
+
+int Lufia2DecompRunSoundCpuReturnOpcode(
+    Interp816 *registers, uint32_t pc, uint8_t opcode) {
+    uint8_t expected_opcode;
+    switch (pc) {
+    case 0x8098a0u: expected_opcode = 0xabu; break;
+    case 0x8098a1u: expected_opcode = 0x28u; break;
+    case 0x8098a2u: expected_opcode = 0x7au; break;
+    case 0x8098a3u: expected_opcode = 0xfau; break;
+    default: return 0;
+    }
+    if (opcode != expected_opcode || !registers->mf || registers->xf)
+        return 0;
+    unsigned offset;
+    if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, 1u, &offset))
+        return 0;
+
+    BeginNativeOpcode(registers, pc);
+    if (opcode == 0x28u) {
+        registers->cyclesUsed = 4;
+        interp816_setFlags(registers, registers->read(registers->mem, ++registers->sp));
+        return registers->cyclesUsed;
+    }
+    if (opcode == 0xabu) {
+        registers->cyclesUsed = 4;
+        registers->db = registers->read(registers->mem, ++registers->sp);
+        registers->n = (registers->db & 0x80u) != 0u;
+        registers->z = registers->db == 0u;
+        return registers->cyclesUsed;
+    }
+
+    registers->cyclesUsed = 5;
+    const uint8_t low = registers->read(registers->mem, ++registers->sp);
+    const uint8_t high = registers->read(registers->mem, ++registers->sp);
+    const uint16_t value = low | ((uint16_t)high << 8);
+    if (opcode == 0x7au)
+        registers->y = value;
+    else
+        registers->x = value;
+    registers->n = (value & 0x8000u) != 0u;
+    registers->z = value == 0u;
+    return registers->cyclesUsed;
+}
