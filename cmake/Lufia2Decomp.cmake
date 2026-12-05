@@ -139,6 +139,8 @@ function(lufia2_add_decomp_bridge target snesrecomp_root)
     endif()
     set(_hook_sources
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/session_initializer_timing.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/continuation_entry_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_action_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_target_hooks.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_command_hooks.c"

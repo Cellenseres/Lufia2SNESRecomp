@@ -1,4 +1,21 @@
+#include "continuation_entry_timing.h"
+
+#include "bridge_call_frame.h"
+#include "common_cpu_infra.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CONTINUATION_ENTRIES)
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "native_opcode_window.h"
+#include "snes/snes.h"
 #include "fixed_span_hooks.h"
+#include "snes/cart.h"
+#include "snes/dma.h"
+#include "lufia2/actor.h"
+#include "lufia2/system.h"
+
+typedef Lufia2ExecutionResult (*ContinuationEntryFunction)(
+    const Lufia2Memory *, Lufia2CpuState *);
 
 static const FixedSpanOpcode sound_entry_opcodes[] = {
     {0x9c0fu, 1u, 3u, 1u}, {0x9c10u, 2u, 3u, 0u},
@@ -20,7 +37,7 @@ static bool ContinuationEntrySupported(const CpuState *cpu, uint32_t entry) {
         cpu->host_return_valid == 1u ||
         cpu->coprocessor_master_cycles != cpu->master_cycles ||
         cpu->master_cycles > UINT64_MAX - budget ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, entry, 0x1ffdu, true, 1363u, budget) ||
+        !Lufia2BridgeTimedStepWindowSupported(cpu, entry, 0x1ffdu, true, 1363u, budget) ||
         g_snes->vPos >= 262u || g_snes->dma->hdmaPendingInit ||
         (!g_snes->hdmaBeamOff && g_snes->nmiEnabled))
         return false;
@@ -35,7 +52,7 @@ static bool ContinuationEntrySupported(const CpuState *cpu, uint32_t entry) {
     return phase < 1364u && (!current || current == cpu->master_cycles);
 }
 
-static bool ObjectContinuationSupported(const CpuState *cpu) {
+bool Lufia2ObjectContinuationReady(const CpuState *cpu) {
     if (cpu->D || !cpu->m_flag || cpu->x_flag || cpu->S < 0x1f20u || cpu->S > 0x1ffcu)
         return false;
     if (cpu->DB != 0x7eu && cpu->DB != 0x7fu && cpu->Y < 0x8000u)
@@ -43,14 +60,14 @@ static bool ObjectContinuationSupported(const CpuState *cpu) {
     return ContinuationEntrySupported(cpu, 0x83e10fu);
 }
 
-static RecompReturn ActorBridgeContinuationEntry(CpuState *cpu, uint32_t entry,
-    ActorWholeFunction run, const FixedSpanOpcode *opcodes, unsigned count) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    if (entry == 0x83e10fu ? !ObjectContinuationSupported(cpu)
+static RecompReturn RunContinuationEntry(CpuState *cpu, uint32_t entry,
+    ContinuationEntryFunction run, const FixedSpanOpcode *opcodes, unsigned count) {
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
+    if (entry == 0x83e10fu ? !Lufia2ObjectContinuationReady(cpu)
                           : !ContinuationEntrySupported(cpu, entry))
-        return ActorBridgeFallback(cpu, &frame, entry);
+        return Lufia2BridgeFallback(cpu, &frame, entry);
     if (!Lufia2FixedSpanHooksQuiet(entry & 0xff0000u, opcodes, count))
-        return ActorBridgeFallback(cpu, &frame, entry);
+        return Lufia2BridgeFallback(cpu, &frame, entry);
     FixedSpanClock clock = {0};
     clock.cpu = cpu;
     clock.bank = entry & 0xff0000u;
@@ -58,10 +75,31 @@ static RecompReturn ActorBridgeContinuationEntry(CpuState *cpu, uint32_t entry,
     clock.count = count;
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = run(&memory, &state);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     BeginFixedSpanOpcode(&clock);
     assert(result.flow == LUFIA2_EXECUTION_BOUNDARY && clock.index == clock.count && !clock.remaining);
     return interp_tier_dispatch_tail(cpu, result.pc, result.pc, frame.entry_s, frame.hrv);
+}
+#endif
+
+RecompReturn Lufia2DecompBridge_809C0F(CpuState *cpu) {
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CONTINUATION_ENTRIES)
+    return RunContinuationEntry(cpu, 0x809c0fu, Lufia2BeginBootSoundTransfer,
+        sound_entry_opcodes, sizeof sound_entry_opcodes / sizeof sound_entry_opcodes[0]);
+#else
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
+    return Lufia2BridgeFallback(cpu, &frame, 0x809c0fu);
+#endif
+}
+
+RecompReturn Lufia2DecompBridge_83E10F(CpuState *cpu) {
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CONTINUATION_ENTRIES)
+    return RunContinuationEntry(cpu, 0x83e10fu, Lufia2ObjectDispatchOpcode,
+        object_continue_opcodes, sizeof object_continue_opcodes / sizeof object_continue_opcodes[0]);
+#else
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
+    return Lufia2BridgeFallback(cpu, &frame, 0x83e10fu);
+#endif
 }

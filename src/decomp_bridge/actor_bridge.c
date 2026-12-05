@@ -77,6 +77,7 @@
 #include "menu_continuation_timing.h"
 #include "battle_command_hooks.h"
 #include "native_opcode_window.h"
+#include "continuation_entry_timing.h"
 #include "action_clear_clock.h"
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_FIELD_MAP_CLOCK) && defined(LUFIA2_HAVE_NATIVE_VEHICLE_TERRAIN)
 #endif
@@ -7758,30 +7759,6 @@ RecompReturn Lufia2DecompBridge_83FCD1(CpuState *cpu) {
 
 typedef Lufia2ExecutionResult (*ActorSceneOwnersFunction)(
     const Lufia2Memory *, Lufia2CpuState *, Lufia2PushedChildCall, void *);
-
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SESSION_INITIALIZERS)
-#include "session_initializer_clock.inc"
-#endif
-
-RecompReturn Lufia2DecompBridge_849C9B(CpuState *cpu) {
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SESSION_INITIALIZERS)
-    return ActorBridgeSessionInitializer(cpu, 0x849c9bu,
-        Lufia2BattleInitializePreviewBackground);
-#else
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    return ActorBridgeFallback(cpu, &frame, 0x849c9bu);
-#endif
-}
-
-RecompReturn Lufia2DecompBridge_86920E(CpuState *cpu) {
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SESSION_INITIALIZERS)
-    return ActorBridgeSessionInitializer(cpu, 0x86920eu,
-        Lufia2WorldMapRunFixedStartSession);
-#else
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    return ActorBridgeFallback(cpu, &frame, 0x86920eu);
-#endif
-}
 
 static RecompReturn ActorBridgeBattleSessionCalls(
     CpuState *cpu, ActorSceneOwnersFunction run);
@@ -18901,30 +18878,6 @@ RecompReturn Lufia2DecompBridge_80BA39(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CONTINUATION_ENTRIES)
-#include "continuation_entry_clock.inc"
-#endif
-
-RecompReturn Lufia2DecompBridge_809C0F(CpuState *cpu) {
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CONTINUATION_ENTRIES)
-    return ActorBridgeContinuationEntry(cpu, 0x809c0fu, Lufia2BeginBootSoundTransfer,
-        sound_entry_opcodes, sizeof sound_entry_opcodes / sizeof sound_entry_opcodes[0]);
-#else
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    return ActorBridgeFallback(cpu, &frame, 0x809c0fu);
-#endif
-}
-
-RecompReturn Lufia2DecompBridge_83E10F(CpuState *cpu) {
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CONTINUATION_ENTRIES)
-    return ActorBridgeContinuationEntry(cpu, 0x83e10fu, Lufia2ObjectDispatchOpcode,
-        object_continue_opcodes, sizeof object_continue_opcodes / sizeof object_continue_opcodes[0]);
-#else
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-    return ActorBridgeFallback(cpu, &frame, 0x83e10fu);
-#endif
-}
-
 bool Lufia2DecompOwnedEntryReady(CpuState *cpu, uint32_t entry) {
     switch (entry) {
     case 0x808035u:
@@ -18935,7 +18888,7 @@ bool Lufia2DecompOwnedEntryReady(CpuState *cpu, uint32_t entry) {
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_CONTINUATION_ENTRIES)
     case 0x83e10fu:
-        return ObjectContinuationSupported(cpu);
+        return Lufia2ObjectContinuationReady(cpu);
 #endif
     default: return false;
     }
