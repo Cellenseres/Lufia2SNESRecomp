@@ -6003,6 +6003,7 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                                        _field_control_steps AND _text_print_steps)
                                         list(APPEND _result
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/direct_rom_tail.c"
+                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_fade_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_install_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_graphics_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_display_continuation.c"
