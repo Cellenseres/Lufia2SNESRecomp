@@ -28,6 +28,7 @@ static BattleCommandChild BattleCommandChildTarget(uint32_t site, uint16_t stack
     case 0x81c7ecu: return (BattleCommandChild){0x859c92u, 3u};
     case 0x81c7f4u: return (BattleCommandChild){0x859326u, 3u};
     case 0x81c7f8u: return (BattleCommandChild){0x81cb77u, 2u};
+    case 0x81c85du: case 0x81c864u: return (BattleCommandChild){0x85dceau, 3u};
     case 0x81cb83u: return (BattleCommandChild){0x81b974u, 2u};
     case 0x81cb86u: return (BattleCommandChild){0x81b9afu, 3u};
     case 0x81cbafu: case 0x81cbddu: return (BattleCommandChild){0x81be58u, 2u};
@@ -52,9 +53,9 @@ static BattleCommandChild BattleCommandChildTarget(uint32_t site, uint16_t stack
     case 0x81cd3bu: return (BattleCommandChild){0x80953bu, 3u};
     case 0x81cd5eu: return (BattleCommandChild){0x81f291u, 3u};
     case 0x81cd90u: case 0x81c89eu: return (BattleCommandChild){0x81d4e0u, 2u};
-    case 0x81cdcbu: case 0x81cea5u: case 0x81d03eu:
+    case 0x81c87fu: case 0x81cdcbu: case 0x81cea5u: case 0x81d03eu:
         return (BattleCommandChild){0x8592ceu, 3u};
-    case 0x81cdcfu: case 0x81cea9u: case 0x81d042u:
+    case 0x81c883u: case 0x81cdcfu: case 0x81cea9u: case 0x81d042u:
         return (BattleCommandChild){0x8592ffu, 3u};
     case 0x81cddbu: case 0x81ceb5u: case 0x81d04eu:
         return (BattleCommandChild){0x81e1b5u, 2u};
@@ -169,6 +170,7 @@ bool Lufia2ResumeBattleCommandPhase(const BattleCommandContinuation *continuatio
     if (*pc == 0x81b0c1u &&
         continuation->resume_presentation(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
+    const bool collective_selection = *pc == 0x81c826u;
     const bool party_selection = *pc == 0x81ca88u;
     const bool formation_selection = *pc == 0x81c88cu;
     const bool target_selected = *pc == 0x81cd3bu;
@@ -176,7 +178,7 @@ bool Lufia2ResumeBattleCommandPhase(const BattleCommandContinuation *continuatio
     const bool execute_turn = *pc == 0x818918u || *pc == 0x81892eu;
     switch (*pc) {
     case 0x81c760u: case 0x81c776u: case 0x81c7b3u: case 0x81cb48u: case 0x81cb57u:
-    case 0x81c7bfu: case 0x81c7d8u: case 0x81c88cu: case 0x81ca88u: case 0x81cd3bu:
+    case 0x81c7bfu: case 0x81c7d8u: case 0x81c826u: case 0x81c88cu: case 0x81ca88u: case 0x81cd3bu:
     case 0x81cd93u: case 0x81ce61u: case 0x81d004u:
     case 0x81cb76u: case 0x818918u: case 0x81892eu:
         break;
@@ -190,12 +192,14 @@ bool Lufia2ResumeBattleCommandPhase(const BattleCommandContinuation *continuatio
     const bool expected_stack = target_commit ? stack == 0x1fd6u || stack == 0x1fd9u :
         command_stack == 0x1fdcu || command_stack == 0x1fdfu || command_stack == 0x1fe0u;
     if (!cpu->ram || !expected_stack ||
-        ((party_selection || formation_selection) && !Lufia2BattleCommandMenuCaller(cpu, stack)) ||
+        ((collective_selection || party_selection || formation_selection) &&
+         !Lufia2BattleCommandMenuCaller(cpu, stack)) ||
         cpu->PB != 0x81u || cpu->DB != 0x97u ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
         (cpu->ram[caller_stack + 1u] | (uint16_t)cpu->ram[caller_stack + 2u] << 8) != caller)
         return false;
 
+    const bool party_command_phase = target_commit || party_selection || collective_selection;
     while (!runtime->finish_wait(cpu, *pc, *steps, cap, result)) {
         const uint32_t site = *pc;
         const bool action_clear = execute_turn && site >= 0x85ccceu && site <= 0x85cce2u;
@@ -208,8 +212,8 @@ bool Lufia2ResumeBattleCommandPhase(const BattleCommandContinuation *continuatio
             (site >= 0x81aa1bu && site <= 0x81aa72u) ||
             (site >= 0x81b079u && site <= 0x81b089u));
         const bool action_record = (execute_turn && site >= 0x85cdaau && site <= 0x85ce20u) ||
-            ((target_commit || party_selection) && site >= 0x85cdfau && site <= 0x85ce20u);
-        const bool publish_action = (target_commit || party_selection) && site >= 0x8592ceu && site < 0x859326u;
+            (party_command_phase && site >= 0x85cdfau && site <= 0x85ce20u);
+        const bool publish_action = party_command_phase && site >= 0x8592ceu && site < 0x859326u;
         const bool action_work = execute_turn && site >= 0x85cd8cu && site < 0x85cdaau;
         BattleCommandHookOwner action_hook = action_record || action_work
             ? Lufia2DecompBattleActionCopyHookOwned : NULL;
@@ -307,13 +311,14 @@ bool Lufia2ResumeBattleCommandPhase(const BattleCommandContinuation *continuatio
             continue;
         }
         const uint32_t first_party_site = party_selection ? 0x81ca88u : 0x81ca8bu;
-        const bool party_command = (target_commit || party_selection) &&
+        const bool party_command = party_command_phase &&
             ((site >= first_party_site && site <= 0x81cb47u) ||
              (site >= 0x81cc39u && site < 0x81cc93u));
         const bool command = (site >= 0x81c760u && site < 0x81c7fbu) ||
             (site >= 0x81cb48u && site <= 0x81cbf0u) ||
             (site >= 0x81cd3bu && site <= 0x81cef6u) ||
             publish_action || party_command ||
+            (collective_selection && site >= 0x81c826u && site < 0x81c88cu) ||
             (formation_selection && site >= 0x81c88cu && site < 0x81c8a8u) ||
             (target_commit && site >= 0x81d004u && site <= 0x81d080u) ||
             site == 0x81cb76u || (site >= 0x818877u && site <= 0x8188d3u) ||
