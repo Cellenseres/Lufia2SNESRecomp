@@ -1,3 +1,14 @@
+#include "special_arithmetic_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SPECIAL_ARITHMETIC)
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_arithmetic.h"
+#include "fixed_span_window.h"
+#include "lufia2/board_game.h"
+#include "lufia2/card_game.h"
+#include "lufia2/special_menu.h"
+
 static const FixedSpanOpcode special_arithmetic_opcodes[] = {
     {0xa3fcu, 1u, 3u, 1u},
     {0xa3fdu, 2u, 3u, 0u},
@@ -133,31 +144,22 @@ static bool PrepareSpecialArithmeticClock(SpecialArithmeticClock *clock,
         assert(clock->span.count < sizeof clock->timing / sizeof clock->timing[0]);
         clock->timing[clock->span.count++] = op;
     }
-    unsigned budget = 64u;
-    for (unsigned i = 0u; i < clock->span.count; ++i) {
-        const FixedSpanOpcode *op = clock->timing + i;
-        budget += op->fetched * cpu_region_speed(clock->span.bank | op->pc) +
-            op->data_bytes * 12u + (op->cycles - op->fetched - op->data_bytes) * 6u;
-    }
-    budget += 40u * (budget / 1324u + 1u);
-    if (cpu->master_cycles > UINT64_MAX - budget ||
-        !ActorBridgeTimedStepSupportedWindow(cpu, entry, 0x1ffdu, true, 1363u, budget) ||
-        !g_snes->hdmaBeamOff || g_snes->vPos >= 262u) return false;
-    const unsigned lines = (g_snes->vPos < 225u ? 225u : 262u) - g_snes->vPos;
-    if (lines * 1364u - g_snes->hPos <= budget) return false;
-    uint64_t phase, current;
-    snes_refresh_state_get(&phase, &current);
-    return phase < 1364u && (!current || current == cpu->master_cycles);
+    const unsigned budget = Lufia2FixedSpanBudgetWithDataSpeed(&clock->span, 64u, LUFIA2_MAX_BUS_ACCESS_CLOCKS);
+    return cpu->master_cycles <= UINT64_MAX - budget &&
+        Lufia2BridgeTimedStepWindowSupported(cpu, entry, 0x1ffdu, true,
+            LUFIA2_SCANLINE_CLOCKS - 1u, budget) &&
+        g_snes->hdmaBeamOff && Lufia2ClocksUntilBlankEdge() > budget &&
+        Lufia2RuntimeRefreshAligned(cpu);
 }
 
-static RecompReturn ActorBridgeSpecialArithmetic(CpuState *cpu, uint32_t entry) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
+RecompReturn Lufia2TimedSpecialArithmetic(CpuState *cpu, uint32_t entry) {
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
     SpecialArithmeticClock clock = {0};
-    if (!PrepareSpecialArithmeticClock(&clock, cpu, entry)) return ActorBridgeFallback(cpu, &frame, entry);
+    if (!PrepareSpecialArithmeticClock(&clock, cpu, entry)) return Lufia2BridgeFallback(cpu, &frame, entry);
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span,
         Lufia2FixedSpanArithmeticWait, &clock.span};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     Lufia2ExecutionResult result;
     switch (entry) {
     case 0x84a3fcu: result = Lufia2SpecialMenuDividePayoutStep(&memory, &state); break;
@@ -168,6 +170,7 @@ static RecompReturn ActorBridgeSpecialArithmetic(CpuState *cpu, uint32_t entry) 
     BeginFixedSpanOpcode(&clock.span);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED &&
         clock.span.index == clock.span.count && !clock.span.remaining);
-    ActorBridgeStore(cpu, &state);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
+    Lufia2BridgeStoreCpuState(cpu, &state);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
+#endif

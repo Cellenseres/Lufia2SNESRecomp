@@ -6,4 +6,7 @@
 RecompReturn Lufia2TimedCardGameAnimation(CpuState *cpu, uint32_t entry);
 bool Lufia2TimedCardGameAnimationReady(CpuState *cpu, uint32_t entry);
 
+RecompReturn Lufia2TimedStakeAnimation(CpuState *cpu, uint32_t landing);
+bool Lufia2TimedStakeAnimationReady(CpuState *cpu, uint32_t landing);
+
 #endif

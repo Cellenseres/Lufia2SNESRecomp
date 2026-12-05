@@ -9,6 +9,8 @@
 #include "dissolve_pixel_timing.h"
 #include "split_ripple_timing.h"
 #include "special_fade_timing.h"
+#include "special_arithmetic_timing.h"
+#include "staged_gold_timing.h"
 #include "menu_replay_timing.h"
 #include "card_animation_timing.h"
 #include "card_score_timing.h"
@@ -18644,13 +18646,9 @@ RecompReturn Lufia2DecompBridge_86C036(CpuState *cpu) {
 
 #include "menu_resume.h"
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-#include "stake_animation_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84C243(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    return ActorBridgeTimedStakeAnimation(cpu, 0x84c243u);
+    return Lufia2TimedStakeAnimation(cpu, 0x84c243u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84c243u);
@@ -19070,13 +19068,9 @@ RecompReturn Lufia2DecompBridge_84A39B(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SPECIAL_ARITHMETIC)
-#include "special_arithmetic_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_84A3FC(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SPECIAL_ARITHMETIC)
-    return ActorBridgeSpecialArithmetic(cpu, 0x84a3fcu);
+    return Lufia2TimedSpecialArithmetic(cpu, 0x84a3fcu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84a3fcu);
@@ -19085,7 +19079,7 @@ RecompReturn Lufia2DecompBridge_84A3FC(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84AE43(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SPECIAL_ARITHMETIC)
-    return ActorBridgeSpecialArithmetic(cpu, 0x84ae43u);
+    return Lufia2TimedSpecialArithmetic(cpu, 0x84ae43u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84ae43u);
@@ -19094,7 +19088,7 @@ RecompReturn Lufia2DecompBridge_84AE43(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84C31B(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SPECIAL_ARITHMETIC)
-    return ActorBridgeSpecialArithmetic(cpu, 0x84c31bu);
+    return Lufia2TimedSpecialArithmetic(cpu, 0x84c31bu);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84c31bu);
@@ -19103,7 +19097,7 @@ RecompReturn Lufia2DecompBridge_84C31B(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_84CEB3(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_SPECIAL_ARITHMETIC)
-    return ActorBridgeSpecialArithmetic(cpu, 0x84ceb3u);
+    return Lufia2TimedSpecialArithmetic(cpu, 0x84ceb3u);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x84ceb3u);
@@ -19522,13 +19516,7 @@ uint32_t Lufia2DecompMenuResumeReturn(CpuState *cpu, uint32_t landing) {
             (uint16_t)cpu->ram[cpu->S + 2u] << 8u) + 1u);
         return target >= 0x8000u ? 0x840000u | target : 0u;
     }
-    if (landing != 0x84c268u || !cpu->m_flag ||
-        !StakeAnimationRegistersSupported(cpu) ||
-        !cpu_dispatch_has_entry(cpu, 0x84c243u))
-        return 0u;
-    StakeAnimationClock clock = {0};
-    clock.call.cpu = cpu;
-    if (!PrepareStakeAnimationClock(&clock, landing))
+    if (!Lufia2TimedStakeAnimationReady(cpu, landing))
         return 0u;
     const uint16_t target = (uint16_t)((cpu->ram[cpu->S + 1u] |
         (uint16_t)cpu->ram[cpu->S + 2u] << 8u) + 1u);
@@ -19553,7 +19541,7 @@ RecompReturn Lufia2DecompMenuResume(CpuState *cpu, uint32_t landing) {
     }
     if (landing == 0x84c268u) {
         cpu->host_return_valid = 2u;
-        return ActorBridgeTimedStakeAnimation(cpu, landing);
+        return Lufia2TimedStakeAnimation(cpu, landing);
     }
 #endif
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
@@ -20421,13 +20409,9 @@ RecompReturn Lufia2DecompBridge_81C586(CpuState *cpu) {
 #endif
 }
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_STAGED_GOLD_API)
-#include "staged_gold_clock.inc"
-#endif
-
 RecompReturn Lufia2DecompBridge_81F577(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_STAGED_GOLD_API)
-    return ActorBridgeStagedGold(cpu, true);
+    return Lufia2TimedStagedGold(cpu, true);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81f577u);
@@ -20436,7 +20420,7 @@ RecompReturn Lufia2DecompBridge_81F577(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_81F59B(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_STAGED_GOLD_API)
-    return ActorBridgeStagedGold(cpu, false);
+    return Lufia2TimedStagedGold(cpu, false);
 #else
     const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x81f59bu);

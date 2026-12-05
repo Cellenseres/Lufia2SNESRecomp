@@ -3,6 +3,7 @@
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
 #include "lufia2/card_game.h"
 
+#include "fixed_span_window.h"
 #include "menu_span_timing.h"
 #include "minigame_timed_span.h"
 
@@ -167,5 +168,82 @@ RecompReturn Lufia2TimedCardGameAnimation(CpuState *cpu, uint32_t entry) {
         .entry = entry,
     };
     return Lufia2RunMinigameTimedSpan(cpu, entry, run, &clock.timing);
+}
+
+static bool StakeAnimationRegistersSupported(const CpuState *cpu) {
+    return cpu->ram && cpu->PB == 0x84u && !cpu->emulation && cpu->m_flag <= 1u &&
+        !cpu->x_flag && !cpu->D && !cpu->_flag_D && cpu->DB == 0x7eu &&
+        cpu->S >= 0x1f20u && cpu->S <= 0x1ffcu;
+}
+
+static bool PrepareStakeAnimationClock(MinigameTimedSpan *clock, uint32_t pc) {
+    Lufia2ResetMinigameTimedSpan(clock);
+    const CpuState *cpu = clock->call.cpu;
+    if (!StakeAnimationRegistersSupported(cpu))
+        return false;
+    if (pc == 0x84c243u) {
+        if (cpu->m_flag)
+            return false;
+        Lufia2AppendMinigameInstruction(clock, 0xc243u, 3u, 3u, 0u);
+        Lufia2AppendMinigameInstruction(clock, 0xc246u, 2u, 4u, 2u);
+    } else if (pc == 0x84c268u) {
+        if (!cpu->m_flag)
+            return false;
+        const unsigned remaining = cpu->ram[0u] | (unsigned)cpu->ram[1u] << 8u;
+        if (remaining > 23u)
+            return false;
+        Lufia2AppendMinigameInstruction(clock, 0xc268u, 2u, 3u, 0u);
+        Lufia2AppendMinigameInstruction(clock, 0xc26au, 2u, 7u, 4u);
+        Lufia2AppendMinigameInstruction(clock, 0xc26cu, 2u, remaining ? 3u : 2u, 0u);
+        clock->return_pc = remaining ? 0u : 0x84c26eu;
+    } else {
+        return false;
+    }
+    if (!clock->return_pc) {
+        Lufia2AppendMinigameInstruction(clock, 0xc248u, 3u, 3u, 0u);
+        Lufia2AppendMinigameInstruction(clock, 0xc24bu, 3u, 3u, 0u);
+        for (unsigned sprite = 0u; sprite < 12u; ++sprite) {
+            Lufia2AppendMinigameInstruction(clock, 0xc24eu, 3u, 5u, 2u);
+            Lufia2AppendMinigameInstruction(clock, 0xc251u, 1u, 2u, 0u);
+            Lufia2AppendMinigameInstruction(clock, 0xc252u, 3u, 3u, 0u);
+            Lufia2AppendMinigameInstruction(clock, 0xc255u, 3u, 7u, 2u);
+            for (unsigned step = 0u; step < 5u; ++step)
+                Lufia2AppendMinigameInstruction(clock, 0xc258u + step, 1u, 2u, 0u);
+            Lufia2AppendMinigameInstruction(clock, 0xc25du, 2u, sprite < 11u ? 3u : 2u, 0u);
+        }
+        Lufia2AppendMinigameInstruction(clock, 0xc25fu, 2u, 3u, 0u);
+        Lufia2AppendMinigameInstruction(clock, 0xc261u, 2u, 2u, 0u);
+        Lufia2AppendMinigameInstruction(clock, 0xc263u, 2u, 3u, 1u);
+        Lufia2AppendMinigameInstruction(clock, 0xc265u, 3u, 6u, 2u);
+    }
+    return cpu->coprocessor_master_cycles == cpu->master_cycles &&
+        Lufia2FixedSpanFitsBeforeBlankEdge(&clock->span, 0x840000u, clock->return_pc);
+}
+
+enum { STAKE_ANIMATION_MAX_OPCODES = 160u };
+
+RecompReturn Lufia2TimedStakeAnimation(CpuState *cpu, uint32_t landing) {
+    FixedSpanOpcode opcodes[STAKE_ANIMATION_MAX_OPCODES];
+    MinigameTimedSpan clock = {
+        .opcodes = opcodes,
+        .capacity = STAKE_ANIMATION_MAX_OPCODES,
+        .prepare = PrepareStakeAnimationClock,
+    };
+    const MinigameTimedFunction run = landing == 0x84c243u
+        ? Lufia2CardGameAnimateStakeSprites : Lufia2CardGameResumeStakeAnimation;
+    return Lufia2RunMinigameTimedSpan(cpu, landing, run, &clock);
+}
+
+bool Lufia2TimedStakeAnimationReady(CpuState *cpu, uint32_t landing) {
+    if (landing != 0x84c268u || !cpu->m_flag || !StakeAnimationRegistersSupported(cpu) ||
+        !cpu_dispatch_has_entry(cpu, 0x84c243u))
+        return false;
+    FixedSpanOpcode opcodes[STAKE_ANIMATION_MAX_OPCODES];
+    MinigameTimedSpan clock = {
+        .call.cpu = cpu,
+        .opcodes = opcodes,
+        .capacity = STAKE_ANIMATION_MAX_OPCODES,
+    };
+    return PrepareStakeAnimationClock(&clock, landing);
 }
 #endif

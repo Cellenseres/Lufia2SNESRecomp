@@ -8,13 +8,18 @@
 
 extern Snes *g_snes;
 
-static inline unsigned Lufia2FixedSpanBudgetWithRefresh(const FixedSpanClock *span, unsigned budget) {
+static inline unsigned Lufia2FixedSpanBudgetWithDataSpeed(const FixedSpanClock *span,
+    unsigned budget, unsigned data_speed) {
     for (unsigned index = 0u; index < span->count; ++index) {
         const FixedSpanOpcode *opcode = &span->timing[index];
         budget += opcode->fetched * cpu_region_speed(span->bank | opcode->pc) +
-            opcode->data_bytes * 8u + (opcode->cycles - opcode->fetched - opcode->data_bytes) * 6u;
+            opcode->data_bytes * data_speed + (opcode->cycles - opcode->fetched - opcode->data_bytes) * 6u;
     }
     return (unsigned)Lufia2RuntimeBudgetWithRefresh(budget);
+}
+
+static inline unsigned Lufia2FixedSpanBudgetWithRefresh(const FixedSpanClock *span, unsigned budget) {
+    return Lufia2FixedSpanBudgetWithDataSpeed(span, budget, 8u);
 }
 
 static inline unsigned Lufia2ClocksUntilBlankEdge(void) {
