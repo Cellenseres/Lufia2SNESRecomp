@@ -22,9 +22,14 @@ static bool WorldMenuSlideCaller(const CpuState *cpu, uint16_t stack,
 }
 
 bool Lufia2PanelVerticalSlideCaller(const CpuState *cpu, uint16_t stack) {
-    if (!cpu->ram || stack < 0x1fe4u || stack > 0x1feeu ||
+    if (!cpu->ram || stack < 0x1fd7u || stack > 0x1feeu ||
         cpu->ram[stack + 1u] != 0x9au || cpu->ram[stack + 2u] != 0x8au)
         return false;
+    if (cpu->DB == 0x86u)
+        return stack == 0x1fd7u &&
+            Lufia2DecompStackLongReturn(cpu->ram + stack + 3u) == 0xb089f8u &&
+            Lufia2DecompStackLongReturn(cpu->ram + stack + 6u) == 0xac029cu &&
+            Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) == 0x0683a6u;
     if (cpu->DB == 0x8bu)
         return stack == 0x1fe5u &&
             Lufia2DecompStackLongReturn(cpu->ram + stack + 3u) == 0xcc89f8u &&
@@ -59,7 +64,11 @@ bool Lufia2PanelVerticalSlideCaller(const CpuState *cpu, uint16_t stack) {
     }
 }
 
+static bool Bank86HorizontalSlideCaller(const CpuState *cpu, uint16_t stack);
+
 bool Lufia2PanelHorizontalSlideCaller(const CpuState *cpu, uint16_t stack) {
+    if (cpu->ram && cpu->DB == 0x86u)
+        return Bank86HorizontalSlideCaller(cpu, stack);
     if (!cpu->ram || cpu->DB != 0x83u || stack < 0x1fe8u || stack > 0x1ff0u ||
         cpu->ram[stack + 1u] != 0xd5u || cpu->ram[stack + 2u] != 0x8au)
         return false;
@@ -104,7 +113,7 @@ bool Lufia2ResumeVerticalMenuSlide(DirectAccountedSpan span, MenuSlideChild resu
         const uint32_t site = *pc;
         if (site == 0x868b55u)
             return resume_sprite_frame(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
-        if (cpu->DB == 0x8bu && (site == 0x828a7eu || site == 0x828a98u)) {
+        if (cpu->DB != 0x83u && (site == 0x828a7eu || site == 0x828a98u)) {
             const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
             const uint32_t target = site == 0x828a7eu ? 0x828ad8u : 0x828afau;
             const DirectFieldCallFlow child = timing->run_call(cpu, pc, target, 2u,
@@ -114,9 +123,10 @@ bool Lufia2ResumeVerticalMenuSlide(DirectAccountedSpan span, MenuSlideChild resu
             if (resume_frame_wait && child == DIRECT_FIELD_CALL_HANDOFF && site == 0x828a98u &&
                 MenuSlideFrameWaitCaller(cpu, *pc, stack))
                 return resume_frame_wait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
-            if (child != DIRECT_FIELD_CALL_NEXT)
+            if (child == DIRECT_FIELD_CALL_NEXT)
+                continue;
+            if (child != DIRECT_FIELD_CALL_DECLINED || cpu->DB != 0x86u)
                 return false;
-            continue;
         }
         const bool moving = site >= 0x828a75u && site <= 0x828a9bu;
         const bool correction = site >= 0x828ad8u && site <= 0x828ae8u;
@@ -154,15 +164,27 @@ static bool ShopHorizontalSlideCaller(const CpuState *cpu, uint16_t stack) {
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ff4u) == 0xf7db02u;
 }
 
+static bool Bank86HorizontalSlideCaller(const CpuState *cpu, uint16_t stack) {
+    if (cpu->DB != 0x86u || (stack != 0x1fd9u && stack != 0x1fdfu) ||
+        cpu->ram[stack + 1u] != 0xd5u || cpu->ram[stack + 2u] != 0x8au ||
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) != 0x0683a6u)
+        return false;
+    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 3u);
+    const uint32_t parent = Lufia2DecompStackLongReturn(cpu->ram + stack + 6u);
+    return stack == 0x1fd9u ? caller == 0x1592d0u && parent == 0xab70acu :
+        caller == 0x5da7e8u && parent == 0xa4b3a6u;
+}
+
 bool Lufia2ResumeHorizontalMenuSlide(const MenuHorizontalSlideHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint16_t stack = cpu->S;
     if (*pc != 0x828b06u || !cpu->ram || cpu->PB != 0x82u || !cpu->m_flag ||
         cpu->x_flag || cpu->D || cpu->_flag_D || lufia2_direct_continuation_runtime.owner_crossed(stack + 2u))
         return false;
-    const bool shop = ShopHorizontalSlideCaller(cpu, stack);
-    const bool panel = host->panel_span && Lufia2PanelHorizontalSlideCaller(cpu, stack);
-    if (!shop && !panel)
+    const bool bank86 = Bank86HorizontalSlideCaller(cpu, stack);
+    const bool paired = ShopHorizontalSlideCaller(cpu, stack) || bank86;
+    const bool panel = host->panel_span && (Lufia2PanelHorizontalSlideCaller(cpu, stack) || bank86);
+    if (!paired && !panel)
         return false;
 
     for (;;) {
@@ -170,7 +192,7 @@ bool Lufia2ResumeHorizontalMenuSlide(const MenuHorizontalSlideHost *host, CpuSta
         if (panel && site == 0x868b55u)
             return host->resume_sprite_frame(cpu, pc, steps, cap,
                 write_epoch, dynamic_epoch, result);
-        if (shop && (site == 0x828aafu || site == 0x828ad3u)) {
+        if (paired && (site == 0x828aafu || site == 0x828ad3u)) {
             const uint32_t target = site == 0x828aafu ? 0x828ae9u : 0x828afau;
             const DirectFieldCallFlow child = lufia2_direct_continuation_runtime.run_call(cpu, pc, target, 2u,
                 steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
@@ -182,9 +204,10 @@ bool Lufia2ResumeHorizontalMenuSlide(const MenuHorizontalSlideHost *host, CpuSta
             if (host->resume_shop_wait && host->resume_sprite_frame &&
                 child == DIRECT_FIELD_CALL_HANDOFF && site == 0x828ad3u && *pc == 0x868b55u)
                 return host->resume_sprite_frame(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
-            if (child != DIRECT_FIELD_CALL_NEXT)
+            if (child == DIRECT_FIELD_CALL_NEXT)
+                continue;
+            if (child != DIRECT_FIELD_CALL_DECLINED || !panel)
                 return false;
-            continue;
         }
         const bool returning = site == 0x828b06u && cpu->S == stack;
         const bool moving = site >= 0x828aa6u && site <= 0x828ad6u && cpu->S == stack + 2u;

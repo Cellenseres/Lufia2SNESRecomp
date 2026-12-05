@@ -14,13 +14,18 @@ static bool ReadMenuDisplayOpcode(CpuState *cpu, uint32_t site, long steps, long
     return MenuDisplayOpcodeAllowed(cpu, *opcode, max_stack);
 }
 
+static bool MenuSpriteSlideParent(const MenuSpriteFrameHost *host, const CpuState *cpu, uint16_t stack) {
+    return stack >= 0x1fd4u && stack <= 0x1fedu && host->panel_caller &&
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x828b05u &&
+        host->panel_caller(cpu, stack + 3u);
+}
+
 static bool MenuSpriteFrameParent(const MenuSpriteFrameHost *host, const CpuState *cpu, uint16_t stack) {
     if (stack == 0x1fe5u && Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x828b3fu &&
         cpu->ram[stack + 4u] == 0x67u && cpu->ram[stack + 5u] == 0x92u &&
         cpu->ram[stack + 6u] == 0xa3u)
         return true;
-    if (stack >= 0x1fe3u && stack <= 0x1fedu && host->panel_caller && host->panel_caller(cpu, stack + 3u) &&
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x828b05u)
+    if (MenuSpriteSlideParent(host, cpu, stack))
         return true;
     return cpu->ram && stack >= 0x1fe7u && stack <= 0x1ff1u && (stack & 1u) &&
         (Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x828b3fu ||
@@ -65,7 +70,8 @@ bool Lufia2ResumeMenuSpriteFrame(CpuState *cpu, uint32_t *pc, long *steps,
     if ((!resuming && *pc != 0x868b55u) || !cpu->ram || cpu->PB != 0x86u ||
         !cpu->m_flag || cpu->x_flag != resuming || cpu->D || cpu->_flag_D)
         return false;
-    const bool menu_opening = !resuming && cpu->DB == 0x86u && MenuSpriteBank86Parent(cpu, parent);
+    const bool menu_opening = !resuming && cpu->DB == 0x86u &&
+        (MenuSpriteBank86Parent(cpu, parent) || MenuSpriteSlideParent(host, cpu, parent));
     if (!menu_opening && (cpu->DB != 0x83u || !MenuSpriteFrameParent(host, cpu, parent)))
         return false;
     if (resuming && (cpu->S != 0x1fe3u ||
