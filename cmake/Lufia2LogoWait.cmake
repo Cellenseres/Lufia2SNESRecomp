@@ -41,7 +41,41 @@ static bool Lufia2RunLogoWaitBatch(CpuState *, Interp816 *, long *, long);
 #endif
 ]=])
             string(REPLACE "${_anchor}" "${_batch}${_anchor}" _text "${_text}")
-            string(APPEND _text "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/logo_wait_clock.inc\"\n")
+            string(APPEND _text [=[
+
+#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "decomp_bridge/logo_wait_clock.h"
+
+static bool LogoWaitBlockedByHook(void) {
+#if defined(LUFIA2_HAVE_NATIVE_BOOT_NMI_WAIT)
+    return s_lufia2_logo_wait_hooked[0] || s_lufia2_logo_wait_hooked[1];
+#else
+    for (unsigned link = s_pre_opcode_hook_heads[0x80u]; link;
+         link = s_pre_opcode_hook_next[link - 1u]) {
+        const uint32_t pc = s_pre_opcode_hooks[link - 1u].pc24;
+        if (pc == 0x008084u || pc == 0x008086u)
+            return true;
+    }
+    return false;
+#endif
+}
+
+static bool Lufia2RunLogoWaitBatch(CpuState *cpu, Interp816 *registers, long *steps, long step_cap) {
+    static const LogoWaitHost host = {
+        .bridge_depth = &s_interp_bridge_depth,
+        .bus_timing_active = &s_interp_bus_timing_active,
+        .deadline = &s_lle_master_deadline,
+        .read_epoch = &s_interp_continuous_read_epoch,
+        .apu_pending_master = &s_apu_pending_master,
+        .blocked_by_hook = LogoWaitBlockedByHook,
+        .region_speed = bridge_region_speed,
+        .read = bridge_bus_read,
+        .flush_apu = bridge_apu_flush,
+    };
+    return Lufia2ApplyLogoWaitBatch(cpu, registers, steps, step_cap, &host);
+}
+#endif
+]=])
             set(_hook_update [=[
 #if defined(LUFIA2_HAVE_NATIVE_BOOT_NMI_WAIT)
             if (key == 0x008084u || key == 0x008086u)
@@ -76,12 +110,12 @@ static bool Lufia2RunLogoWaitBatch(CpuState *, Interp816 *, long *, long);
                 "${_hook_reset}\n#if defined(LUFIA2_HAVE_NATIVE_BOOT_NMI_WAIT)\n        s_lufia2_logo_wait_hooked[0] = s_lufia2_logo_wait_hooked[1] = 0u;\n#endif"
                 _text "${_text}")
         endif()
-        set(_counter "#include \"src/lufia2_logo_wait.h\"\n${_ownership}static uint64_t s_lufia2_logo_wait_pairs;\nuint64_t lufia2_logo_wait_pairs_count(void) { return s_lufia2_logo_wait_pairs; }\n")
-        file(WRITE "${_file}" "${_counter}${_text}")
+        file(WRITE "${_file}" "${_ownership}${_text}")
         math(EXPR _matches "${_matches} + 1")
     endforeach()
     if(NOT _matches EQUAL 1)
         message(FATAL_ERROR "Logo wait requires one generated interpreter bridge")
     endif()
+    list(APPEND _sources "${CMAKE_SOURCE_DIR}/src/decomp_bridge/logo_wait_clock.c")
     set(${sources_var} "${_sources}" PARENT_SCOPE)
 endfunction()
