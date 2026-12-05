@@ -1,5 +1,10 @@
+#include "common_cpu_infra.h"
+#include "common_rtl.h"
+#include "owned_fixed_span.h"
 #include "lufia2/battle_upkeep_steps.h"
 #include "battle_upkeep_owner.h"
+#include "battle_bridge_state.h"
+#include "frame_decision_clock.h"
 
 typedef struct BattleUpkeepClock {
     FixedSpanClock span;
@@ -40,9 +45,7 @@ bool Lufia2DecompBattleUpkeepCanResume(CpuState *cpu, uint32_t entry) {
         !Lufia2DecompFrameRangeQuiet(0x85ec81u, 0x85ec94u))
 #endif
         return false;
-    uint64_t phase, charged;
-    snes_refresh_state_get(&phase, &charged);
-    return g_snes->vPos < 262u && phase < 1364u && charged == cpu->master_cycles;
+    return OwnedFixedSpanRasterReady(cpu, g_snes);
 }
 
 static void PrepareBattleUpkeep(BattleUpkeepClock *clock, uint32_t entry) {
@@ -69,11 +72,7 @@ static uint8_t BattleUpkeepChild(void *context, Lufia2CpuState *state,
     uint32_t target, uint32_t site, uint8_t frame_size) {
     BattleUpkeepClock *clock = context;
     assert(site == clock->next_call && frame_size == 3u);
-    assert(!clock->span.remaining && clock->span.index == clock->span.count);
-    Lufia2DecompCallOwnerAccountPrefix(clock->child.cpu,
-        clock->span.count, clock->span.progress_mask);
-    if (!Lufia2DecompCallOwnerInvokeChild(clock->child.cpu, &clock->child,
-            state, target, site, frame_size, ActorBridgePushedChild))
+    if (!InvokeOwnedFixedSpanChild(&clock->span, &clock->child, state, target, site, frame_size))
         return 0u;
     const uint32_t landing = site + 4u;
     if (!Lufia2DecompCallOwnerHasBudget(clock->child.cpu, 4u) ||
@@ -95,19 +94,12 @@ RecompReturn Lufia2DecompBattleUpkeepResume(
     PrepareBattleUpkeep(&clock, entry);
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2BattleContinueFrameUpkeep(
         &memory, &state, entry, BattleUpkeepChild, &clock);
     if (result.flow == LUFIA2_EXECUTION_CHILD_UNWOUND) {
         *next_pc = clock.next_call + 4u;
         return clock.child.unwound;
     }
-    BeginFixedSpanOpcode(&clock.span);
-    assert(result.flow == LUFIA2_EXECUTION_BOUNDARY && result.pc == 0x85ec94u);
-    assert(!clock.span.remaining && clock.span.index == clock.span.count);
-    Lufia2DecompCallOwnerAccountPrefix(cpu, clock.span.count, clock.span.progress_mask);
-    ActorBridgeStore(cpu, &state);
-    cpu->PB = state.program_bank;
-    *next_pc = result.pc;
-    return RECOMP_RETURN_NORMAL;
+    return CompleteOwnedFixedSpan(&clock.span, &state, result, 0x85ec94u, next_pc);
 }
