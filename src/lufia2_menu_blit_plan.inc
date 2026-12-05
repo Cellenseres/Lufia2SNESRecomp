@@ -31,14 +31,6 @@ static void MenuBlitStats(Lufia2MenuUiCacheStats *stats) {
 static void MenuBlitSourceRegionsChanged(void) {
     if(s_blit_cache) s_blit_cache->source_regions_changed=true;
 }
-static bool MenuBlitObjectEqual(const Lufia2MenuUiObject *a, const Lufia2MenuUiObject *b) {
-    return a->id == b->id && a->parent == b->parent && a->x == b->x && a->y == b->y &&
-        a->width == b->width && a->height == b->height && a->kind == b->kind && a->slot == b->slot;
-}
-static bool MenuBlitTargetEqual(const MenuDestination *a, const MenuDestination *b) {
-    return a->x == b->x && a->y == b->y && a->width == b->width &&
-        a->height == b->height && a->visible == b->visible;
-}
 static unsigned MenuBlitObjectHeight(const Lufia2MenuUiObject *o, const MenuDestination *d) {
     return o->kind == WINDOW || o->kind == PARTY_HIGHLIGHT || d->height < o->height ?
         (unsigned)d->height : o->height;

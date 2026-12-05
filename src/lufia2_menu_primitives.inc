@@ -30,22 +30,6 @@ static void MenuPrimitiveStats(Lufia2MenuUiCacheStats *stats) {
     stats->geometry_hits+=s_menu_primitives->hits;stats->geometry_misses+=s_menu_primitives->misses;
     stats->geometry_rejects+=s_menu_primitives->rejects;
 }
-static const SnesRecompPpuMaterial s_menu_materials[6]={
-    {.main_enable=3,.occluding_bg=1,.flags=SNESRECOMP_PPU_MATERIAL_SOURCE_COLOUR},
-    {.main_enable=6,.occluding_bg=1,.flags=SNESRECOMP_PPU_MATERIAL_SOURCE_COLOUR},
-    {.main_enable=18,.occluding_bg=1,.flags=SNESRECOMP_PPU_MATERIAL_SOURCE_COLOUR},
-    {.main_enable=3,.occluding_bg=1,.flags=SNESRECOMP_PPU_MATERIAL_PALETTE_COLOUR},
-    {.main_enable=6,.occluding_bg=1,.flags=SNESRECOMP_PPU_MATERIAL_PALETTE_COLOUR},
-    {.main_enable=18,.occluding_bg=1,.flags=SNESRECOMP_PPU_MATERIAL_PALETTE_COLOUR}
-};
-static unsigned MenuPrimitiveMaterial(const SnesPpuRasterBand *band,unsigned plane) {
-    const unsigned layer=plane==0?0:plane==1?2:4;
-    const unsigned logic_offset=offsetof(Ppu,wbgobjlog)-offsetof(Ppu,inidisp);
-    const unsigned logic=band->regs[logic_offset]|(unsigned)band->regs[logic_offset+1u]<<8;
-    const bool isolated=((band->cgadsub&63u) || band->window_sel || logic) &&
-        ((band->cgadsub&(1u<<layer)) || (band->cgwsel>>6) || band->window_sel || logic);
-    return plane+(isolated?0u:3u);
-}
 static bool MenuPrimitiveAppend(MenuPrimitiveStorage *p,unsigned plane,unsigned owner,
     unsigned sx,unsigned sy,unsigned x,unsigned y,unsigned width,uint16_t z) {
     const SnesPpuRasterBand *band=p->bands+p->line_band[sy];
@@ -137,20 +121,6 @@ static bool MenuPrimitiveBandsEqual(const SnesPpuRasterBand *previous,
     return snesrecomp_u8_equal((const uint8_t *)previous,(const uint8_t *)current,
         count*sizeof *current);
 }
-static bool MenuPrimitiveTargetsEqual(const MenuDestination *previous,
-    const MenuDestination *current,unsigned count) {
-    /* Return-by-value structs have unspecified padding. Cache decisions must
-     * compare destination fields, never stack bytes outside those fields. */
-    for(unsigned i=0;i<count;++i)
-        if(!MenuBlitTargetEqual(previous+i,current+i)) return false;
-    return true;
-}
-static bool MenuPrimitiveObjectsEqual(const Lufia2MenuUiObject *previous,
-    const Lufia2MenuUiObject *current,unsigned count) {
-    for(unsigned i=0;i<count;++i)
-        if(!MenuBlitObjectEqual(previous+i,current+i)) return false;
-    return true;
-}
 static const Lufia2MenuUiPrimitivePlan *MenuBuildPrimitivePlan(const SnesRecompPpuFrame *graphics) {
     const SnesPpuFrameCapture *capture=snesrecomp_ppu_frame_capture(graphics);
     if(!s_active || !s_native_base || s_rows!=HEIGHT || s_move_highlight || s_preview_path[0] ||
@@ -203,7 +173,7 @@ static const Lufia2MenuUiPrimitivePlan *MenuBuildPrimitivePlan(const SnesRecompP
     bool reusable=incremental && p->object_count==s_count && exact_bands;
     ++p->misses;p->valid=false;
     p->output=p->rectangles[p->active^1u];
-    p->plan=(Lufia2MenuUiPrimitivePlan){p->output,s_menu_materials,0,6};
+    p->plan=(Lufia2MenuUiPrimitivePlan){p->output,lufia2_menu_materials,0,6};
     p->bands=capture->bands;
     for(unsigned band=0;band<capture->band_count;++band) {
         for(unsigned y=capture->bands[band].y_begin;y<capture->bands[band].y_end;++y)

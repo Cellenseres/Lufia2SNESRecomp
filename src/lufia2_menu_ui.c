@@ -1,4 +1,5 @@
 #include "lufia2_menu_ui.h"
+#include "lufia2_menu_layout_cache.h"
 #include "snes/dma.h"
 #include "lufia2_ppu_render_clone.h"
 #include "lufia2_ppu_row_cache.h"
@@ -20,22 +21,10 @@ extern uint8_t g_ram[0x20000];
 extern Dma *g_dma;
 extern uint8_t g_snesrecomp_last_hdmaen;
 
-enum { WIDTH = LUFIA2_UI_NATIVE_WIDTH, HEIGHT = LUFIA2_UI_HEIGHT,
-       CANVAS = LUFIA2_UI_CANVAS_WIDTH, MAX_RECORDS = 4096,
-       WINDOW = 0, TEXT = 1, SPRITE = 2, GROUP = 3, CURSOR = 4,
-       CURSOR_POINT = 5, TEXT_REGION = 6, SPRITE_SLOT = 7, WINDOW_SOURCE = 8 };
-enum { PARTY_HIGHLIGHT = 9 };
 enum { LIST_VIEWPORT_TOP = 0x1532, LIST_ROW_SPACING = 12,
        LIST_ROW_GAP = 4, LIST_TEXT_SLOT = 254 };
 enum { MAIN_MENU_SCENE = 0x6098f96f, TIME_GOLD_WINDOW = 0x1000150e,
        GOLD_TEXT = 0x20001916, LEGACY_GOLD_SUFFIX = 0x2000191c };
-typedef struct MenuLayoutRecord {
-    uint32_t scene, id, parent;
-    int16_t x, y;
-    uint16_t width, height, kind, visible;
-    uint16_t source_width, source_height;
-} MenuLayoutRecord;
-typedef struct MenuDestination { int x, y, width, height; bool visible; } MenuDestination;
 
 static const uint8_t *s_rom;
 static size_t s_rom_size;
@@ -117,7 +106,6 @@ static bool s_previous_available;
 static const uint8_t *s_sprite_state;
 static uint8_t s_object_snapshot[LUFIA2_MENU_UI_MAX_OBJECTS];
 static uint64_t s_layout_generation;
-static void MenuIndexedLayoutReset(void);
 static struct {
     Lufia2MenuUiObject objects[LUFIA2_MENU_UI_MAX_OBJECTS];
     uint32_t text_occupancy[HEIGHT][WIDTH/32];
@@ -824,7 +812,7 @@ void Lufia2MenuUiInit(const uint8_t *rom, size_t size, const char *layout, const
     s_menu_structure.valid=false;
     s_object_index_valid=s_layout_index_valid=false;
     s_latched_valid = s_latched_available = s_previous_available = false; s_sprite_state = NULL;
-    MenuIndexedLayoutReset();
+    Lufia2MenuIndexedLayoutReset();
 }
 void Lufia2MenuUiReset(Ppu *ppu) {
     /* Clear the current frame's bindings, retaining the owned layout cache.
@@ -1874,4 +1862,25 @@ bool Lufia2MenuUiResolveBlits(uint32_t *map, uint32_t pitch, size_t capacity,
 }
 #include "lufia2_menu_blit_plan.inc"
 #include "lufia2_menu_primitives.inc"
-#include "lufia2_menu_indexed_layout.inc"
+
+
+const Lufia2MenuUiIndexedLayout *Lufia2MenuUiIndexedLayoutPlan(void) {
+    if (!s_active || s_move_highlight || s_preview_path[0] || s_width < WIDTH ||
+        s_width > SNESRECOMP_PPU_MAX_WIDTH || !Lufia2MenuUiReserveIndexedLayout())
+        return NULL;
+    for (unsigned i = 0; i < s_count; ++i)
+        s_targets[i] = ResolveObjectDestination(i, 0);
+    const MenuIndexedSources sources = {
+        .objects = s_objects,
+        .targets = s_targets,
+        .overrides = s_layout,
+        .oam_owners = s_oam_slot,
+        .generation = s_layout_generation,
+        .scene = s_scene,
+        .count = s_count,
+        .override_count = s_layout_count,
+        .width = s_width,
+        .find_object = FindObject,
+    };
+    return Lufia2MenuBuildIndexedLayout(&sources);
+}
