@@ -22,8 +22,6 @@ typedef struct BattleEffectPresentationHost {
 
 bool Lufia2ResumeBattleRefreshTurn(const BattleEffectPresentationHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
-bool Lufia2ResumeBattlePartyTargetToggle(const BattleEffectPresentationHost *host, CpuState *cpu, uint32_t *pc,
-    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 bool Lufia2ResumeBattleTargetRender(const BattleEffectPresentationHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 bool Lufia2ResumeBattleScriptTargetStatus(const BattleEffectPresentationHost *host, CpuState *cpu, uint32_t *pc,

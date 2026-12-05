@@ -29,6 +29,18 @@ static int RunDirectBattleScriptPortraitCopy(Interp816 *registers, CpuState *cpu
     return cycles;
 }
 
+static int RunDirectBattleScriptLoopStart(Interp816 *registers, CpuState *cpu, uint32_t site,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
+    if (budget < 10u)
+        return 0;
+    long tail_steps;
+    const int cycles = Lufia2DecompRunBattleEffectLoopStart(registers, cpu, site, opcode,
+        dynamic_epoch, write_epoch, &tail_steps);
+    if (cycles)
+        *steps = Lufia2SpanStepsSinceProgress(*steps, tail_steps);
+    return cycles;
+}
+
 static int RunDirectBattleBrightnessSpan(Interp816 *registers, CpuState *cpu, uint32_t site,
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
     int (*run)(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);
@@ -84,6 +96,9 @@ bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, Dire
     } else if (entry == 0x81986eu) {
         return_site = 0x819934u;
         span = NULL;
+    } else if (entry == 0x81a3e9u) {
+        return_site = 0x81a40au;
+        span = NULL;
     } else if (entry == 0x8196feu || entry == 0x81a40bu) {
         return_site = entry == 0x8196feu ? 0x819737u : 0x81a430u;
         span = NULL;
@@ -110,9 +125,10 @@ bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, Dire
     else if (entry == 0x819e22u) {
         return_site = 0x819f38u;
         span = popup_span;
-    } else if (entry == 0x8194ebu)
-        return_site = 0x8194ffu;
-    else if (entry == 0x819af7u)
+    } else if (Lufia2BattleEffectLoopStartSite(entry)) {
+        return_site = entry + 20u;
+        span = RunDirectBattleScriptLoopStart;
+    } else if (entry == 0x819af7u)
         return_site = 0x819b55u;
     else if (entry == 0x819b56u)
         return_site = 0x819b7du;

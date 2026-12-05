@@ -3,6 +3,10 @@
 
 #include "direct_continuation_runtime.h"
 
+static inline bool Lufia2BattleEffectLoopStartSite(uint32_t site) {
+    return site == 0x8194ebu || site == 0x819500u || site == 0x819515u || site == 0x81952au;
+}
+
 bool Lufia2EffectLeafUsesTimedMultiply(uint32_t entry);
 
 bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, DirectAccountedSpan popup_span,

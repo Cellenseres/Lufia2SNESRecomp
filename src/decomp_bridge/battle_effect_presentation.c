@@ -143,33 +143,39 @@ bool Lufia2ResumeBattleRefreshTurn(const BattleEffectPresentationHost *host, Cpu
         result, stack, 0x819975u, 0x818aa7u);
 }
 
-bool Lufia2ResumeBattlePartyTargetToggle(const BattleEffectPresentationHost *host, CpuState *cpu, uint32_t *pc,
+static bool ResumeBattleTargetToggleChild(const BattleEffectPresentationHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
-    if (*pc != 0x85920eu || !cpu->ram || stack < 0x1f08u || stack > 0x1ff5u ||
+    const bool special = *pc == 0x85922du;
+    const uint32_t child_end = special ? 0x859235u : 0x85922cu;
+    const uint32_t restore_bank = special ? 0x819d1cu : 0x819bbbu;
+    if ((!special && *pc != 0x85920eu) || !cpu->ram || stack < 0x1f08u || stack > 0x1ff5u ||
         cpu->PB != 0x85u || cpu->DB != 0x81u || !cpu->m_flag || cpu->x_flag ||
         cpu->D || cpu->_flag_D || cpu->ram[stack + 4u] != 0x81u ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x819bbau ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != restore_bank - 1u ||
         !BattleEffectCallerMatches(cpu->ram, stack + 6u))
         return false;
 
+    const uint32_t child_begin = *pc;
+    const uint32_t restore_target = restore_bank + 1u;
+    const uint32_t command_return = restore_bank + 2u;
     while (*pc != 0x818aa7u) {
         const uint32_t site = *pc;
-        const bool toggle = site >= 0x85920eu && site <= 0x85922cu && cpu->S == stack;
-        const bool restore = (site == 0x819bbbu && cpu->S == stack + 3u) ||
-            (site == 0x819bbcu && cpu->S == stack + 4u) ||
-            (site == 0x819bbdu && cpu->S == stack + 6u);
+        const bool toggle = site >= child_begin && site <= child_end && cpu->S == stack;
+        const bool restore = (site == restore_bank && cpu->S == stack + 3u) ||
+            (site == restore_target && cpu->S == stack + 4u) ||
+            (site == command_return && cpu->S == stack + 6u);
         if ((!toggle && !restore) ||
-            (site == 0x85922cu && timing->owner_crossed(stack + 3u)) ||
-            (site == 0x819bbdu && timing->owner_crossed(stack + 8u)) ||
+            (site == child_end && timing->owner_crossed(stack + 3u)) ||
+            (site == command_return && timing->owner_crossed(stack + 8u)) ||
             !timing->boundary_ready(cpu, site, 1u, *steps, cap))
             return false;
         Interp816 registers;
         uint8_t opcode;
         if (!timing->read_accounted_opcode(cpu, site, &registers, &opcode) ||
             opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu || opcode == 0x40u ||
-            (opcode == 0x6bu && site != 0x85922cu) || (opcode == 0x60u && site != 0x819bbdu))
+            (opcode == 0x6bu && site != child_end) || (opcode == 0x60u && site != command_return))
             return false;
         timing->run_accounted_span(cpu, &registers, pc, opcode, steps, cap,
             write_epoch, dynamic_epoch, restore ? host->run_effect_caller : NULL);
@@ -177,6 +183,38 @@ bool Lufia2ResumeBattlePartyTargetToggle(const BattleEffectPresentationHost *hos
             return true;
     }
     return false;
+}
+
+static bool ResumeBattleSpecialTargetToggle(const BattleEffectPresentationHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x819d0bu || !cpu->ram || stack < 0x1f0eu || stack > 0x1ffbu ||
+        cpu->PB != 0x81u || cpu->DB != 0x81u || !cpu->m_flag || cpu->x_flag ||
+        cpu->D || cpu->_flag_D || timing->owner_crossed(stack + 2u) ||
+        !BattleEffectCallerMatches(cpu->ram, stack))
+        return false;
+
+    while (*pc >= 0x819d0bu && *pc <= 0x819d1eu) {
+        const uint32_t site = *pc;
+        if ((site == 0x819d18u && cpu->S != stack - 3u) ||
+            (site == 0x819d1eu && cpu->S != stack) ||
+            !timing->boundary_ready(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers;
+        uint8_t opcode;
+        if (!timing->read_accounted_opcode(cpu, site, &registers, &opcode) ||
+            (opcode == 0x22u && site != 0x819d18u) ||
+            (opcode == 0x60u && site != 0x819d1eu) ||
+            opcode == 0x20u || opcode == 0xfcu || opcode == 0x6bu || opcode == 0x40u)
+            return false;
+        timing->run_accounted_span(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, host->run_effect_caller);
+        if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return *pc == 0x85922du &&
+        ResumeBattleTargetToggleChild(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
 bool Lufia2ResumeBattleTargetRender(const BattleEffectPresentationHost *host, CpuState *cpu, uint32_t *pc,
@@ -306,16 +344,16 @@ static bool BattleScriptSchedulerSite(uint32_t site) {
     switch (site) {
     case 0x81917fu: case 0x81918fu: case 0x819198u: case 0x8191adu:
     case 0x81920fu: case 0x8192e9u: case 0x819393u: case 0x81940eu:
-    case 0x8194cau: case 0x8194ebu: case 0x8196feu:
+    case 0x8194cau: case 0x8196feu:
     case 0x819853u: case 0x81986eu: case 0x819935u: case 0x819968u:
     case 0x819976u: case 0x819a54u:
-    case 0x819af7u: case 0x819c76u: case 0x819cccu: case 0x819e13u:
-    case 0x819e22u: case 0x819f8bu: case 0x81a40bu: case 0x81a455u:
+    case 0x819af7u: case 0x819c76u: case 0x819cccu: case 0x819d0bu: case 0x819e13u:
+    case 0x819e22u: case 0x819f8bu: case 0x81a3e9u: case 0x81a40bu: case 0x81a455u:
     case 0x81a588u: case 0x81a598u: case 0x81a5d5u:
     case 0x81a5edu:
         return true;
     default:
-        return BattleActorLeafSite(site);
+        return BattleActorLeafSite(site) || Lufia2BattleEffectLoopStartSite(site);
     }
 }
 
@@ -331,6 +369,9 @@ bool Lufia2RunBattleScriptScheduler(const BattleEffectSchedulerHost *host, CpuSt
             return true;
         if (*pc == 0x819c76u &&
             Lufia2ResumeBattleScriptTargetStatus(host->presentation, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc == 0x819d0bu && ResumeBattleSpecialTargetToggle(host->presentation,
+                cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
         if (*pc == 0x819968u &&
             Lufia2ResumeBattleRefreshTurn(host->presentation, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
@@ -378,7 +419,7 @@ bool Lufia2RunBattleScriptScheduler(const BattleEffectSchedulerHost *host, CpuSt
 bool Lufia2RunBattleTargetToggle(const BattleEffectSchedulerHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const long cap = lufia2_direct_continuation_runtime.step_cap();
-    if (Lufia2ResumeBattlePartyTargetToggle(host->presentation, cpu, pc, steps, cap,
+    if (ResumeBattleTargetToggleChild(host->presentation, cpu, pc, steps, cap,
             write_epoch, dynamic_epoch, result))
         return true;
     if (*pc == 0x818aa7u &&
