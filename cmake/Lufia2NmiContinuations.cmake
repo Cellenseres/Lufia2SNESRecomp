@@ -6023,6 +6023,7 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_reload_presentation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_map_reload.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/save_and_name_menu.c"
+                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/name_dialog_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_actor_continuation.c")
                                         if(_world_frame_loop AND _world_frame_tail AND _frame_decisions)
                                             set(_world_transitions "${CMAKE_SOURCE_DIR}/src/decomp_bridge/world_frame_transitions.c")
