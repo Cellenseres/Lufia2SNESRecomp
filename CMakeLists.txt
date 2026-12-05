@@ -546,6 +546,7 @@ set(LUFIA2_HOST_SOURCES
     src/lufia2_menu_ui.c
     src/lufia2_menu_indexed_layout.c
     src/lufia2_menu_blit_plan.c src/lufia2_menu_primitives.c
+    src/lufia2_menu_sprite_window.c
     src/lufia2_room_data.c
     src/lufia2_room_inflate.c
     src/lufia2_intro_margins.c
