@@ -36,9 +36,13 @@ bool Lufia2ResumeMenuSpriteFrame(CpuState *cpu, uint32_t *pc, long *steps,
     const MenuSpriteFrameHost *host) {
     const bool resuming = *pc == 0x868b7au;
     const uint16_t parent = resuming ? cpu->S + 8u : cpu->S;
-    if ((!resuming && *pc != 0x868b55u) || cpu->PB != 0x86u || cpu->DB != 0x83u ||
-        !cpu->m_flag || cpu->x_flag != resuming || cpu->D || cpu->_flag_D ||
-        !MenuSpriteFrameParent(host, cpu, parent))
+    if ((!resuming && *pc != 0x868b55u) || !cpu->ram || cpu->PB != 0x86u ||
+        !cpu->m_flag || cpu->x_flag != resuming || cpu->D || cpu->_flag_D)
+        return false;
+    const bool menu_opening = !resuming && cpu->DB == 0x86u && parent == 0x1fdeu &&
+        Lufia2DecompStackLongReturn(cpu->ram + parent + 1u) == 0x828b3fu &&
+        cpu->ram[parent + 4u] == 0x1eu && cpu->ram[parent + 5u] == 0xa7u;
+    if (!menu_opening && (cpu->DB != 0x83u || !MenuSpriteFrameParent(host, cpu, parent)))
         return false;
     if (resuming && (cpu->S != 0x1fe3u ||
         Lufia2DecompStackLongReturn(cpu->ram + 0x1fe4u) != 0x868b5fu))

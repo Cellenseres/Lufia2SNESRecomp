@@ -284,6 +284,9 @@ static bool ResumeMenuSpriteMotion(const MenuPresentationHost *host, CpuState *c
 
 bool Lufia2ResumeMenuSpriteWait(const MenuPresentationHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc == 0x868b55u && host->resume_sprite_frame)
+        return host->resume_sprite_frame(cpu, pc, steps, lufia2_direct_continuation_runtime.step_cap(),
+            write_epoch, dynamic_epoch, result);
     if (*pc == 0x829396u && host->poll_sprite_motion &&
         ResumeMenuSpriteMotion(host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
