@@ -14,6 +14,23 @@ static bool ReadMenuDisplayOpcode(CpuState *cpu, uint32_t site, long steps, long
     return MenuDisplayOpcodeAllowed(cpu, *opcode, max_stack);
 }
 
+static bool MenuSpriteFrameParent(const MenuSpriteFrameHost *host, const CpuState *cpu, uint16_t stack) {
+    if (stack >= 0x1fe3u && stack <= 0x1fedu && host->panel_caller && host->panel_caller(cpu, stack + 3u) &&
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x828b05u)
+        return true;
+    return cpu->ram && stack >= 0x1fe7u && stack <= 0x1ff1u && (stack & 1u) &&
+        (Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x828b3fu ||
+         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x829395u ||
+         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x8297f7u ||
+         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) == 0x868b40u ||
+         (stack == 0x1febu &&
+          Lufia2DecompStackLongReturn(cpu->ram + 0x1fecu) == 0x868b2au &&
+          Lufia2DecompStackLongReturn(cpu->ram + 0x1ff0u) == 0x82871eu &&
+          cpu->ram[0x1ff3u] == 0x0eu && cpu->ram[0x1ff4u] == 0x9bu &&
+          Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) == 0x8eb014u));
+}
+
+
 bool Lufia2ResumeMenuSpriteFrame(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     const MenuSpriteFrameHost *host) {
@@ -21,7 +38,7 @@ bool Lufia2ResumeMenuSpriteFrame(CpuState *cpu, uint32_t *pc, long *steps,
     const uint16_t parent = resuming ? cpu->S + 8u : cpu->S;
     if ((!resuming && *pc != 0x868b55u) || cpu->PB != 0x86u || cpu->DB != 0x83u ||
         !cpu->m_flag || cpu->x_flag != resuming || cpu->D || cpu->_flag_D ||
-        !host->parent_ready(cpu, parent))
+        !MenuSpriteFrameParent(host, cpu, parent))
         return false;
     if (resuming && (cpu->S != 0x1fe3u ||
         Lufia2DecompStackLongReturn(cpu->ram + 0x1fe4u) != 0x868b5fu))

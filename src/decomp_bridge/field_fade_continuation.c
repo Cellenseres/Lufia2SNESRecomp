@@ -41,7 +41,7 @@ static bool RunDirectFieldFadeDecision(CpuState *cpu, uint32_t *pc, long *steps,
     return false;
 }
 
-bool Lufia2ResumeFieldColourFade(CpuState *cpu, uint32_t *pc, long *steps,
+static bool ResumeFieldColourFade(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     const FieldFadeChildren *children) {
     const uint16_t stack = cpu->S;
@@ -166,7 +166,7 @@ static bool ResumeDirectFieldMenuRefresh(CpuState *cpu, uint32_t *pc, long *step
     return true;
 }
 
-bool Lufia2ResumeFieldFadeEpilogue(CpuState *cpu, uint32_t *pc, long *steps,
+static bool ResumeFieldFadeEpilogue(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     const FieldFadeChildren *children) {
     const uint16_t stack = cpu->S;
@@ -267,7 +267,7 @@ bool Lufia2ResumeFieldFadeEpilogue(CpuState *cpu, uint32_t *pc, long *steps,
         children->wait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
-bool Lufia2ResumeFieldMapFadeOut(CpuState *cpu, uint32_t *pc, long *steps,
+static bool ResumeFieldMapFadeOut(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     const FieldFadeChildren *children) {
     if (*pc != 0x83b005u || !cpu->ram || cpu->S != 0x1ffbu || cpu->PB != 0x83u ||
@@ -301,7 +301,7 @@ static int RunDirectFieldFadeFrameCall(Interp816 *registers, uint32_t site, uint
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x83aeb5u, false, true, true);
 }
 
-bool Lufia2IsFieldFadeWaitCaller(const CpuState *cpu) {
+static bool IsFieldFadeWaitCaller(const CpuState *cpu) {
     if (!cpu->ram || cpu->PB != 0x83u || !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
     if (cpu->DB == 0x83u) {
@@ -319,16 +319,16 @@ bool Lufia2IsFieldFadeWaitCaller(const CpuState *cpu) {
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ffau) == 0x833780u;
 }
 
-bool Lufia2ResumeFieldFadeDecision(CpuState *cpu, uint32_t *pc, long *steps,
+static bool ResumeFieldFadeDecision(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     const FieldFadeChildren *children) {
     if (RunDirectFieldFadeDecision(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
     if (children->wait && *pc == 0x83b005u &&
-        Lufia2ResumeFieldMapFadeOut(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, children))
+        ResumeFieldMapFadeOut(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, children))
         return true;
     if (children->wait && *pc == 0x83afe8u &&
-        Lufia2ResumeFieldFadeEpilogue(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, children))
+        ResumeFieldFadeEpilogue(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, children))
         return true;
     if ((*pc != 0x83afddu && *pc != 0x83affau) || cpu->PB != 0x83u ||
         !cpu->m_flag || !cpu->x_flag || cpu->D)
@@ -338,12 +338,35 @@ bool Lufia2ResumeFieldFadeDecision(CpuState *cpu, uint32_t *pc, long *steps,
     if (frame == DIRECT_FIELD_CALL_FINISHED || lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result))
         return true;
     if (children->wait && frame == DIRECT_FIELD_CALL_HANDOFF &&
-        Lufia2ResumeFieldColourFade(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, children))
+        ResumeFieldColourFade(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, children))
         return true;
     if (children->wait && frame == DIRECT_FIELD_CALL_NEXT &&
         (*pc == 0x83afe0u || (*pc == 0x83affdu &&
-            (cpu->S == 0x1ffbu || Lufia2IsFieldFadeWaitCaller(cpu)))))
+            (cpu->S == 0x1ffbu || IsFieldFadeWaitCaller(cpu)))))
         return children->wait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     return false;
+}
+
+FieldFadeFlow Lufia2RouteFieldFade(const FieldFadeChildren *children, CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    if (children->wait) {
+        if (*pc == 0x83aeb5u &&
+            ResumeFieldColourFade(cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result, children))
+            return FIELD_FADE_FINISHED;
+        if (*pc == 0x83afe8u &&
+            ResumeFieldFadeEpilogue(cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result, children))
+            return FIELD_FADE_FINISHED;
+        if (*pc == 0x83b005u &&
+            ResumeFieldMapFadeOut(cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result, children))
+            return FIELD_FADE_FINISHED;
+        if (*pc == 0x83affdu && IsFieldFadeWaitCaller(cpu))
+            return children->wait(cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result)
+                ? FIELD_FADE_FINISHED : FIELD_FADE_INCOMPLETE;
+    }
+    if (*pc == 0x83afe3u || *pc == 0x83b000u)
+        return ResumeFieldFadeDecision(cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result, children)
+            ? FIELD_FADE_FINISHED : FIELD_FADE_INCOMPLETE;
+    return FIELD_FADE_CONTINUE;
 }
 #endif

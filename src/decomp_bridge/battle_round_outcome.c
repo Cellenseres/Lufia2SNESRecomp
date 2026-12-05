@@ -299,4 +299,45 @@ bool Lufia2ResumeBattleActionFinish(const BattleResultHost *host, CpuState *cpu,
     return *pc == 0x81b0b7u && cpu->S == stack + 3u &&
         ResumeDirectBattleActionFinishWait(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
+
+bool Lufia2RunBattleResultScheduler(const BattleResultSchedulerHost *host, uint32_t entry, CpuState *cpu,
+    uint32_t *pc, long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (entry != 0x85ec9au) {
+        return entry >= 0x808eefu && entry <= 0x808f92u &&
+            (*pc == 0x8195eau || *pc == 0x819628u) &&
+            Lufia2ResumeBattlePreparedCommand(host->prepared_display, cpu, pc, steps,
+                write_epoch, dynamic_epoch, result);
+    }
+
+    if (*pc == 0x818c51u && host->resume_display_mode &&
+        host->resume_display_mode(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x818befu &&
+        Lufia2ResumeBattleDisplaySpriteUpload(host->sprite_upload, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x818bd6u &&
+        Lufia2ResumeBattleDisplayCleanup(host->sprite_upload, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x81b0bbu) {
+        if (Lufia2ResumeBattleRoundOutcome(host->result, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc == 0x81b0c1u &&
+            Lufia2ResumeBattleCommandPhase(host->command, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc == 0x81892eu &&
+            Lufia2ResumeBattleCommandPhase(host->command, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+    }
+    if ((*pc == 0x81b196u || *pc == 0x81b1a2u) &&
+        Lufia2ResumeBattleActionFinish(host->result, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (host->resume_display_command && *pc == 0x81958fu &&
+        Lufia2ResumeBattleDisplayCommand(host->prepared_display, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if ((*pc == 0x8195c2u || *pc == 0x819602u) &&
+        Lufia2ResumeBattlePreparedCommand(host->prepared_display, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    return Lufia2BattleResultEntry(*pc) &&
+        Lufia2ResumeBattleResult(host->result, cpu, pc, steps, write_epoch, dynamic_epoch, result);
+}
 #endif

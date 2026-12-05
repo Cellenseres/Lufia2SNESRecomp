@@ -11,11 +11,10 @@ typedef struct NameDialogHost {
     bool (*menu_buffer_observed)(void);
 } NameDialogHost;
 
-bool Lufia2ResumeNameConfirmation(const NameDialogHost *host, CpuState *cpu, uint32_t *pc,
-    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
-bool Lufia2ResumeNameCounterCaller(const NameDialogHost *host, CpuState *cpu, uint32_t *pc,
-    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 bool Lufia2ResumeNameMenuBuffer(const NameDialogHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
+bool Lufia2ResumeNameWait(const NameDialogHost *host, bool check_confirmation, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 
 #endif

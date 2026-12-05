@@ -1,13 +1,8 @@
 #ifndef LUFIA2_BATTLE_SPRITE_CONTINUATION_H
 #define LUFIA2_BATTLE_SPRITE_CONTINUATION_H
 
-#include "direct_field_call.h"
+#include "field_instruction_clock.h"
 #include "native_span_bus.h"
-#include "sprite_loop_runtime.h"
-
-bool RunDirectSpan(CpuState *cpu, uint32_t *pc, uint8_t opcode, long *steps,
-    uint64_t *write_epoch, uint64_t *dynamic_epoch, DirectSpanRunner span);
-bool FinishDirectWait(CpuState *cpu, uint32_t pc, long steps, long step_cap, int *result);
 
 int Lufia2DirectSpriteOwnerCrossed(uint16_t stack_after_return);
 int Lufia2DirectSpriteBounceEnabled(void);

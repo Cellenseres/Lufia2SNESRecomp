@@ -34,4 +34,22 @@ bool Lufia2ResumeBattleDisplaySpriteUpload(const BattleDisplayChildren *children
 bool Lufia2ResumeBattleDisplayCleanup(const BattleDisplayChildren *children, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 
+typedef bool (*BattleDisplayWaitResume)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);
+
+struct BattleEffectFrameHost;
+
+typedef struct BattleDisplayWaitHost {
+    BattleDisplayWaitResume resume_fade_frame;
+    BattleDisplayWaitResume resume_target_frame;
+    BattleDisplayChild resume_second_queue;
+    BattleDisplayChild resume_command_draw;
+    const struct BattleEffectFrameHost *actor_frame;
+    bool (*resume_actor_prelude)(const struct BattleEffectFrameHost *, CpuState *, uint32_t *, long *,
+        uint64_t *, uint64_t *, int *);
+    BattleDisplayWaitResume resume_display_command;
+} BattleDisplayWaitHost;
+
+bool Lufia2RunBattleDisplayWaitRoutes(const BattleDisplayWaitHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
 #endif

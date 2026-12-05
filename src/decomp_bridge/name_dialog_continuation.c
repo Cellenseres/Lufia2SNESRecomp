@@ -5,7 +5,7 @@
 #include "native_rom_control.h"
 #include "native_span_bus.h"
 
-bool Lufia2ResumeNameConfirmation(const NameDialogHost *host, CpuState *cpu, uint32_t *pc,
+static bool ResumeNameConfirmation(const NameDialogHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
@@ -114,7 +114,7 @@ static bool ResumeAlternateNameMenu(const NameDialogHost *host, CpuState *cpu, u
     return false;
 }
 
-bool Lufia2ResumeNameCounterCaller(const NameDialogHost *host, CpuState *cpu, uint32_t *pc,
+static bool ResumeNameCounterCaller(const NameDialogHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
@@ -228,5 +228,14 @@ bool Lufia2ResumeNameMenuBuffer(const NameDialogHost *host, CpuState *cpu, uint3
         timing->run_accounted_span(cpu, &registers, pc, opcode, steps, cap,
             write_epoch, dynamic_epoch, host->run_menu_buffer);
     }
+}
+
+bool Lufia2ResumeNameWait(const NameDialogHost *host, bool check_confirmation, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if ((*pc == 0x82ecccu || *pc == 0x82eb0bu) &&
+        ResumeNameCounterCaller(host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    return check_confirmation &&
+        ResumeNameConfirmation(host, cpu, pc, steps, write_epoch, dynamic_epoch, result);
 }
 #endif

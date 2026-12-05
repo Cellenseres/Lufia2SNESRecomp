@@ -260,4 +260,103 @@ bool Lufia2ResumeBattleScriptTargetStatus(const BattleEffectPresentationHost *ho
     }
     return false;
 }
+
+static bool BattleActorLeafSite(uint32_t site) {
+    return site >= 0x81a605u && site <= 0x81a655u && (site - 0x81a605u) % 10u == 0u;
+}
+
+bool Lufia2ResumeBattleActorScheduler(const BattleEffectSchedulerHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    if (*pc == 0x85dd63u &&
+        Lufia2ResumeBattleDecelerationVector(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (!host->actors)
+        return false;
+    if (*pc == 0x81a12au &&
+        Lufia2ResumeBattleActorPackedDraw(cpu, pc, steps, timing->step_cap(),
+            write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x81a1ccu || *pc == 0x81a4f7u || *pc == 0x81a512u || *pc == 0x81a54au) {
+        if (Lufia2ResumeBattleActorSpawn(cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc == 0x818b18u &&
+            Lufia2ResumeBattleActorCommands(host->actors, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+    }
+    if (*pc >= 0x81a69au && *pc <= 0x81a770u &&
+        Lufia2ResumeBattleActorMotion(host->actors, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (BattleActorLeafSite(*pc) && cpu->ram && cpu->PB == 0x81u && cpu->DB == 0x81u &&
+        cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D &&
+        Lufia2ResumeBattleActorLeaf(host->actors, cpu, pc, steps, timing->step_cap(),
+            write_epoch, dynamic_epoch, result, *pc + 9u))
+        return true;
+    return (*pc == 0x818b18u || *pc == 0x818b08u) &&
+        Lufia2ResumeBattleActorCommands(host->actors, cpu, pc, steps, write_epoch, dynamic_epoch, result);
+}
+
+static bool BattleScriptSchedulerSite(uint32_t site) {
+    switch (site) {
+    case 0x81917fu: case 0x81918fu: case 0x819198u: case 0x8191adu:
+    case 0x81920fu: case 0x8192e9u: case 0x819393u: case 0x81940eu:
+    case 0x8194cau: case 0x8194ebu: case 0x819968u: case 0x819976u:
+    case 0x819af7u: case 0x819c76u: case 0x819cccu: case 0x819e13u:
+    case 0x819e22u: case 0x819f8bu: case 0x81a455u: case 0x81a5d5u:
+    case 0x81a5edu:
+        return true;
+    default:
+        return BattleActorLeafSite(site);
+    }
+}
+
+bool Lufia2RunBattleScriptScheduler(const BattleEffectSchedulerHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    while (BattleScriptSchedulerSite(*pc)) {
+        const long cap = timing->step_cap();
+        const uint64_t before = cpu->master_cycles;
+        if ((*pc == 0x819f8bu || *pc == 0x819e13u) &&
+            Lufia2ResumeBattleActorSound(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc == 0x819c76u &&
+            Lufia2ResumeBattleScriptTargetStatus(host->presentation, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc == 0x819968u &&
+            Lufia2ResumeBattleRefreshTurn(host->presentation, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc == 0x81a455u &&
+            Lufia2ResumeBattleActorSpawn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (host->resume_script_leaf(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc == 0x818aa7u &&
+            (host->resume_effect_command(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result) ||
+             host->run_command_tail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)))
+            return true;
+        if (host->resume_script_actor_commands && (*pc == 0x818b08u || *pc == 0x818b18u) &&
+            Lufia2ResumeBattleActorCommands(host->actors, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        if (host->resume_actor_frame_wait && *pc == 0x818b2au &&
+            host->resume_actor_frame_wait(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        if (cpu->master_cycles == before)
+            break;
+    }
+    return false;
+}
+
+bool Lufia2RunBattleTargetToggle(const BattleEffectSchedulerHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const long cap = lufia2_direct_continuation_runtime.step_cap();
+    if (Lufia2ResumeBattlePartyTargetToggle(host->presentation, cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x818aa7u &&
+        (host->resume_effect_command(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result) ||
+         host->run_command_tail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)))
+        return true;
+    return Lufia2ResumeBattleTargetRender(host->presentation, cpu, pc, steps, cap,
+        write_epoch, dynamic_epoch, result);
+}
 #endif

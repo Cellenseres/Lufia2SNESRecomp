@@ -21,7 +21,7 @@ static int RunDirectWorldMenuIdle(Interp816 *registers, CpuState *cpu, uint32_t 
     return cycles;
 }
 
-bool Lufia2ResumeWorldDisplayDelay(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
+static bool ResumeWorldDisplayDelay(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
@@ -75,7 +75,7 @@ bool Lufia2ResumeWorldDisplayDelay(const WorldFrameTransitionHost *host, CpuStat
     return timing->finish_wait(cpu, *pc, *steps, cap, result);
 }
 
-bool Lufia2ResumeWorldSceneGate(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
+static bool ResumeWorldSceneGate(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
@@ -148,7 +148,7 @@ bool Lufia2ResumeWorldSceneGate(const WorldFrameTransitionHost *host, CpuState *
     return false;
 }
 
-bool Lufia2ResumeWorldRegionDisplay(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
+static bool ResumeWorldRegionDisplay(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
@@ -215,7 +215,7 @@ bool Lufia2ResumeWorldRegionDisplay(const WorldFrameTransitionHost *host, CpuSta
     return false;
 }
 
-bool Lufia2ResumeWorldFrameTransitions(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
+static bool ResumeWorldFrameTransitions(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const long cap = timing->step_cap();
@@ -295,5 +295,17 @@ bool Lufia2ResumeWorldFrameTransitions(const WorldFrameTransitionHost *host, Cpu
             return false;
     }
     return false;
+}
+
+bool Lufia2ResumeWorldTransition(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc == 0x86d3a2u && ResumeWorldDisplayDelay(host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x869e38u && ResumeWorldSceneGate(host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x869ecfu && ResumeWorldRegionDisplay(host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    return (*pc == 0x869279u || *pc == 0x869288u || *pc == 0x869adbu) &&
+        ResumeWorldFrameTransitions(host, cpu, pc, steps, write_epoch, dynamic_epoch, result);
 }
 #endif

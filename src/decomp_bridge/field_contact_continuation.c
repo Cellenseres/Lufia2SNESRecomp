@@ -294,4 +294,68 @@ bool Lufia2RunFieldContactRoutes(const FieldContactRoutes *routes, CpuState *cpu
     }
     return false;
 }
+
+static FieldRegionRouteFlow FieldRegionResult(bool finished) {
+    return finished ? FIELD_REGION_ROUTE_FINISHED : FIELD_REGION_ROUTE_INCOMPLETE;
+}
+
+FieldRegionRouteFlow Lufia2RunFieldRegionRoutes(const FieldRegionRoutes *routes, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const FieldContactRuntime *contact = routes->contact;
+    const DirectContinuationRuntime *timing = contact->timing;
+    if (routes->run_script_call) {
+        if (contact->region_tail && (*pc == 0x83827du || *pc == 0x838281u || *pc == 0x838285u ||
+            *pc == 0x83828cu || *pc == 0x838295u || *pc == 0x83829bu || *pc == 0x83829eu))
+            return FieldRegionResult(contact->region_tail(cpu, pc, steps, timing->step_cap(),
+                write_epoch, dynamic_epoch, result));
+        const uint32_t script_select = 0x83826bu;
+        if (*pc == script_select &&
+            routes->run_region_hook(cpu, pc, steps, write_epoch, dynamic_epoch, routes->owns_region_hook))
+            return FieldRegionResult(routes->run_script_call(cpu, pc, steps, timing->step_cap(),
+                write_epoch, dynamic_epoch, result));
+
+        const uint32_t region_call = *pc;
+        if ((region_call == 0x838265u || region_call == 0x838268u) &&
+            cpu->PB == 0x83u && cpu->DB == 0x7eu && cpu->m_flag && !cpu->x_flag &&
+            !cpu->D && !cpu->_flag_D && cpu->ram && cpu->S >= 0x1f20u &&
+            cpu->S <= 0x1ffcu && cpu->ram[cpu->S + 1u] == 0x83u) {
+            const long cap = timing->step_cap();
+            const uint32_t target = region_call == 0x838265u ? 0x83b66eu : 0x83b747u;
+            const DirectFieldCallFlow flow = timing->run_call(cpu, pc, target, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, routes->run_region_boundary);
+            if (flow == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+                return FIELD_REGION_ROUTE_FINISHED;
+            if (flow == DIRECT_FIELD_CALL_NEXT && *pc == script_select)
+                routes->run_region_hook(cpu, pc, steps, write_epoch, dynamic_epoch, routes->owns_region_hook);
+            return FieldRegionResult(routes->run_script_call(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result));
+        }
+    }
+
+    if (*pc != 0x8380cdu && *pc != 0x83808fu && !(contact->region_trigger && *pc == 0x83823bu))
+        return FIELD_REGION_ROUTE_CONTINUE;
+
+    const long cap = timing->step_cap();
+    if (*pc == 0x8380cdu && Lufia2RunFieldIdleBody(contact, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return FIELD_REGION_ROUTE_FINISHED;
+    if (contact->contact_tail && *pc == 0x8381f6u && cpu->ram && cpu->S == 0x1ffbu &&
+        cpu->PB == 0x83u && cpu->DB == 0x7eu && cpu->m_flag && !cpu->x_flag &&
+        !cpu->D && !cpu->_flag_D && cpu->ram[0x1ffcu] == 0x83u &&
+        cpu->ram[0x1ffeu] == 0x8eu && cpu->ram[0x1fffu] == 0x80u) {
+        const long contact_cap = timing->step_cap();
+        const DirectFieldCallFlow tail = contact->contact_tail(cpu, pc, steps,
+            contact_cap, write_epoch, dynamic_epoch, 0x1ffdu, 0x808eu, result);
+        if (tail == DIRECT_FIELD_CALL_FINISHED ||
+            timing->finish_wait(cpu, *pc, *steps, contact_cap, result))
+            return FIELD_REGION_ROUTE_FINISHED;
+        if (contact->region_tail && (*pc == 0x838265u || *pc == 0x838268u || *pc == 0x83826bu ||
+            *pc == 0x83827du || *pc == 0x838285u || *pc == 0x83829eu) &&
+            contact->region_tail(cpu, pc, steps, contact_cap, write_epoch, dynamic_epoch, result))
+            return FIELD_REGION_ROUTE_FINISHED;
+    }
+    if (contact->region_trigger && *pc == 0x83823bu &&
+        contact->region_trigger(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return FIELD_REGION_ROUTE_FINISHED;
+    return FieldRegionResult(FieldFrameTailReady(cpu, *pc) &&
+        routes->frame_tail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result));
+}
 #endif

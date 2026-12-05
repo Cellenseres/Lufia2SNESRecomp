@@ -124,7 +124,7 @@ bool Lufia2ResumeFieldStatusRequest(CpuState *cpu, uint32_t *pc, long *steps,
     return lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result);
 }
 
-bool Lufia2ResumeStatusItemRequestReturn(FieldUiResumeFrame resume_frame, CpuState *cpu, uint32_t *pc, long *steps,
+static bool ResumeStatusItemRequestReturn(FieldUiResumeFrame resume_frame, CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     /* The paired return can leave the child's program bank cached. */
     const uint32_t site = 0x0083812bu;
@@ -157,8 +157,20 @@ bool Lufia2ResumeStatusItemRequestReturn(FieldUiResumeFrame resume_frame, CpuSta
         resume_frame(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
-int Lufia2RunStatusItemCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+static int RunStatusItemCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x84836au, true, true, false);
 }
 
+
+bool Lufia2ResumeFieldStatusItemRequest(FieldUiResumeFrame resume_frame, CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const long cap = timing->step_cap();
+    const DirectFieldCallFlow selected = timing->run_call(cpu, pc, 0x84836au, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, RunStatusItemCall);
+    if (selected == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    return selected == DIRECT_FIELD_CALL_NEXT &&
+        ResumeStatusItemRequestReturn(resume_frame, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+}
 #endif

@@ -1,0 +1,24 @@
+#include "battle_scheduler.h"
+
+#if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+bool Lufia2RunBattleScheduler(const BattleSchedulerHost *host, uint32_t entry, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (entry == 0x85ec9au) {
+        if (host->resume_actor && host->resume_actor(&host->effects, cpu, pc, steps,
+                write_epoch, dynamic_epoch, result))
+            return true;
+        if (Lufia2RunBattleDisplayWaitRoutes(&host->display, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        if (host->resume_script && host->resume_script(&host->effects, cpu, pc, steps,
+                write_epoch, dynamic_epoch, result))
+            return true;
+    }
+    if (host->result.result && Lufia2RunBattleResultScheduler(&host->result, entry, cpu, pc, steps,
+            write_epoch, dynamic_epoch, result))
+        return true;
+    if (entry == 0x848d53u && *pc == 0x848c95u)
+        return Lufia2ResumeBattleSwirlRows(host->render, cpu, pc, steps, write_epoch, dynamic_epoch, result);
+    return entry == 0x85ec9au && *pc == 0x81b5c4u &&
+        Lufia2ResumeBattleFrameSprites(host->render, cpu, pc, steps, write_epoch, dynamic_epoch, result);
+}
+#endif

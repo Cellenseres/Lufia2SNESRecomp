@@ -1,7 +1,10 @@
 #include "field_frame_wait_return.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "battle_effect_routes.h"
+#include "battle_input_routes.h"
 #include "direct_continuation_runtime.h"
+#include "field_map_routes.h"
 #include "frame_register_boundaries.h"
 #include "frame_returns.h"
 #include "menu_frame_waits.h"
@@ -186,4 +189,68 @@ bool Lufia2RunFieldFrameWaitReturn(const FieldFrameWaitHost *host, CpuState *cpu
         host->sprite_return(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
 }
 
+
+WorldFrameOwnerFlow Lufia2RunWorldFrameOwnerBounded(FieldWorldFrameOwner run_owner, CpuState *cpu,
+    uint32_t *pc, long *steps, long cap, int *result) {
+    if (cap - *steps < 32)
+        return WORLD_FRAME_OWNER_DECLINED;
+    Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, *pc);
+    return run_owner(cpu, &registers, pc, steps, false, true, result);
+}
+
+bool Lufia2RunFieldSchedulerWait(const FieldSchedulerWaitHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    if (host->resume_text_recovery && (*pc == 0x80bf0du || *pc == 0x80bf0fu) &&
+        host->resume_text_recovery(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (host->resume_sprite_frame && *pc == 0x868b7au)
+        return host->resume_sprite_frame(cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result);
+
+    const FieldMapRouteFlow map = Lufia2RouteFieldMap(host->field_map, cpu, pc, steps,
+        write_epoch, dynamic_epoch, result);
+    if (map != FIELD_MAP_ROUTE_CONTINUE)
+        return map == FIELD_MAP_ROUTE_FINISHED;
+    if (host->resume_battle_input && *pc == 0x85ec9au) {
+        if (host->resume_battle_input(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        const BattleInputRouteFlow input = Lufia2RouteBattleInput(host->battle_input,
+            cpu, pc, steps, write_epoch, dynamic_epoch, result);
+        if (input != BATTLE_INPUT_ROUTE_CONTINUE)
+            return input == BATTLE_INPUT_ROUTE_FINISHED;
+        return Lufia2ResumeBattleEffectRoutes(host->battle_effect, cpu, pc, steps,
+            write_epoch, dynamic_epoch, result);
+    }
+    if (host->menu_input && (*pc == 0x828b40u || *pc == 0x828b0cu || *pc == 0x828b1cu || *pc == 0x828b20u))
+        return host->menu_input(cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result);
+    if (host->menu_wait && (*pc == 0x868b48u || *pc == 0x868b49u || *pc == 0x868b4au || *pc == 0x868b4cu)) {
+        if (host->menu_wait(cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc != 0x868b4eu)
+            return false;
+    }
+    if (host->world_ready && *pc == 0x86929cu && host->world_ready() && *steps >= 0) {
+        const long cap = timing->step_cap();
+        const WorldFrameOwnerFlow wait = Lufia2RunWorldFrameOwnerBounded(host->run_world_owner,
+            cpu, pc, steps, cap, result);
+        if (wait != WORLD_FRAME_OWNER_DECLINED &&
+            (wait == WORLD_FRAME_OWNER_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result)))
+            return true;
+        if (host->run_world_boundary && *pc == 0x86929cu && cpu->PB == 0x86u && cpu->DB == 0x86u &&
+            cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D) {
+            const DirectFieldCallFlow call = timing->run_call(cpu, pc, 0x86974fu, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, host->run_world_boundary);
+            if (call == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+                return true;
+        }
+        if (*pc != 0x869752u && *pc != 0x869754u)
+            return false;
+    }
+    if (*pc == 0x848d42u)
+        return Lufia2RunCaveFrameTail(host->cave_swirl, cpu, pc, steps, timing->step_cap(),
+            write_epoch, dynamic_epoch, result);
+    if (*pc == 0x839012u)
+        return host->frame_return(cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result);
+    return Lufia2RunFrameCounterWait(host->counter_wait, cpu, pc, steps, write_epoch, dynamic_epoch, result);
+}
 #endif

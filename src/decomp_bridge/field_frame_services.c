@@ -99,4 +99,55 @@ bool Lufia2RunFieldFrameServices(const FieldFrameServicesHost *host, CpuState *c
     return finished;
 }
 
+static bool FieldTextExpirySite(const CpuState *cpu, uint32_t site) {
+    return site == 0x809d00u || site == 0x809d3bu || site == 0x80a936u ||
+        site == 0x80a288u || site == 0x80afe7u || (site == 0x80a812u && cpu->_flag_N);
+}
+
+static FieldFramePreludeFlow FieldPreludeWait(const FieldFrameServicesHost *services, CpuState *cpu,
+    uint32_t *pc, long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x838004u || !services->wait)
+        return FIELD_FRAME_PRELUDE_CONTINUE;
+    return services->wait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)
+        ? FIELD_FRAME_PRELUDE_FINISHED : FIELD_FRAME_PRELUDE_INCOMPLETE;
+}
+
+FieldFramePreludeFlow Lufia2RunFieldFramePrelude(const FieldFramePreludeHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const FieldFrameServicesHost *services = host->services;
+    if (services->resume_status && (*pc == 0x838113u || *pc == 0x83811du)) {
+        const long cap = host->step_cap();
+        if (services->resume_status(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return FIELD_FRAME_PRELUDE_FINISHED;
+        if (*pc == 0x838092u && cpu->S == 0x1fffu) {
+            if (services->finish_frame(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return FIELD_FRAME_PRELUDE_FINISHED;
+            const FieldFramePreludeFlow wait = FieldPreludeWait(services, cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result);
+            if (wait != FIELD_FRAME_PRELUDE_CONTINUE)
+                return wait;
+        }
+    }
+    if (host->resume_scene_display && *pc == 0x838069u &&
+        host->resume_scene_display(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return FIELD_FRAME_PRELUDE_FINISHED;
+    if (host->resume_text_countdown && *pc == 0x80b89du &&
+        host->resume_text_countdown(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return FIELD_FRAME_PRELUDE_FINISHED;
+    if (host->resume_text_expiry && FieldTextExpirySite(cpu, *pc) &&
+        host->resume_text_expiry(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return FIELD_FRAME_PRELUDE_FINISHED;
+    if (host->run_instructions && *pc == 0x838007u && cpu->ram && cpu->S == 0x1fffu &&
+        cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D) {
+        const long cap = host->step_cap();
+        if (host->run_instructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, 0x838007u, 0x838071u))
+            return FIELD_FRAME_PRELUDE_FINISHED;
+        if (*pc == 0x838070u && host->run_services(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return FIELD_FRAME_PRELUDE_FINISHED;
+        return FieldPreludeWait(services, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    }
+    return FIELD_FRAME_PRELUDE_CONTINUE;
+}
+
 #endif

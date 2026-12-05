@@ -37,7 +37,7 @@ function(lufia2_prepare_logo_wait sources_var)
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "cpu_state.h"
 #include "interp816.h"
-static bool Lufia2RunLogoWaitBatch(CpuState *, Interp816 *, long *, long);
+bool Lufia2RunLogoWaitBatch(CpuState *, Interp816 *, long *, long);
 #endif
 ]=])
             string(REPLACE "${_anchor}" "${_batch}${_anchor}" _text "${_text}")
@@ -60,7 +60,7 @@ static bool LogoWaitBlockedByHook(void) {
 #endif
 }
 
-static bool Lufia2RunLogoWaitBatch(CpuState *cpu, Interp816 *registers, long *steps, long step_cap) {
+bool Lufia2RunLogoWaitBatch(CpuState *cpu, Interp816 *registers, long *steps, long step_cap) {
     static const LogoWaitHost host = {
         .bridge_depth = &s_interp_bridge_depth,
         .bus_timing_active = &s_interp_bus_timing_active,

@@ -12,6 +12,7 @@ typedef struct NativeSpanBusHost {
     Interp816WriteHandler write;
     Interp816WriteWordHandler write_word;
     void (*flush_apu)(CpuState *);
+    Interp816ReadWordHandler read_word;
 } NativeSpanBusHost;
 
 extern const NativeSpanBusHost lufia2_native_span_bus;

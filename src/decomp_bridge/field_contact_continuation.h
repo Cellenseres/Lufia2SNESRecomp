@@ -34,4 +34,23 @@ typedef struct FieldContactRoutes {
 bool Lufia2RunFieldContactRoutes(const FieldContactRoutes *routes, CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 
+typedef enum FieldRegionRouteFlow {
+    FIELD_REGION_ROUTE_CONTINUE,
+    FIELD_REGION_ROUTE_INCOMPLETE,
+    FIELD_REGION_ROUTE_FINISHED,
+} FieldRegionRouteFlow;
+
+typedef struct FieldRegionRoutes {
+    const FieldContactRuntime *contact;
+    FieldContactResume run_script_call;
+    FieldContactResume frame_tail;
+    bool (*run_region_hook)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *,
+        bool (*)(uint32_t, InterpPreOpcodeHook));
+    bool (*owns_region_hook)(uint32_t, InterpPreOpcodeHook);
+    int (*run_region_boundary)(Interp816 *, uint32_t, uint8_t);
+} FieldRegionRoutes;
+
+FieldRegionRouteFlow Lufia2RunFieldRegionRoutes(const FieldRegionRoutes *routes, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
 #endif

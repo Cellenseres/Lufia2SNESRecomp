@@ -1,7 +1,7 @@
 #ifndef LUFIA2_BATTLE_OPENING_H
 #define LUFIA2_BATTLE_OPENING_H
 
-#include "direct_continuation_runtime.h"
+#include "battle_command_continuation.h"
 
 typedef struct BattleOpeningHost {
     bool (*frame_upkeep)(CpuState *, uint32_t *, long *, long,
@@ -26,5 +26,9 @@ bool Lufia2ResumeBattleOpeningFrame(const BattleOpeningHost *host, CpuState *cpu
 
 bool Lufia2ResumeBattleBackgroundReturn(const BattleOpeningHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
+bool Lufia2RunBattleOpeningScheduler(const BattleOpeningHost *host, const BattleCommandContinuation *command,
+    uint32_t entry, CpuState *cpu, uint32_t *pc, long *steps, uint64_t *write_epoch,
+    uint64_t *dynamic_epoch, int *result);
 
 #endif

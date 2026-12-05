@@ -1,7 +1,7 @@
 #ifndef LUFIA2_FIELD_BOUNDARY_HOOKS_H
 #define LUFIA2_FIELD_BOUNDARY_HOOKS_H
 
-#include <stdint.h>
+#include "direct_field_call.h"
 
 typedef enum FieldBoundaryHook {
     FIELD_BOUNDARY_UNOWNED,
@@ -56,5 +56,20 @@ typedef enum FieldBoundaryHook {
 } FieldBoundaryHook;
 
 FieldBoundaryHook Lufia2FieldBoundaryHookFor(uint32_t site);
+FieldBoundaryHookOwned Lufia2FindDirectFieldBoundaryOwner(uint32_t site);
+bool Lufia2BattleEffectReturnHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+bool Lufia2MenuWindowNumberHookOwned(uint32_t pc, InterpPreOpcodeHook hook);
+
+typedef struct FieldHookExecutionHost {
+    long (*step_cap)(void);
+    int *redirect_valid;
+    const uint32_t *redirect_pc;
+    int *opcode_window;
+} FieldHookExecutionHost;
+
+extern const FieldHookExecutionHost lufia2_field_hook_execution_host;
+
+bool Lufia2RunDirectFieldHook(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, bool (*owns)(uint32_t, InterpPreOpcodeHook));
 
 #endif

@@ -18,6 +18,7 @@ typedef struct LogoWaitHost {
 
 bool Lufia2ApplyLogoWaitBatch(CpuState *cpu, Interp816 *registers, long *steps,
     long step_cap, const LogoWaitHost *host);
+bool Lufia2RunLogoWaitBatch(CpuState *, Interp816 *, long *, long);
 uint64_t lufia2_logo_wait_pairs_count(void);
 
 #endif

@@ -70,7 +70,7 @@ bool Lufia2ResumeMenuPaletteFade(const MenuPresentationHost *host, CpuState *cpu
     return host->resume_sprite_frame(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
-bool Lufia2ResumeMenuPaletteCursor(const MenuPresentationHost *host, CpuState *cpu, uint32_t *pc,
+static bool ResumeMenuPaletteCursor(const MenuPresentationHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
@@ -126,7 +126,7 @@ bool Lufia2ResumeMenuPaletteCursor(const MenuPresentationHost *host, CpuState *c
     return true;
 }
 
-bool Lufia2ResumeEquipmentSlide(const MenuPresentationHost *host, CpuState *cpu, uint32_t *pc,
+static bool ResumeEquipmentSlide(const MenuPresentationHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     if (*pc != 0x828b07u || !cpu->ram || cpu->S != 0x1fecu || cpu->PB != 0x82u ||
@@ -184,7 +184,7 @@ bool Lufia2ResumeEquipmentSlide(const MenuPresentationHost *host, CpuState *cpu,
     return true;
 }
 
-bool Lufia2ResumeMenuMosaic(const MenuPresentationHost *host, CpuState *cpu, uint32_t *pc,
+static bool ResumeMenuMosaic(const MenuPresentationHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
@@ -220,7 +220,7 @@ bool Lufia2ResumeMenuMosaic(const MenuPresentationHost *host, CpuState *cpu, uin
     return timing->finish_wait(cpu, *pc, *steps, cap, result);
 }
 
-bool Lufia2ResumeMenuSpriteMotion(const MenuPresentationHost *host, CpuState *cpu, uint32_t *pc,
+static bool ResumeMenuSpriteMotion(const MenuPresentationHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
@@ -280,5 +280,50 @@ bool Lufia2ResumeMenuSpriteMotion(const MenuPresentationHost *host, CpuState *cp
             return true;
     }
     return false;
+}
+
+bool Lufia2ResumeMenuSpriteWait(const MenuPresentationHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc == 0x829396u && host->poll_sprite_motion &&
+        ResumeMenuSpriteMotion(host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    return *pc == 0x8297f8u && ResumeMenuMosaic(host, cpu, pc, steps, write_epoch, dynamic_epoch, result);
+}
+
+bool Lufia2ResumeMenuPanelWait(const MenuPresentationHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (ResumeEquipmentSlide(host, cpu, pc, steps, write_epoch, dynamic_epoch, result) ||
+        ResumeMenuPaletteCursor(host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    switch (*pc) {
+    case 0x82bf1fu:
+    case 0x82bf23u:
+    case 0x82bf4fu:
+    case 0x82bf66u:
+    case 0x82bf72u:
+        return host->resume_palette_panel(cpu, pc, steps, lufia2_direct_continuation_runtime.step_cap(),
+            write_epoch, dynamic_epoch, result);
+    default:
+        return false;
+    }
+}
+
+bool Lufia2ResumeMenuFadeReturn(const MenuFadeContinuationHost *host, uint32_t entry, CpuState *cpu,
+    uint32_t *pc, long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const long cap = lufia2_direct_continuation_runtime.step_cap();
+    if (Lufia2ResumeMenuDisplayFade(&host->display, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+    if ((*pc == 0x868b2bu || *pc == 0x868b27u) && host->palette &&
+        Lufia2ResumeMenuPaletteFade(host->palette, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (entry != 0x868b4eu && entry != 0x868b50u)
+        return false;
+    if (*pc == 0x82ec53u && host->resume_name_choice) {
+        if (host->resume_name_choice(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        return host->resume_name_parent(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    }
+    return (*pc == 0x82bf23u || *pc == 0x82bf72u) && host->resume_palette_panel &&
+        host->resume_palette_panel(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 #endif

@@ -430,4 +430,26 @@ bool Lufia2ResumeBattleDisplayCleanup(const BattleDisplayChildren *children, Cpu
         return false;
     return Lufia2RunBattleDisplayCleanupWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, children);
 }
+
+bool Lufia2RunBattleDisplayWaitRoutes(const BattleDisplayWaitHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    if ((*pc == 0x81c334u || *pc == 0x81c355u) && host->resume_fade_frame &&
+        host->resume_fade_frame(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x81d466u && host->resume_target_frame &&
+        host->resume_target_frame(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x85ecdeu && cpu->S == 0x1fd6u && host->resume_second_queue &&
+        host->resume_second_queue(cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x81cb99u && host->resume_command_draw &&
+        host->resume_command_draw(cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result))
+        return true;
+    if (*pc == 0x818a5cu && host->resume_actor_prelude &&
+        host->resume_actor_prelude(host->actor_frame, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    return (*pc == 0x8195f6u || *pc == 0x819634u) && host->resume_display_command &&
+        host->resume_display_command(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+}
 #endif

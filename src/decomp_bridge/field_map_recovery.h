@@ -25,4 +25,7 @@ bool Lufia2ResumeFieldReloadCaller(const FieldMapRecoveryHost *host, CpuState *c
 bool Lufia2ResumeRecoveryActorSlotStart(const FieldMapRecoveryHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 
+bool Lufia2ResumeRewardRecovery(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
 #endif

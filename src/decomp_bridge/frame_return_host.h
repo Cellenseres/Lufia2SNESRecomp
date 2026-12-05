@@ -13,9 +13,9 @@ typedef struct FrameReturnHost {
     const int *hook_count;
     const uint16_t *page_heads;
     const uint16_t *next_slot;
-    const int *batch_allowed;
+    int *batch_allowed;
     const int *bus_timing_active;
-    const unsigned *poll_opcode_budget;
+    unsigned *poll_opcode_budget;
     const uint64_t *continuous_read_epoch;
     const uint64_t *dynamic_progress_epoch;
     bool (*observers_active)(void);

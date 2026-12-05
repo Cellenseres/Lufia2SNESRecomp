@@ -4,7 +4,7 @@
 #include "direct_continuation_runtime.h"
 
 typedef struct MenuSpriteFrameHost {
-    bool (*parent_ready)(const CpuState *, uint16_t);
+    bool (*panel_caller)(const CpuState *, uint16_t);
     bool (*resume_wait)(CpuState *, uint32_t *, long *, long, uint64_t *, uint64_t *, int *);
     DirectAccountedSpan batch;
 } MenuSpriteFrameHost;

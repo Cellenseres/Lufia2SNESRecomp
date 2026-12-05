@@ -10,18 +10,13 @@ typedef struct FieldFadeChildren {
     FieldFadeChild region_tail;
 } FieldFadeChildren;
 
-bool Lufia2IsFieldFadeWaitCaller(const CpuState *cpu);
-bool Lufia2ResumeFieldColourFade(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
-    const FieldFadeChildren *children);
-bool Lufia2ResumeFieldFadeEpilogue(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
-    const FieldFadeChildren *children);
-bool Lufia2ResumeFieldMapFadeOut(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
-    const FieldFadeChildren *children);
-bool Lufia2ResumeFieldFadeDecision(CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
-    const FieldFadeChildren *children);
+typedef enum FieldFadeFlow {
+    FIELD_FADE_CONTINUE,
+    FIELD_FADE_INCOMPLETE,
+    FIELD_FADE_FINISHED,
+} FieldFadeFlow;
+
+FieldFadeFlow Lufia2RouteFieldFade(const FieldFadeChildren *children, CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 
 #endif

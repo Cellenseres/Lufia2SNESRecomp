@@ -531,4 +531,33 @@ bool Lufia2ResumeBattleResult(const BattleResultHost *host, CpuState *cpu, uint3
     return *pc == 0x81dea8u &&
         ResumeDirectBattleResultExit(host, cpu, pc, steps, write_epoch, dynamic_epoch, result);
 }
+
+bool Lufia2ResumeBattlePresentationReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint16_t stack = cpu->S;
+    if (!cpu->ram || stack != 0x1fd0u || cpu->PB != 0x81u || cpu->DB != 0x97u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x81b088u ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 4u) != 0x81a966u ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 7u) != 0x81a82fu ||
+        cpu->ram[stack + 10u] != 0x97u ||
+        cpu->ram[stack + 11u] != 0x2du || cpu->ram[stack + 12u] != 0x89u)
+        return false;
+    static const uint32_t returns[] = {0x81b0c1u, 0x81b089u, 0x81a967u};
+    for (unsigned index = 0u; index < sizeof returns / sizeof returns[0]; ++index) {
+        if (*pc != returns[index] || !Lufia2RunBattleResultReturn(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, 0x6bu))
+            return false;
+        if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    if (timing->run_instructions(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result, 0x81a830u, 0x81a831u))
+        return true;
+    if (*pc != 0x81a831u || !Lufia2RunBattleResultReturn(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, 0x60u))
+        return false;
+    return timing->finish_wait(cpu, *pc, *steps, cap, result);
+}
 #endif

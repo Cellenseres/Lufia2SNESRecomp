@@ -16,4 +16,7 @@ typedef struct BattleEffectFrameHost {
 bool Lufia2ResumeBattleEffectFrame(const BattleEffectFrameHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 
+bool Lufia2ResumeBattleActorPrelude(const BattleEffectFrameHost *host, CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
 #endif

@@ -10,13 +10,7 @@ typedef struct WorldFrameTransitionHost {
     bool (*owns_counter_wait)(uint32_t, InterpPreOpcodeHook);
 } WorldFrameTransitionHost;
 
-bool Lufia2ResumeWorldDisplayDelay(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
-    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
-bool Lufia2ResumeWorldSceneGate(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
-    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
-bool Lufia2ResumeWorldRegionDisplay(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
-    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
-bool Lufia2ResumeWorldFrameTransitions(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
+bool Lufia2ResumeWorldTransition(const WorldFrameTransitionHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 
 #endif

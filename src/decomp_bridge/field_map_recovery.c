@@ -1,6 +1,7 @@
 #include "field_map_recovery.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "direct_rom_tail.h"
 #include "native_rom_control.h"
 #include "native_span_bus.h"
 #include "native_wait.h"
@@ -320,5 +321,36 @@ bool Lufia2ResumeRecoveryActorSlotStart(const FieldMapRecoveryHost *host, CpuSta
             return true;
     }
     return false;
+}
+
+bool Lufia2ResumeRewardRecovery(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x8ec2aeu || !cpu->ram || cpu->S != 0x1ff0u ||
+        cpu->PB != 0x8eu || cpu->DB != 0x83u || !cpu->m_flag || cpu->x_flag ||
+        cpu->D || cpu->_flag_D ||
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x8ec198u)
+        return false;
+    static const DirectRomStep counter[] = {
+        {0x8ec2aeu, 0x42u, 0xa5u, 2u, 3u},
+        {0x8ec2b0u, 0xc8u, 0xc9u, 2u, 2u},
+    };
+    if (Lufia2RunDirectRomTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            counter, sizeof counter / sizeof counter[0]))
+        return true;
+    if (*pc != 0x8ec2b2u)
+        return false;
+    const DirectRomStep repeat = {0x8ec2b2u, 0xf6u, 0x90u, 2u, 2u + !cpu->_flag_C};
+    if (Lufia2RunDirectRomTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, &repeat, 1u))
+        return true;
+    if (*pc != 0x8ec2aau)
+        return false;
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const DirectFieldCallFlow recovery = timing->run_call(cpu, pc, 0x838192u, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+    if (recovery == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    return recovery == DIRECT_FIELD_CALL_HANDOFF &&
+        Lufia2ResumeMapRecoveryWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            0x1feau, 0x8ec2adu, result);
 }
 #endif

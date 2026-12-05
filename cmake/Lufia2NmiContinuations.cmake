@@ -2109,6 +2109,7 @@ const NativeSpanBusHost lufia2_native_span_bus = {
     .write = bridge_bus_write,
     .write_word = bridge_bus_write_word,
     .flush_apu = bridge_apu_flush,
+    .read_word = bridge_bus_read_word,
 };
 ]=])
                     set(_clock_block "        {\n            unsigned _internal = (unsigned)_cyc > s_interp_bus_cycles")
@@ -5607,7 +5608,8 @@ void Lufia2DecompNmiInstallTickHook(void) {
             if(_frame_returns AND "LUFIA2_HAVE_NATIVE_NMI_ENTRY=1" IN_LIST _definitions)
                 set(_direct_nmi_entry TRUE)
             endif()
-            if(_world_frame_loop OR _field_region_continuations OR _battle_upkeep OR _owned_entry OR _direct_nmi_entry)
+            if(_world_frame_loop OR _field_region_continuations OR _battle_upkeep OR _owned_entry OR _direct_nmi_entry OR
+               (_frame_returns AND _manifest_calls AND _frame_wait_boundaries))
                 set(_owner_runners "${CMAKE_SOURCE_DIR}/src/decomp_bridge/owner_runners.c")
                 set(_owner_features)
                 if(_world_frame_loop)
@@ -5971,13 +5973,17 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                 string(FIND "${_text}" "Lufia2FieldResumeReturn(&in, pc_before)" _field_return_seam)
                 if(_frame_wait_boundaries AND _manifest_calls AND NOT _field_return_seam LESS 0)
                     string(PREPEND _text
-                        "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_RETURN 1\nstatic bool Lufia2DecompRunDirectFieldReturn(CpuState *, uint32_t *, long *, int *);\n")
+                        "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_RETURN 1\n")
                     if(_field_frame_decision)
+                        list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_boundary_hooks.c")
                         string(PREPEND _text
-                            "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_PREPARATION 1\nstatic void Lufia2DecompRunDirectFieldPreparation(CpuState *, uint32_t *, long *);\n")
+                            "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_PREPARATION 1\n")
                         if(_field_frame_boundaries)
+                            set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_instruction_clock.c"
+                                APPEND PROPERTY COMPILE_DEFINITIONS
+                                "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_DIRECT_ACCOUNTED_FIELD_SPANS=1>")
                             string(PREPEND _text
-                                "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_SERVICES 1\nstatic bool Lufia2DecompRunDirectFieldServices(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);\nstatic bool Lufia2DecompRunDirectSchedulerWait(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);\n")
+                                "#include \"cpu_state.h\"\n#define LUFIA2_HAVE_DIRECT_FIELD_SERVICES 1\n")
                             list(APPEND _result
                                 "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_reload_decompression.c"
                                 "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_frame_waits.c"
@@ -5989,7 +5995,6 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                                 "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_input_routes.c"
                                 "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_effect_routes.c"
                                 "${CMAKE_SOURCE_DIR}/src/decomp_bridge/shop_menu_resume.c"
-                                "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_boundary_hooks.c"
                                 "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_frame_tail.c"
                                 "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_map_routes.c"
                                 "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_frame_upkeep.c"
@@ -6069,6 +6074,7 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                                         list(APPEND _result
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/direct_rom_tail.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_event_timer.c"
+                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_scheduler_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_fade_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_fade_recovery.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_map_recovery.c"
@@ -6079,6 +6085,7 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_install_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_graphics_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_display_continuation.c"
+                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_scheduler.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_frame_render.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_opening.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_prepared_display.c"
@@ -6113,12 +6120,13 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                                         endif()
                                     endif()
                                     list(APPEND _result
+                                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_continuation.c"
                                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_slot_traversal.c"
                                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_record_continuation.c")
                                     if(_scene_slot_reset_steps AND _scene_claim_steps)
                                         string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_SCENE_ACTOR_RESET 1\n")
                                     endif()
-                                    string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS 1\nstatic bool Lufia2DecompRunDirectFieldContinuation(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);\n")
+                                    string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS 1\n")
                                     if(_player_continuations)
                                         string(PREPEND _text "#define LUFIA2_HAVE_DIRECT_PLAYER_PROBE 1\n")
                                         if(_frame_register_boundaries AND _field_control_steps)
@@ -6134,13 +6142,15 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                         endif()
                     endif()
                     list(APPEND _result
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/scheduler_admission.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_instruction_clock.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/direct_field_call.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_frame_services.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_contact_continuation.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_counter_caller.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/palette_counter_continuation.c")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_return_entry.inc\"\n")
+                    include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Lufia2FieldReturnRuntime.cmake")
+                    lufia2_install_field_return_runtime("${target}" _result _text _timing_suffix)
                 endif()
             endif()
             if("LUFIA2_HAVE_NATIVE_RESET_ENTRY=1" IN_LIST _definitions)

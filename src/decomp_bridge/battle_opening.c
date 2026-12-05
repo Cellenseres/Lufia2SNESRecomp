@@ -263,4 +263,22 @@ bool Lufia2ResumeBattleBackgroundReturn(const BattleOpeningHost *host, CpuState 
     }
     return true;
 }
+
+bool Lufia2RunBattleOpeningScheduler(const BattleOpeningHost *host, const BattleCommandContinuation *command,
+    uint32_t entry, CpuState *cpu, uint32_t *pc, long *steps, uint64_t *write_epoch,
+    uint64_t *dynamic_epoch, int *result) {
+    if (entry != 0x85ec9au) {
+        return entry >= 0x808eefu && entry <= 0x808f92u && *pc == 0x81ba0cu &&
+            Lufia2ResumeBattleBackgroundReturn(host, cpu, pc, steps, write_epoch, dynamic_epoch, result);
+    }
+    if (Lufia2ResumeBattleCommandPhase(command, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    if (!host->refresh_turn)
+        return false;
+    if (*pc == 0x8181e3u &&
+        Lufia2ResumeBattleSetupWait(host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+    return *pc == 0x8181e5u &&
+        Lufia2ResumeBattleSetupExit(host, cpu, pc, steps, write_epoch, dynamic_epoch, result);
+}
 #endif
