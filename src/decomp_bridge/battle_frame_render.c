@@ -95,9 +95,18 @@ bool Lufia2ResumeBattleFrameSprites(const BattleFrameRenderHost *host, CpuState 
     if (*pc != 0x81b5c4u || !cpu->ram || parent > 0x1fd9u || cpu->PB != 0x81u ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
-    const bool display = parent == 0x1fbcu && cpu->DB == 0x81u &&
-        Lufia2DecompStackLongReturn(cpu->ram + parent + 4u) == 0x8195c1u;
     const uint32_t setup_caller = Lufia2DecompStackLongReturn(cpu->ram + parent + 4u);
+    const uint32_t display_return = Lufia2DecompStackLongReturn(cpu->ram + parent + 7u);
+    const bool display_stack = (parent >= 0x1fa7u && parent <= 0x1fa8u) ||
+        (parent >= 0x1fbfu && parent <= 0x1fc1u);
+    const bool chained_display = display_stack && setup_caller == 0x8195c1u &&
+        (display_return == 0xa64f8fu || display_return == 0xa64fbbu);
+    const bool alternate_display = parent == 0x1fbcu && setup_caller == 0x819ba0u &&
+        display_return == 0xa64fe7u;
+    const bool display = cpu->DB == 0x81u &&
+        ((parent == 0x1fbcu && setup_caller == 0x8195c1u) ||
+         ((chained_display || alternate_display) &&
+          Lufia2DecompStackLongReturn(cpu->ram + parent + 10u) == 0x8aa88au));
     const bool command =
         (setup_caller == 0x81c775u || setup_caller == 0x81c7beu ||
          setup_caller == 0x81c7d7u || setup_caller == 0x81cb75u) &&
