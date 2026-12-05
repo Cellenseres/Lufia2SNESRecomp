@@ -53,6 +53,7 @@
 #include "runtime_timing.h"
 #include "sound_hooks.h"
 #include "battle_graphics_hooks.h"
+#include "battle_hdma_entries.h"
 #include "battle_timer_hooks.h"
 #include "nmi_hooks.h"
 #include "nmi_display_timing.h"
@@ -12540,326 +12541,28 @@ RecompReturn Lufia2DecompBridge_8EC36D(CpuState *cpu) {
     return ActorBridgeWhole(cpu, 0x8ec36du, Lufia2FieldReadMapResourceFlags, 2u);
 }
 
-RecompReturn Lufia2DecompBridge_8192BE(CpuState *cpu) {
-    if (cpu->PB != 0x81u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x8192beu);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x8192beu,
-        0, Lufia2BattleEffectDispatchHdmaCommand, 2u,
-        BATTLE_BRIDGE_M1X0, 0, 0x81, 0);
+static bool ActorBridgeHdmaFrameReady(const CpuState *cpu, uint32_t entry) {
+    return cpu->PB == (uint8_t)(entry >> 16) && cpu->S >= 0x1f20u && cpu->S <= 0x1ffcu;
 }
 
-RecompReturn Lufia2DecompBridge_85ADA8(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
+RecompReturn Lufia2RunBattleHdmaCommand(CpuState *cpu, uint32_t entry,
+    Lufia2ExecutionResult (*run)(const Lufia2Memory *, Lufia2CpuState *, Lufia2PushedChildCall, void *),
+    uint8_t frame_size, int data_bank) {
+    if (!ActorBridgeHdmaFrameReady(cpu, entry)) {
         const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85ada8u);
+        return ActorBridgeFallback(cpu, &frame, entry);
     }
-    return ActorBridgeBattleEntry(cpu, 0x85ada8u,
-        0, Lufia2BattleEffectBeginBackwardWave, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
+    return ActorBridgeBattleEntry(cpu, entry, NULL, run, frame_size,
+        BATTLE_BRIDGE_M1X0, 0, data_bank, 0);
 }
 
-RecompReturn Lufia2DecompBridge_85AE27(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
+RecompReturn Lufia2RunBattleHdmaBuilder(CpuState *cpu, uint32_t entry,
+    Lufia2ExecutionResult (*run)(const Lufia2Memory *, Lufia2CpuState *)) {
+    if (!ActorBridgeHdmaFrameReady(cpu, entry) || !cpu->m_flag || cpu->x_flag || cpu->D != 0u) {
         const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85ae27u);
+        return ActorBridgeFallback(cpu, &frame, entry);
     }
-    return ActorBridgeBattleEntry(cpu, 0x85ae27u,
-        0, Lufia2BattleEffectEndBackwardWave, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85AE2F(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85ae2fu);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85ae2fu,
-        0, Lufia2BattleEffectBeginForwardWave, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85AEB1(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85aeb1u);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85aeb1u,
-        0, Lufia2BattleEffectEndForwardWave, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85AEB9(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85aeb9u);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85aeb9u,
-        0, Lufia2BattleEffectBeginWaveFill, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85AF1D(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85af1du);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85af1du,
-        0, Lufia2BattleEffectEndWaveFill, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85AF25(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85af25u);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85af25u,
-        0, Lufia2BattleEffectBeginHdmaMode5, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85AF9F(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85af9fu);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85af9fu,
-        0, Lufia2BattleEffectEndHdmaMode5, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85AFA7(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85afa7u);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85afa7u,
-        0, Lufia2BattleEffectBeginHdmaMode6, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85B01E(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b01eu);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85b01eu,
-        0, Lufia2BattleEffectEndHdmaMode6, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85B026(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b026u);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85b026u,
-        0, Lufia2BattleEffectBeginHdmaMode7, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85B082(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b082u);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85b082u,
-        0, Lufia2BattleEffectEndHdmaMode7, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85B08A(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b08au);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85b08au,
-        0, Lufia2BattleEffectBeginHdmaMode8, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85B0FC(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b0fcu);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85b0fcu,
-        0, Lufia2BattleEffectEndHdmaMode8, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85B100(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b100u);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85b100u,
-        0, Lufia2BattleEffectBeginHdmaMode9, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85B16E(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b16eu);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85b16eu,
-        0, Lufia2BattleEffectEndHdmaMode9, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85B172(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b172u);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85b172u,
-        0, Lufia2BattleEffectBeginHdmaMode10, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85B1CE(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b1ceu);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85b1ceu,
-        0, Lufia2BattleEffectEndHdmaMode10, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85AF5E(CpuState *cpu) {
-    if (cpu->PB != 0x85u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D != 0u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85af5eu);
-    }
-    return ActorBridgeWhole(cpu, 0x85af5eu, Lufia2BattleHdmaBuildMode5, 2u);
-}
-
-RecompReturn Lufia2DecompBridge_85AFE0(CpuState *cpu) {
-    if (cpu->PB != 0x85u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D != 0u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85afe0u);
-    }
-    return ActorBridgeWhole(cpu, 0x85afe0u, Lufia2BattleHdmaBuildMode6, 2u);
-}
-
-RecompReturn Lufia2DecompBridge_85B058(CpuState *cpu) {
-    if (cpu->PB != 0x85u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D != 0u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b058u);
-    }
-    return ActorBridgeWhole(cpu, 0x85b058u, Lufia2BattleHdmaBuildMode7, 2u);
-}
-
-RecompReturn Lufia2DecompBridge_85B0C3(CpuState *cpu) {
-    if (cpu->PB != 0x85u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D != 0u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b0c3u);
-    }
-    return ActorBridgeWhole(cpu, 0x85b0c3u, Lufia2BattleHdmaBuildMode8, 2u);
-}
-
-RecompReturn Lufia2DecompBridge_85B13B(CpuState *cpu) {
-    if (cpu->PB != 0x85u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D != 0u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b13bu);
-    }
-    return ActorBridgeWhole(cpu, 0x85b13bu, Lufia2BattleHdmaBuildMode9, 2u);
-}
-
-RecompReturn Lufia2DecompBridge_85B1A4(CpuState *cpu) {
-    if (cpu->PB != 0x85u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D != 0u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b1a4u);
-    }
-    return ActorBridgeWhole(cpu, 0x85b1a4u, Lufia2BattleHdmaBuildMode10, 2u);
-}
-
-RecompReturn Lufia2DecompBridge_85B0F4(CpuState *cpu) {
-    if (cpu->PB != 0x85u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D != 0u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b0f4u);
-    }
-    return ActorBridgeWhole(cpu, 0x85b0f4u, Lufia2BattleHdmaStopMode8, 2u);
-}
-
-RecompReturn Lufia2DecompBridge_85B166(CpuState *cpu) {
-    if (cpu->PB != 0x85u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D != 0u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85b166u);
-    }
-    return ActorBridgeWhole(cpu, 0x85b166u, Lufia2BattleHdmaStopMode9, 2u);
-}
-
-RecompReturn Lufia2DecompBridge_85AC16(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85ac16u);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85ac16u,
-        0, Lufia2BattleHdmaBeginTransitionMode13, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85ACDF(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85acdfu);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85acdfu,
-        0, Lufia2BattleHdmaBeginTransitionMode14, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85AC79(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85ac79u);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85ac79u,
-        0, Lufia2BattleHdmaBuildTransitionMode13, 2u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85AD42(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85ad42u);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85ad42u,
-        0, Lufia2BattleHdmaBuildTransitionMode14, 2u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85A804(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85a804u);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85a804u,
-        0, Lufia2BattleBeginPrimaryWave, 3u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
-}
-
-RecompReturn Lufia2DecompBridge_85A8E7(CpuState *cpu) {
-    if (cpu->PB != 0x85u || cpu->S < 0x1f20u || cpu->S > 0x1ffcu) {
-        const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
-        return ActorBridgeFallback(cpu, &frame, 0x85a8e7u);
-    }
-    return ActorBridgeBattleEntry(cpu, 0x85a8e7u,
-        0, Lufia2BattleBuildPrimaryWaveTable, 2u,
-        BATTLE_BRIDGE_M1X0, 0, BATTLE_BRIDGE_ANY_BANK, 0);
+    return ActorBridgeWhole(cpu, entry, run, 2u);
 }
 
 RecompReturn Lufia2DecompBridge_83F559(CpuState *cpu) {
