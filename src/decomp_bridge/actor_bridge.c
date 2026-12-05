@@ -2951,6 +2951,10 @@ bool Lufia2DecompBattleResultHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 
 bool Lufia2DecompNmiBattleHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     switch (pc) {
+#if defined(LUFIA2_HAVE_NATIVE_NMI_RESTORE_WIDTH)
+    case 0x85a736u:
+        return hook == Lufia2RippleRowClockHook;
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_RIPPLE_WORD_STEPS)
     case 0x85aa61u:
         return Lufia2RippleWordRowHookOwned(pc, hook);
