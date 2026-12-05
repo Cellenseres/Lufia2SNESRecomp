@@ -28,4 +28,12 @@ int Lufia2DecompRunSpriteVramBase(Interp816 *registers, CpuState *cpu, uint32_t 
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
     unsigned step_budget, long *step_count);
 
+int Lufia2DecompRunSpriteAllocationPrepare(Interp816 *registers, CpuState *cpu,
+    uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
+    unsigned step_budget, long *step_count);
+
+int Lufia2DecompRunSpriteAllocationFinish(Interp816 *registers, CpuState *cpu,
+    uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
+    unsigned step_budget, long *step_count);
+
 #endif

@@ -1,7 +1,11 @@
+#include "render_prep.h"
+
+#include "native_span_support.h"
+
 static int MenuGlyphRow(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                            uint64_t dynamic_epoch, uint64_t write_epoch, long room, long *tail_steps) {
     const uint32_t remaining = ((uint32_t)registers->db << 16) | 0x0566u;
-    const uint64_t budget = BufferSpanCycleBudget(cpu, s_lle_master_deadline);
+    const uint64_t budget = BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline);
     if (pc != 0x8088ddu || opcode != 0xceu || registers->e || !registers->mf ||
         registers->waiting || registers->stopped || registers->irqWanted || registers->nmiWanted ||
         !Lufia2DecompIsWramByte(remaining) ||
@@ -36,7 +40,7 @@ static int MenuGlyphRow(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_
     registers->pc = (uint16_t)(target + 1u);
     registers->cyclesUsed = 6u;
     Lufia2SpanAccountInstruction(cpu, 6u);
-    *tail_steps = dynamic_epoch != s_interp_dynamic_progress_epoch ? 0 : 2;
+    *tail_steps = Lufia2SpanReadProgressChanged(dynamic_epoch) ? 0 : 2;
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     if (registers->pc != 0x88b7u || offset < 38u ||
@@ -59,7 +63,7 @@ static int MenuDecimalDigitFill(Interp816 *registers, CpuState *cpu, uint32_t pc
         !Lufia2DecompIsWramByte(((uint32_t)registers->db << 16) | 0x056eu))
         return 0;
 
-    const uint64_t room = BufferSpanCycleBudget(cpu, s_lle_master_deadline) / 11u;
+    const uint64_t room = BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) / 11u;
     unsigned count = registers->y + 1u;
     if (room < count)
         count = (unsigned)room;
@@ -98,7 +102,7 @@ static int SpritePieceStart(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
         registers->dp || registers->waiting || registers->stopped ||
         registers->irqWanted || registers->nmiWanted || !cpu->ram || registers->x >= 48u ||
         !Lufia2DecompIsWramByte(((uint32_t)registers->db << 16) | 0x1387u) ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < 43u)
+        BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) < 43u)
         return 0;
 
     unsigned offset;
@@ -173,7 +177,7 @@ static int SpritePieceStart(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
     return 43;
 }
 
-static int Lufia2DecompRunRenderPrep(Interp816 *registers, CpuState *cpu,
+int Lufia2DecompRunRenderPrep(Interp816 *registers, CpuState *cpu,
                                     uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch,
                                     uint64_t write_epoch, long room, long *tail_steps) {
     switch (pc) {
