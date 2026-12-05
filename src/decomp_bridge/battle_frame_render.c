@@ -140,10 +140,15 @@ bool Lufia2ResumeBattleFrameSprites(const BattleFrameRenderHost *host, CpuState 
             (cpu->DB != 0x97u || setup_caller != 0x81c354u) && !command_tile)
             return false;
     }
-    const bool script = parent == 0x1faeu && cpu->DB == 0x7eu && setup_caller == 0x818bcau &&
-        cpu->ram[parent + 7u] == 0x85u &&
-        Lufia2DecompStackLongReturn(cpu->ram + parent + 8u) == 0x81b185u &&
-        Lufia2DecompStackLongReturn(cpu->ram + parent + 11u) == 0x81b0a1u;
+    const bool script_context = parent == 0x1faeu && cpu->DB == 0x7eu &&
+        setup_caller == 0x818bcau && cpu->ram[parent + 7u] == 0x85u;
+    bool script = false;
+    if (script_context) {
+        const uint32_t child_return = Lufia2DecompStackLongReturn(cpu->ram + parent + 8u);
+        const uint32_t action_return = Lufia2DecompStackLongReturn(cpu->ram + parent + 11u);
+        script = (child_return == 0x81b185u && action_return == 0x81b0a1u) ||
+            (child_return == 0x81b15bu && action_return == 0x81b097u);
+    }
     if ((!display && !party && !fade && !animation && !script && (parent < 0x1fc3u || (cpu->DB != 0x7eu && cpu->DB != 0x97u))) ||
         Lufia2DecompStackLongReturn(cpu->ram + parent + 1u) != 0x85ec8eu)
         return false;
