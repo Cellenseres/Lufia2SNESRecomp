@@ -1361,9 +1361,13 @@ static bool ResumeBattleRouteTargetStatus(CpuState *cpu, uint32_t *pc, long *ste
     defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
     defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
 static bool ResumeBattleRouteActorCommands(CpuState *cpu, uint32_t *pc, long *steps,
-    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    return Lufia2ResumeBattleActorCommands(&battle_actor_effects, cpu, pc, steps,
-        write_epoch, dynamic_epoch, result);
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result, bool timed_multiply) {
+    if (!timed_multiply)
+        return Lufia2ResumeBattleActorCommands(&battle_actor_effects, cpu, pc, steps,
+            write_epoch, dynamic_epoch, result);
+    BattleActorEffectsHost actors = battle_actor_effects;
+    actors.timed_multiply = true;
+    return Lufia2ResumeBattleActorCommands(&actors, cpu, pc, steps, write_epoch, dynamic_epoch, result);
 }
 #endif
 #endif

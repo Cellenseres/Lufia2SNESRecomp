@@ -42,6 +42,10 @@ static bool BattleActorScriptCallerMatches(const uint8_t *ram, uint16_t stack) {
         ram[stack + 3u] == 0x19u && ram[stack + 4u] == 0x8bu;
 }
 
+static bool ResumeBattleDecelerationVector(CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    bool timed_multiply);
+
 bool Lufia2ResumeBattleActorMotion(const BattleActorEffectsHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
@@ -80,7 +84,8 @@ bool Lufia2ResumeBattleActorMotion(const BattleActorEffectsHost *host, CpuState 
     ++*steps;
     if (timing->finish_wait(cpu, *pc, *steps, cap, result))
         return true;
-    return Lufia2ResumeBattleDecelerationVector(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+    return ResumeBattleDecelerationVector(cpu, pc, steps, write_epoch, dynamic_epoch, result,
+        host->timed_multiply);
 }
 
 bool Lufia2ResumeBattleActorLeaf(const BattleActorEffectsHost *host, CpuState *cpu, uint32_t *pc,
@@ -413,8 +418,13 @@ bool Lufia2ResumeBattleActorSound(CpuState *cpu, uint32_t *pc,
     }
 }
 
-bool Lufia2ResumeBattleDecelerationVector(CpuState *cpu, uint32_t *pc,
-    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+static int RunBattleMultiplyCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
+    return Lufia2DecompRunDirectCall(registers, site, opcode, 0x80834cu, true);
+}
+
+static bool ResumeBattleDecelerationVector(CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    bool timed_multiply) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t parent = cpu->S;
     if (*pc != 0x85dd63u || !cpu->ram || parent < 0x1f08u || parent > 0x1ffau ||
@@ -431,6 +441,17 @@ bool Lufia2ResumeBattleDecelerationVector(CpuState *cpu, uint32_t *pc,
            (*pc >= return_site && *pc <= motion->return_site) ||
            (*pc >= 0x80834cu && *pc <= 0x808377u)) {
         const uint32_t site = *pc;
+        if (timed_multiply && (site == 0x85ddcbu || site == 0x85de01u) && cpu->S == parent - 3u) {
+            const DirectFieldCallFlow flow = timing->run_call(cpu, pc, 0x80834cu, 3u,
+                steps, cap, write_epoch, dynamic_epoch, result, RunBattleMultiplyCall);
+            if (flow == DIRECT_FIELD_CALL_FINISHED)
+                return true;
+            if (flow != DIRECT_FIELD_CALL_DECLINED) {
+                if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+                    return true;
+                continue;
+            }
+        }
         if (site == 0x80834cu || site == 0x808377u) {
             if (cpu->S != parent - 6u)
                 return false;
@@ -462,5 +483,10 @@ bool Lufia2ResumeBattleDecelerationVector(CpuState *cpu, uint32_t *pc,
             return true;
     }
     return false;
+}
+
+bool Lufia2ResumeBattleDecelerationVector(CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    return ResumeBattleDecelerationVector(cpu, pc, steps, write_epoch, dynamic_epoch, result, false);
 }
 #endif

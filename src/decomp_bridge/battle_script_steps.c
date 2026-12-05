@@ -61,6 +61,10 @@ static int RunDirectBattleBrightnessSpan(Interp816 *registers, CpuState *cpu, ui
     return cycles;
 }
 
+bool Lufia2EffectLeafUsesTimedMultiply(uint32_t entry) {
+    return entry == 0x8196feu || entry == 0x81a40bu || entry == 0x819a54u;
+}
+
 bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, DirectAccountedSpan popup_span,
     CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
@@ -77,8 +81,14 @@ bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, Dire
     if (entry == 0x819935u) {
         return_site = 0x819967u;
         span = RunDirectBattleBrightnessSpan;
+    } else if (entry == 0x8196feu || entry == 0x81a40bu) {
+        return_site = entry == 0x8196feu ? 0x819737u : 0x81a430u;
+        span = NULL;
     } else if (entry == 0x819976u) {
         return_site = 0x819997u;
+        span = NULL;
+    } else if (entry == 0x819a54u) {
+        return_site = 0x819ab0u;
         span = NULL;
     } else if (entry == 0x81918fu)
         return_site = 0x819197u;
@@ -141,7 +151,8 @@ bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, Dire
         const bool target_slot = current_target && site >= 0x818fabu && site <= 0x818fc4u;
         const bool enemy_script = entry == 0x81940eu;
         const bool target_spawn = entry == 0x81920fu;
-        const bool portrait_return = entry == 0x8194cau && site == 0x8194e9u;
+        const bool early_return = (entry == 0x8194cau && site == 0x8194e9u) ||
+            (entry == 0x819a54u && (site == 0x819a90u || site == 0x819a97u));
         const bool enemy_target = enemy_script && site >= 0x81b2b5u && site <= 0x81b2dau;
         const bool enemy_slot = (enemy_script || target_spawn) && site >= 0x818fabu && site <= 0x818fc4u;
         const bool saved_child = saved_actor && ((site >= 0x818fabu && site <= 0x818fc4u) ||
@@ -149,7 +160,7 @@ bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, Dire
         if ((!copy && !palette && !battler && !preset && !popup_child && !popup_search && !saved_child &&
              !enemy_target && !enemy_slot && !target_coordinates && !target_slot &&
              (site < entry || site > return_site)) || cpu->S > stack ||
-            ((site == return_site || portrait_return) && cpu->S != stack) ||
+            ((site == return_site || early_return) && cpu->S != stack) ||
             !runtime->boundary_ready(cpu, site, 1u, *steps, cap))
             return false;
         if (battler && (site == 0x81b2b5u || site == 0x81b2dau) &&
@@ -223,7 +234,7 @@ bool Lufia2ResumeBattleScriptLeaf(const DirectContinuationRuntime *runtime, Dire
             (opcode == 0x22u && !enemy_lookup &&
                 (entry != 0x819cccu || site != 0x819cf0u)) || opcode == 0xfcu ||
             (opcode == 0x60u && !child_return &&
-                site != return_site && !portrait_return && site != 0x81bbdfu &&
+                site != return_site && !early_return && site != 0x81bbdfu &&
                 site != 0x81b3f7u && site != 0x81b443u) ||
             (opcode == 0x6bu && ((!enemy_target && !battler) || site != 0x81b2dau)) || opcode == 0x40u ||
             (opcode == 0x60u && runtime->owner_crossed(cpu->S + 2u)))

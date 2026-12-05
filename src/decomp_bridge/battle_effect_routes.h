@@ -11,7 +11,7 @@ typedef struct BattleEffectRouteHost {
     BattleScriptResume resume_slots;
     BattleScriptResume start_slot;
     BattleScriptResume frame_wait;
-    BattleScriptResume resume_actor_commands;
+    bool (*resume_actor_commands)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *, bool);
     BattleDisplayChild command_tail;
     BattleDisplayChild resume_command;
     BattleDisplayChild resume_slot_command;

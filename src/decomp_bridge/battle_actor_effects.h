@@ -13,6 +13,7 @@ typedef struct BattleActorEffectsHost {
     bool (*run_effect_tail)(CpuState *, uint32_t *, long *, long, uint64_t *, uint64_t *, int *);
     bool (*resume_effect_slots)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);
     bool (*resume_frame_wait)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);
+    bool timed_multiply;
 } BattleActorEffectsHost;
 
 bool Lufia2ResumeBattleActorMotion(const BattleActorEffectsHost *host, CpuState *cpu, uint32_t *pc,

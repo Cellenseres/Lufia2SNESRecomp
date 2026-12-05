@@ -1,6 +1,7 @@
 #include "battle_effect_routes.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "battle_script_steps.h"
 #include "direct_continuation_runtime.h"
 #include "patches/native_patches.h"
 
@@ -36,6 +37,7 @@ static bool ScriptYieldCallerMatches(const CpuState *cpu) {
 
 static bool ResumeEffectCommands(const BattleEffectRouteHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    bool timed_multiply = false;
     for (;;) {
         const uint64_t before = cpu->master_cycles;
         if (*pc == 0x818aa7u &&
@@ -50,7 +52,8 @@ static bool ResumeEffectCommands(const BattleEffectRouteHost *host, CpuState *cp
                 continue;
         }
         if (host->resume_actor_commands && *pc == 0x818b08u && host->slot_command_matches(cpu, *pc) &&
-            host->resume_actor_commands(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            host->resume_actor_commands(cpu, pc, steps, write_epoch, dynamic_epoch, result,
+                timed_multiply))
             return true;
         if (host->resume_target_status && *pc == 0x819c76u &&
             host->resume_target_status(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
@@ -61,8 +64,13 @@ static bool ResumeEffectCommands(const BattleEffectRouteHost *host, CpuState *cp
             if (*pc == 0x818aa7u)
                 continue;
         }
-        if (host->resume_script_leaf && host->resume_script_leaf(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-            return true;
+        if (host->resume_script_leaf) {
+            const uint32_t leaf = *pc;
+            const uint64_t leaf_start = cpu->master_cycles;
+            if (host->resume_script_leaf(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+            timed_multiply |= cpu->master_cycles != leaf_start && Lufia2EffectLeafUsesTimedMultiply(leaf);
+        }
         if (host->frame_wait && *pc == 0x818b2au)
             return host->frame_wait(cpu, pc, steps, write_epoch, dynamic_epoch, result);
         if (*pc != 0x818aa7u || cpu->master_cycles == before)

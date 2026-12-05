@@ -1,6 +1,7 @@
 #include "battle_effect_presentation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "battle_script_steps.h"
 #include "inventory_span_dispatch.h"
 #include "native_rom_control.h"
 #include "native_span_bus.h"
@@ -300,9 +301,11 @@ static bool BattleScriptSchedulerSite(uint32_t site) {
     switch (site) {
     case 0x81917fu: case 0x81918fu: case 0x819198u: case 0x8191adu:
     case 0x81920fu: case 0x8192e9u: case 0x819393u: case 0x81940eu:
-    case 0x8194cau: case 0x8194ebu: case 0x819968u: case 0x819976u:
+    case 0x8194cau: case 0x8194ebu: case 0x8196feu: case 0x819968u:
+    case 0x819976u: case 0x819a54u:
     case 0x819af7u: case 0x819c76u: case 0x819cccu: case 0x819e13u:
-    case 0x819e22u: case 0x819f8bu: case 0x81a455u: case 0x81a5d5u:
+    case 0x819e22u: case 0x819f8bu: case 0x81a40bu: case 0x81a455u:
+    case 0x81a5d5u:
     case 0x81a5edu:
         return true;
     default:
@@ -313,6 +316,7 @@ static bool BattleScriptSchedulerSite(uint32_t site) {
 bool Lufia2RunBattleScriptScheduler(const BattleEffectSchedulerHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    bool timed_multiply = false;
     while (BattleScriptSchedulerSite(*pc)) {
         const long cap = timing->step_cap();
         const uint64_t before = cpu->master_cycles;
@@ -328,15 +332,26 @@ bool Lufia2RunBattleScriptScheduler(const BattleEffectSchedulerHost *host, CpuSt
         if (*pc == 0x81a455u &&
             Lufia2ResumeBattleActorSpawn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
+        const uint32_t leaf = *pc;
+        const uint64_t leaf_start = cpu->master_cycles;
         if (host->resume_script_leaf(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
+        timed_multiply |= cpu->master_cycles != leaf_start && Lufia2EffectLeafUsesTimedMultiply(leaf);
         if (*pc == 0x818aa7u &&
             (host->resume_effect_command(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result) ||
              host->run_command_tail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)))
             return true;
-        if (host->resume_script_actor_commands && (*pc == 0x818b08u || *pc == 0x818b18u) &&
-            Lufia2ResumeBattleActorCommands(host->actors, cpu, pc, steps, write_epoch, dynamic_epoch, result))
-            return true;
+        if (host->resume_script_actor_commands && (*pc == 0x818b08u || *pc == 0x818b18u)) {
+            const BattleActorEffectsHost *actors = host->actors;
+            BattleActorEffectsHost timed_actors;
+            if (timed_multiply) {
+                timed_actors = *actors;
+                timed_actors.timed_multiply = true;
+                actors = &timed_actors;
+            }
+            if (Lufia2ResumeBattleActorCommands(actors, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+                return true;
+        }
         if (host->resume_actor_frame_wait && *pc == 0x818b2au &&
             host->resume_actor_frame_wait(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
