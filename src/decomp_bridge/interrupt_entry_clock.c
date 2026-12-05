@@ -1,5 +1,13 @@
+#include "interrupt_entry_clock.h"
+
 #include "lufia2/nmi_calls.h"
-#include "decomp_bridge/nmi_resume.h"
+#include "lufia2/system.h"
+#include "common_cpu_infra.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_clock.h"
+#include "nmi_resume.h"
+#include "snes/snes.h"
+#include "snes/dma.h"
 
 static void FinishInterruptOpcode(FixedSpanClock *clock) {
     const FixedSpanOpcode *timing = clock->timing + clock->index;
@@ -95,20 +103,20 @@ static bool RunNativeInterruptEntry(CpuState *cpu, uint16_t address) {
     clock.count = address == 0x862du ? sizeof save_frame / sizeof save_frame[0] : 1u;
     const Lufia2Memory memory = {InterruptEntryRead, InterruptEntryWrite, &clock, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = address == 0x862du
         ? Lufia2NmiSaveInterruptFrame(&memory, &state)
         : Lufia2NmiReturnEmptyInterrupt(&memory, &state);
     assert(result.flow == LUFIA2_EXECUTION_BOUNDARY);
     assert(address != 0x862du || result.pc == 0x808638u);
-    ActorBridgeStore(cpu, &state);
+    Lufia2BridgeStoreCpuState(cpu, &state);
     cpu->PB = state.program_bank;
     BeginInterruptOpcode(&clock);
     assert(clock.index == clock.count && !clock.remaining);
     return true;
 }
 
-static RecompReturn ActorBridgeInterruptEntry(CpuState *cpu, uint16_t address) {
+RecompReturn Lufia2BridgeInterruptEntry(CpuState *cpu, uint16_t address) {
     const bool owns_interrupt = !cpu_interrupt_context_active();
     if (owns_interrupt)
         cpu_interrupt_context_enter();

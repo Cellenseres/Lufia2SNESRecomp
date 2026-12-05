@@ -16,6 +16,7 @@
 #include "card_animation_timing.h"
 #include "card_score_timing.h"
 #include "bridge_call_frame.h"
+#include "interrupt_entry_clock.h"
 #include "battle_bridge_state.h"
 #include "scene_operation_timing.h"
 #include "battle_message_timing.h"
@@ -3005,9 +3006,6 @@ bool Lufia2DecompBattleResultHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     return false;
 #endif
 }
-#if defined(LUFIA2_HAVE_NATIVE_INTERRUPT_ENTRIES)
-#include "interrupt_entry_clock.inc"
-#endif
 
 bool Lufia2DecompNmiBattleHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
     switch (pc) {
@@ -19721,7 +19719,7 @@ RecompReturn Lufia2DecompBridge_808000(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_80862D(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_INTERRUPT_ENTRIES)
-    return ActorBridgeInterruptEntry(cpu, 0x862du);
+    return Lufia2BridgeInterruptEntry(cpu, 0x862du);
 #else
     return interp_tier_dispatch_interrupt(cpu, ((uint32_t)cpu->PB << 16) | 0x862du);
 #endif
@@ -19729,7 +19727,7 @@ RecompReturn Lufia2DecompBridge_80862D(CpuState *cpu) {
 
 RecompReturn Lufia2DecompBridge_8086C0(CpuState *cpu) {
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_INTERRUPT_ENTRIES)
-    return ActorBridgeInterruptEntry(cpu, 0x86c0u);
+    return Lufia2BridgeInterruptEntry(cpu, 0x86c0u);
 #else
     return interp_tier_dispatch_interrupt(cpu, ((uint32_t)cpu->PB << 16) | 0x86c0u);
 #endif
