@@ -8,14 +8,6 @@
 #include "native_span_bus.h"
 #include "native_wait.h"
 
-static bool FinishBattleResultWait(CpuState *cpu, uint32_t *pc, long *steps, long cap,
-    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
-    return RunBattleCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
-            Lufia2NativeCounterWaitHookOwned) ||
-        timing->finish_wait(cpu, *pc, *steps, cap, result);
-}
-
 bool Lufia2RunBattleResultReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, uint8_t opcode) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
@@ -77,7 +69,8 @@ static bool ResumeDirectBattleAnimationExit(const BattleResultHost *host, CpuSta
     if (host->resume_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
             result, stack + 5u, 0x818a5bu, 0x7eu))
         return true;
-    return FinishBattleResultWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    return FinishBattleCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+        Lufia2NativeCounterWaitHookOwned);
 }
 
 static bool ResumeDirectBattleAnimationInput(const BattleResultHost *host, CpuState *cpu, uint32_t *pc, long *steps,
@@ -148,7 +141,8 @@ static bool ResumeDirectBattleAnimationInput(const BattleResultHost *host, CpuSt
     if (host->resume_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
             result, cpu->S, 0x85e7bau, 0x97u))
         return true;
-    return FinishBattleResultWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    return FinishBattleCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+        Lufia2NativeCounterWaitHookOwned);
 }
 
 static bool ResumeDirectBattleResultWindowUpload(const BattleResultHost *host, CpuState *cpu, uint32_t *pc, long *steps,
@@ -264,7 +258,8 @@ static bool ResumeDirectBattleResultCycle(const BattleResultHost *host, CpuState
             if (host->resume_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
                     result, stack - 3u, 0x81de92u, 0x7eu))
                 return true;
-            return FinishBattleResultWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            return FinishBattleCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+                Lufia2NativeCounterWaitHookOwned);
         }
         if (upkeep != DIRECT_FIELD_CALL_NEXT)
             return false;
@@ -330,7 +325,8 @@ static bool ResumeDirectBattleResultCycle(const BattleResultHost *host, CpuState
     if (host->resume_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
             result, stack + 1u, 0x81dea1u, cpu->DB))
         return true;
-    return FinishBattleResultWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    return FinishBattleCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+        Lufia2NativeCounterWaitHookOwned);
 }
 
 static bool ResumeDirectBattleResultExit(const BattleResultHost *host, CpuState *cpu, uint32_t *pc, long *steps,
@@ -393,7 +389,8 @@ static bool ResumeDirectBattleResultExit(const BattleResultHost *host, CpuState 
             if (host->resume_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
                     result, stack - 1u, 0x81c333u, 0x81u))
                 return true;
-            return FinishBattleResultWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+            return FinishBattleCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+                Lufia2NativeCounterWaitHookOwned);
         }
         if (child != DIRECT_FIELD_CALL_NEXT)
             return false;
@@ -514,7 +511,8 @@ static bool ResumeDirectBattleResultWindow(const BattleResultHost *host, CpuStat
     if (host->resume_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
             result, wait_stack, 0x81dea1u, cpu->DB))
         return true;
-    return FinishBattleResultWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    return FinishBattleCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+        Lufia2NativeCounterWaitHookOwned);
 }
 
 bool Lufia2ResumeBattleResult(const BattleResultHost *host, CpuState *cpu, uint32_t *pc, long *steps,

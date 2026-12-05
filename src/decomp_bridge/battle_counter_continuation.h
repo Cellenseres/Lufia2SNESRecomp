@@ -15,4 +15,11 @@ static inline bool RunBattleCounterWait(CpuState *cpu, uint32_t *pc, long *steps
     return false;
 }
 
+static inline bool FinishBattleCounterWait(CpuState *cpu, uint32_t *pc, long *steps, long cap,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    bool (*counter_hook)(uint32_t, InterpPreOpcodeHook)) {
+    return RunBattleCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, counter_hook) ||
+        lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result);
+}
+
 #endif
