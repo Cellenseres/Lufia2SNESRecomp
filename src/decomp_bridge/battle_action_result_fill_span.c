@@ -1,4 +1,9 @@
-static int Lufia2DecompRunBattleActionResultFill(Interp816 *registers, CpuState *cpu,
+#include "battle_icon_and_result.h"
+
+#include "frame_returns.h"
+#include "native_span_support.h"
+
+int Lufia2DecompRunBattleActionResultFill(Interp816 *registers, CpuState *cpu,
     uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
     unsigned step_budget, long *step_count) {
     uint32_t first;
@@ -19,13 +24,13 @@ static int Lufia2DecompRunBattleActionResultFill(Interp816 *registers, CpuState 
     if (cart->romSize < start + 7u ||
         memcmp(cart->rom + start, "\x9f\x0c\xf6\x7f\xca\x10\xf9", 7u))
         return 0;
-    NativeSpanState span = {BufferSpanCycleBudget(cpu, s_lle_master_deadline), step_budget, 0, 0, 0, 0};
+    NativeSpanState span = {BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline), step_budget, 0, 0, 0, 0};
     if (delta == 4u) goto previous_byte;
     if (delta == 5u) goto repeat_fill;
 store_byte:
     {
         const uint32_t address = 0x7ff60cu + registers->x;
-        if (!NativeSpanCanStep(&span, cpu, 5u) || !Lufia2DecompIsWramByte(address))
+        if (!NativeSpanStepAllowed(&span, cpu, 5u, *lufia2_native_span_timing.deadline) || !Lufia2DecompIsWramByte(address))
             goto finished;
         Lufia2SpanFetch(registers, first, 4u, span.instructions != 0u);
         registers->write(registers->mem, address, (uint8_t)registers->a);
@@ -33,7 +38,7 @@ store_byte:
         NativeSpanSyncProgress(&span, cpu, &dynamic_epoch, &write_epoch);
     }
 previous_byte:
-    if (!NativeSpanCanStep(&span, cpu, 2u)) goto finished;
+    if (!NativeSpanStepAllowed(&span, cpu, 2u, *lufia2_native_span_timing.deadline)) goto finished;
     Lufia2SpanFetch(registers, first + 4u, 1u, span.instructions != 0u);
     Lufia2DecompApplyOperand(registers, 0xa2u, (uint16_t)(registers->x - 1u), false);
     NativeSpanStep(&span, registers, cpu, 2u, (uint16_t)(first + 5u));
@@ -41,7 +46,7 @@ repeat_fill:
     {
         const bool repeat = !registers->n;
         const unsigned cycles = repeat ? 3u : 2u;
-        if (!NativeSpanCanStep(&span, cpu, cycles)) goto finished;
+        if (!NativeSpanStepAllowed(&span, cpu, cycles, *lufia2_native_span_timing.deadline)) goto finished;
         Lufia2SpanFetch(registers, first + 5u, 2u, span.instructions != 0u);
         NativeSpanStep(&span, registers, cpu, cycles, (uint16_t)(first + (repeat ? 0u : 7u)));
         if (repeat && ++span.slots < 8u) goto store_byte;
