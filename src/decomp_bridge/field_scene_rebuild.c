@@ -1,6 +1,7 @@
-#define LUFIA2_HAVE_DIRECT_SCENE_REBUILD_FLAGS 1
+#include "field_scene_boundaries.h"
+
 #include "lufia2/scene_rebuild.h"
-#include "buffer_span_bus.h"
+#include "native_span_support.h"
 
 enum { SCENE_REBUILD_MAX_SCAN = 8u };
 
@@ -116,7 +117,7 @@ static void SceneRebuildWrite(void *context, uint32_t address, uint8_t value) {
     bus->registers->write(bus->registers->mem, address, value);
 }
 
-static int Lufia2DecompRunSceneRebuildSpan(
+int Lufia2DecompRunSceneRebuildSpan(
     Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode) {
     static const struct {
         uint32_t pc;
@@ -142,7 +143,7 @@ static int Lufia2DecompRunSceneRebuildSpan(
           (registers->db >= 0x80u && registers->db < 0xc0u)))
         return 0;
     const Lufia2SceneRebuildPhase phase = operations[operation].phase;
-    const uint64_t budget = BufferSpanCycleBudget(cpu, s_lle_master_deadline);
+    const uint64_t budget = BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline);
     unsigned slots = 1u;
     if (phase == LUFIA2_SCENE_REBUILD_FIND_SPRITE) {
         if (registers->x >= 40u || budget < 25u)

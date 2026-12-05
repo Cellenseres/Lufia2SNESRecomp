@@ -2003,12 +2003,21 @@ function(lufia2_add_nmi_continuations target core_root)
                     string(APPEND _timing_suffix
                         "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/request_boundaries.inc\"\n")
                 endif()
+                if(_field_frame_boundaries OR _field_actor_boundaries)
+                    set(_field_boundary_source "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_scene_boundaries.c")
+                    list(APPEND _result "${_field_boundary_source}")
+                    foreach(_domain IN ITEMS frame actor)
+                        if(_field_${_domain}_boundaries)
+                            string(TOUPPER "${_domain}" _domain_upper)
+                            set_property(SOURCE "${_field_boundary_source}" APPEND PROPERTY COMPILE_DEFINITIONS
+                                "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_BUILD_FIELD_${_domain_upper}_BOUNDARIES=1>")
+                        endif()
+                    endforeach()
+                endif()
                 if(_field_frame_boundaries)
                     string(APPEND _native_opcode "        if (!_cyc)\n            _cyc = Lufia2DecompRunFieldFrameBoundary(&in, pc_before, op);\n")
                     string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunFieldFrameBoundary(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_frame_boundaries.inc\"\n")
+                        "#include \"decomp_bridge/field_scene_boundaries.h\"\n")
                 endif()
                 if(_music_cache_spans)
                     string(APPEND _native_opcode "        if (!_cyc && !n_stop && (!yield_pc || auto_quiescent) &&\n            (!g_snes || (!g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&\n             (!g_snes->nmiEnabled || s_lle_master_deadline))))\n            _cyc = Lufia2DecompRunMusicCacheSpan(&in, cpu, pc_before, op);\n")
@@ -2073,9 +2082,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 if(_field_actor_boundaries)
                     string(APPEND _native_opcode "        if (!_cyc)\n            _cyc = Lufia2DecompRunFieldActorBoundary(&in, pc_before, op);\n")
                     string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunFieldActorBoundary(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_actor_boundaries.inc\"\n")
+                        "#include \"decomp_bridge/field_scene_boundaries.h\"\n")
                 endif()
                 if(_menu_buffer_spans)
                     string(APPEND _native_opcode "        if (!_cyc && !n_stop && (!yield_pc || auto_quiescent))\n            _cyc = Lufia2DecompRunMenuBufferSpan(&in, cpu, pc_before, op);\n")
@@ -2135,9 +2142,8 @@ function(lufia2_add_nmi_continuations target core_root)
                 if(_scene_rebuild_spans)
                     string(APPEND _native_opcode "        if (!_cyc && !n_stop && (!yield_pc || auto_quiescent))\n            _cyc = Lufia2DecompRunSceneRebuildSpan(&in, cpu, pc_before, op);\n")
                     string(PREPEND _text
-                        "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2DecompRunSceneRebuildSpan(Interp816 *, CpuState *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/scene_rebuild_spans.inc\"\n")
+                        "#define LUFIA2_HAVE_DIRECT_SCENE_REBUILD_FLAGS 1\n#include \"decomp_bridge/field_scene_boundaries.h\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_scene_rebuild.c")
                 endif()
                 if(_manifest_calls)
                     list(APPEND _result
