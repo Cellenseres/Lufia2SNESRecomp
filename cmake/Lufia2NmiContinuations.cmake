@@ -5132,7 +5132,9 @@ function(lufia2_add_nmi_continuations target core_root)
                     "#include <stdint.h>\n#include \"decomp_bridge/frame_returns.h\"\nstatic int s_frame_return_auto_quiescent;\nstatic int s_frame_return_batch_allowed;\nstatic unsigned s_frame_return_poll_opcode_budget;\nstatic int s_frame_return_interrupt_blocked = 1;\nstatic void Lufia2DecompFrameReturnContinue(long *, int, uint64_t *, uint64_t *);\n")
                 string(APPEND _timing_suffix
                     "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/frame_return_cycles.inc\"\n")
-                list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_frame_poll_idle.c")
+                list(APPEND _result
+                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/certified_frame_clock.c"
+                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_frame_poll_idle.c")
                 if(_native_fade_wait)
                     string(APPEND _timing_suffix "\n#define LUFIA2_HAVE_NATIVE_FADE_WAIT 1\n")
                 endif()

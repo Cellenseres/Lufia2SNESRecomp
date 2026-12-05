@@ -3,6 +3,7 @@
 
 #include <limits.h>
 #include "common_cpu_infra.h"
+#include "common_rtl.h"
 #include "cpu_state.h"
 #include "frame_returns.h"
 #include "lufia2/decomp.h"
@@ -37,6 +38,11 @@ static inline bool Lufia2RuntimeRefreshAligned(const CpuState *cpu) {
     uint64_t phase, clock;
     snes_refresh_state_get(&phase, &clock);
     return phase < LUFIA2_SCANLINE_CLOCKS && (!clock || clock == cpu->master_cycles);
+}
+
+static inline bool Lufia2RuntimePlainCartUsesApuFlushEdges(void) {
+    return rtl_apu_extended_frame_timing() ||
+        !interp_bridge_use_absolute_apu_timeline(rtl_apu_frame_timeline_active(), false, false);
 }
 
 typedef struct Lufia2TimedOpcode {

@@ -93,11 +93,6 @@ void Lufia2DecompFramePollProbe(const CpuState *cpu, uint32_t entry) {
 }
 
 #if defined(LUFIA2_FRAME_POLL_BEAM_CLOCKS)
-static bool FramePollApuFlushEdgesEnabled(void) {
-    return rtl_apu_extended_frame_timing() ||
-        !interp_bridge_use_absolute_apu_timeline(rtl_apu_frame_timeline_active(), false, false);
-}
-
 static bool FramePollCpuReady(const CpuState *cpu, uint32_t entry) {
     return !(cpu != &g_cpu || !Lufia2DecompFramePollIsCounterPair(entry) ||
         !Lufia2DecompFramePollBatchSupported(entry) ||
@@ -176,7 +171,7 @@ static bool FramePollClockedEdges(CpuState *cpu, uint32_t entry) {
         /* Auto-pad's start-of-vblank latch occurs before the first walk. */
         if (g_snes->autoJoyRead && g_snes->vPos == 225u && !g_snes->hPos)
             chunk = 1u;
-        if (FramePollApuFlushEdgesEnabled()) {
+        if (Lufia2RuntimePlainCartUsesApuFlushEdges()) {
             const uint64_t threshold = lufia2_frame_poll_idle_runtime.apu_flush_threshold();
             const uint64_t need = threshold > *lufia2_frame_poll_idle_runtime.apu_pending_master ?
                 threshold - *lufia2_frame_poll_idle_runtime.apu_pending_master : 0u;
@@ -238,7 +233,7 @@ bool Lufia2DecompFramePollTryIdle(CpuState *cpu, uint32_t entry) {
     const uint64_t deadline_room = deadline - cpu->master_cycles - 128u;
     if (deadline_room < room) room = deadline_room;
     uint64_t bulk_room = room;
-    if (FramePollApuFlushEdgesEnabled()) {
+    if (Lufia2RuntimePlainCartUsesApuFlushEdges()) {
         const uint64_t threshold = lufia2_frame_poll_idle_runtime.apu_flush_threshold();
         bulk_room = *lufia2_frame_poll_idle_runtime.apu_pending_master >= threshold ? 0u :
             threshold - *lufia2_frame_poll_idle_runtime.apu_pending_master;
@@ -275,7 +270,7 @@ bool Lufia2DecompFramePollTryIdle(CpuState *cpu, uint32_t entry) {
              * triggers an APU flush, with that opcode's bus/epoch latches.
              * Requery after a flush: transport backpressure may change the
              * host's flush threshold without changing guest execution. */
-            if (FramePollApuFlushEdgesEnabled()) {
+            if (Lufia2RuntimePlainCartUsesApuFlushEdges()) {
                 const uint64_t threshold = lufia2_frame_poll_idle_runtime.apu_flush_threshold();
                 const uint64_t need = threshold > *lufia2_frame_poll_idle_runtime.apu_pending_master ?
                     threshold - *lufia2_frame_poll_idle_runtime.apu_pending_master : 0u;
