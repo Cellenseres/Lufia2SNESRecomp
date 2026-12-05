@@ -5,13 +5,25 @@
 #include "direct_rom_tail.h"
 #include "native_rom_control.h"
 
+static bool BattleTargetFrameStackSupported(const CpuState *cpu, uint16_t stack) {
+    if (stack == 0x1fd4u || stack == 0x1fd8u)
+        return true;
+    if (stack != 0x1fd7u)
+        return false;
+    const uint8_t *saved = cpu->ram + stack + 1u;
+    const uint16_t caller = saved[0] | (uint16_t)saved[1] << 8;
+    return (caller == 0xce2bu || caller == 0xcfccu) &&
+        saved[2] == 3u && !saved[3] && saved[4] == 0xbfu && saved[5] == 0xcau &&
+        !lufia2_direct_continuation_runtime.owner_crossed(stack + 6u);
+}
+
 bool Lufia2ResumeBattleTargetFrame(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     const BattleTargetFrameHost *host) {
     const uint16_t stack = cpu->S;
     const long cap = lufia2_direct_continuation_runtime.step_cap();
     if (!cpu->ram || cpu->PB != 0x81u || cpu->DB != 0x97u ||
-        (stack != 0x1fd4u && stack != 0x1fd8u) || cpu->D || cpu->_flag_D ||
+        !BattleTargetFrameStackSupported(cpu, stack) || cpu->D || cpu->_flag_D ||
         !cpu->m_flag || cpu->x_flag)
         return false;
 
