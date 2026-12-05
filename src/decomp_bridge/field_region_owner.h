@@ -26,13 +26,13 @@ bool Lufia2DecompFieldRegionCanResume(CpuState *cpu, uint32_t entry);
 RecompReturn Lufia2DecompFieldRegionResume(
     CpuState *cpu, uint32_t entry, uint32_t *next_pc);
 
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME)
 typedef enum FieldRegionOwnerFlow {
     FIELD_REGION_OWNER_DECLINED,
     FIELD_REGION_OWNER_CONTINUE,
     FIELD_REGION_OWNER_FINISHED,
 } FieldRegionOwnerFlow;
 
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_OWNER_RUNTIME)
 FieldRegionOwnerFlow RunNativeFieldRegionOwner(CpuState *, uint32_t *,
     long *, long, uint64_t *, uint64_t *, bool, bool, int *);
 #endif
