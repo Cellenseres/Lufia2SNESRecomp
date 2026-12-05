@@ -2027,11 +2027,9 @@ function(lufia2_add_nmi_continuations target core_root)
                         "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/music_cache_spans.inc\"\n")
                 endif()
                 if(_session_actor_spans)
-                    string(APPEND _native_opcode "        if (!_cyc && !n_stop && (!yield_pc || auto_quiescent))\n            _cyc = Lufia2DecompRunSessionActorSpan(&in, cpu, pc_before, op);\n")
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2DecompRunSessionActorSpan(Interp816 *, CpuState *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/session_actor_spans.inc\"\n")
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/session_actor_spans.c")
+                    string(APPEND _native_opcode "        if (!_cyc && !n_stop && (!yield_pc || auto_quiescent))\n            _cyc = Lufia2DecompRunSessionActorSpan(&in, cpu, pc_before, op, s_lle_master_deadline);\n")
+                    string(PREPEND _text "#include \"decomp_bridge/session_actor_runtime.h\"\n")
                 endif()
                 if(_battle_effect_command_steps OR _battle_effect_frame_steps)
                     string(APPEND _native_opcode
@@ -2073,11 +2071,9 @@ function(lufia2_add_nmi_continuations target core_root)
                         "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/command_tile_call.inc\"\n")
                 endif()
                 if(_actor_slot_calls)
+                    list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_slot_call_spans.c")
                     string(APPEND _native_opcode "        if (!_cyc && (pc_before & 0xffff00u) == 0x83bb00u && (op == 0x20u || op == 0x80u || op == 0x6bu))\n            _cyc = Lufia2DecompRunActorSlotCall(&in, pc_before, op);\n")
-                    string(PREPEND _text
-                        "#include \"interp816.h\"\nstatic int Lufia2DecompRunActorSlotCall(Interp816 *, uint32_t, uint8_t);\n")
-                    string(APPEND _timing_suffix
-                        "\n#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_slot_calls.inc\"\n")
+                    string(PREPEND _text "#include \"decomp_bridge/session_actor_runtime.h\"\n")
                 endif()
                 if(_field_actor_boundaries)
                     string(APPEND _native_opcode "        if (!_cyc && Lufia2IsFieldActorBoundaryPage(pc_before))\n            _cyc = Lufia2DecompRunFieldActorBoundary(&in, pc_before, op);\n")
@@ -2284,16 +2280,15 @@ function(lufia2_add_nmi_continuations target core_root)
                         "            if (bounce_ok && has_body && !Lufia2DecompNeedsTimedCall(pc_before, target, &in)) {"
                         _text "${_text}")
                     string(PREPEND _text
-                        "#include \"interp816.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE 1\n#include \"decomp_bridge/render_prep.h\"\n#include \"decomp_bridge/inventory_span_dispatch.h\"\n#include \"decomp_bridge/menu_buffer_operations.h\"\n#include \"decomp_bridge/spell_record_spans.h\"\n")
+                        "#include \"interp816.h\"\n#define LUFIA2_HAVE_DIRECT_NMI_BATTLE_MESSAGE 1\n#include \"decomp_bridge/render_prep.h\"\n#include \"decomp_bridge/inventory_span_dispatch.h\"\n#include \"decomp_bridge/menu_buffer_operations.h\"\n#include \"decomp_bridge/sprite_slot_operations.h\"\n#include \"decomp_bridge/spell_record_spans.h\"\n")
                     list(APPEND _result
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/inventory_span_dispatch.c"
-                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_buffer_operations.c")
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_buffer_operations.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/sprite_slot_operations.c")
                     string(APPEND _timing_suffix
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/effect_slot_cursor_opcode.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/sprite_oam_rotate_span.inc\"\n"
-                        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/sprite_slot_scan_span.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/rom_wram_move_span.inc\"\n"
-                        "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/actor_menu_clear_span.inc\"\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/world_menu_idle_span.inc\"\n"
                         "#define LUFIA2_HAVE_NATIVE_MENU_BUTTON_SPANS 1\n"
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_status_icon_span.inc\"\n"
@@ -2312,7 +2307,7 @@ function(lufia2_add_nmi_continuations target core_root)
                             "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2RunNativeContinuation(Interp816 *, CpuState *, uint32_t, uint64_t, uint64_t, bool, unsigned, long *);\nstatic bool Lufia2FindNativeOpcode(const CpuState *, uint32_t, uint8_t *);\nint Lufia2RunCompiledInstruction(Interp816 *, uint8_t);\n")
                     endif()
                     string(PREPEND _text
-                        "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *, CpuState *, uint32_t, uint8_t, bool);\ntypedef struct SpriteSlotScanResult {\n    unsigned cycles;\n    unsigned instructions;\n    bool progress;\n} SpriteSlotScanResult;\n\nstatic SpriteSlotScanResult Lufia2DecompRunSpriteSlotScan(Interp816 *, CpuState *, uint32_t, uint8_t, unsigned, bool, uint64_t);\nstatic int Lufia2DecompRunSpriteSlotAdvance(Interp816 *, CpuState *, uint32_t, uint8_t);\nstatic int Lufia2DecompRunBackwardByteCopy(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);\nstatic int Lufia2DecompRunBattleStatusIcon(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);\nstatic int Lufia2DecompRunWorldMenuIdle(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);\nstatic int Lufia2DecompRunActorMenuClear(Interp816 *, CpuState *, uint32_t, uint8_t);\nstatic int Lufia2DecompRunForwardBlockMove(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long, long *);\nstatic int Lufia2DecompRunMenuMark(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, unsigned, long *);\nstatic int Lufia2DecompRunBattleActionResultFill(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, unsigned, long *);\nstatic int Lufia2DecompRunMenuCursorCorrect(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, unsigned, long *);\nstatic int Lufia2DecompRunBank82Span(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, unsigned, long *);\n")
+                        "#include \"interp816.h\"\n#include \"cpu_state.h\"\nstatic int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *, CpuState *, uint32_t, uint8_t, bool);\nstatic int Lufia2DecompRunBackwardByteCopy(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);\nstatic int Lufia2DecompRunBattleStatusIcon(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);\nstatic int Lufia2DecompRunWorldMenuIdle(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long *);\nstatic int Lufia2DecompRunForwardBlockMove(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, long, long *);\nstatic int Lufia2DecompRunMenuMark(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, unsigned, long *);\nstatic int Lufia2DecompRunBattleActionResultFill(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, unsigned, long *);\nstatic int Lufia2DecompRunMenuCursorCorrect(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, unsigned, long *);\nstatic int Lufia2DecompRunBank82Span(Interp816 *, CpuState *, uint32_t, uint8_t, uint64_t, uint64_t, unsigned, long *);\n")
                     string(APPEND _native_opcode
                         "        if (!_cyc && (pc_before >> 16) == 0x85u && ((pc_before >= 0x85ae74u && pc_before <= 0x85ae92u) || pc_before == 0x85ae68u || pc_before == 0x85ade1u || pc_before == 0x85ae94u || pc_before == 0x85aeb0u || pc_before == 0x85a76du) && !n_stop &&\n"
                         "            !trace && !dtrace && !wlog_state_sync && !s_interp_pctrace &&\n"

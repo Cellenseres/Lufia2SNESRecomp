@@ -1,4 +1,7 @@
+#include "session_actor_runtime.h"
+
 #include "lufia2/session_actors.h"
+
 #include "buffer_span_bus.h"
 
 typedef struct SessionActorBus {
@@ -118,8 +121,8 @@ static unsigned SessionActorPresentation(
     return cycles;
 }
 
-static int Lufia2DecompRunSessionActorSpan(
-    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode) {
+int Lufia2DecompRunSessionActorSpan(
+    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode, uint64_t deadline) {
     static const struct {
         uint32_t pc;
         uint32_t finish;
@@ -137,7 +140,7 @@ static int Lufia2DecompRunSessionActorSpan(
         opcode != operations[operation].opcode || registers->pc != (uint16_t)pc ||
         registers->k != 0x83u || registers->e || !registers->mf ||
         registers->waiting || registers->stopped || registers->nmiWanted || registers->irqWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) < operations[operation].maximum_cycles)
+        BufferSpanCycleBudget(cpu, deadline) < operations[operation].maximum_cycles)
         return 0;
     const bool reserved = operation == 2u;
     if (operation && !SessionActorRecordRam(registers, reserved))

@@ -1,4 +1,11 @@
+#include "session_actor_runtime.h"
+
 #include "lufia2/actor.h"
+
+#include "native_span_bus.h"
+#include "snes/snes.h"
+
+extern Snes *g_snes;
 
 extern uint32_t g_interp816_cur_pc;
 
@@ -12,7 +19,7 @@ static uint8_t ActorSlotPullReturnByte(Interp816 *registers) {
     return registers->read(registers->mem, registers->sp);
 }
 
-static int Lufia2DecompRunActorSlotCall(
+int Lufia2DecompRunActorSlotCall(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
 #if defined(SNES_COSIM) || (defined(SNESRECOMP_REVERSE_DEBUG) && SNESRECOMP_REVERSE_DEBUG)
     return 0;
