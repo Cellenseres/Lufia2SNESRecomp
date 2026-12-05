@@ -285,6 +285,10 @@ bool Lufia2ResumeBattleActorScheduler(const BattleEffectSchedulerHost *host, Cpu
             Lufia2ResumeBattleActorCommands(host->actors, cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
     }
+    if (*pc == 0x81a1ffu &&
+        Lufia2ResumeBattleActorRandomParameter(cpu, pc, steps, timing->step_cap(),
+            write_epoch, dynamic_epoch, result))
+        return true;
     if ((*pc == 0x81a0f4u || (*pc >= 0x81a69au && *pc <= 0x81a770u)) &&
         Lufia2ResumeBattleActorMotion(host->actors, cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;

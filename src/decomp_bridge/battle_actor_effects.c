@@ -95,6 +95,45 @@ bool Lufia2ResumeBattleActorMotion(const BattleActorEffectsHost *host, CpuState 
         host->timed_multiply);
 }
 
+bool Lufia2ResumeBattleActorRandomParameter(CpuState *cpu, uint32_t *pc,
+    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x81a1ffu || !cpu->ram || cpu->PB != 0x81u || cpu->DB != 0x81u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        stack < 0x1f03u || stack > 0x1ffbu || timing->owner_crossed(stack + 2u) ||
+        !BattleActorScriptCallerMatches(cpu->ram, stack))
+        return false;
+
+    for (;;) {
+        const uint32_t site = *pc;
+        const bool command = site >= 0x81a1ffu && site <= 0x81a25eu;
+        const bool random = site >= 0x808299u && site <= 0x8082c6u;
+        const bool refill = site >= 0x80832du && site <= 0x80834bu;
+        if ((!command && !random && !refill) || cpu->S > stack || cpu->S < stack - 11u ||
+            (random && (cpu->S > stack - 3u ||
+             Lufia2DecompStackLongReturn(cpu->ram + stack - 2u) != 0x81a218u)) ||
+            (refill && (cpu->S != stack - 11u ||
+             (cpu->ram[stack - 10u] | (uint16_t)cpu->ram[stack - 9u] << 8) != 0x82acu)) ||
+            !timing->boundary_ready(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers;
+        uint8_t opcode;
+        if (!timing->read_accounted_opcode(cpu, site, &registers, &opcode) ||
+            (opcode == 0x22u && (site != 0x81a215u || cpu->S != stack)) ||
+            (opcode == 0x20u && (site != 0x8082aau || cpu->S != stack - 9u)) ||
+            (opcode == 0x60u && (timing->owner_crossed(cpu->S + 2u) ||
+             (!refill && ((site != 0x81a242u && site != 0x81a25eu) || cpu->S != stack)))) ||
+            (opcode == 0x6bu && (site != 0x8082c6u || cpu->S != stack - 3u ||
+             timing->owner_crossed(cpu->S + 3u))) || opcode == 0xfcu || opcode == 0x40u)
+            return false;
+        timing->run_accounted_span(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, NULL);
+        if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+}
+
 uint32_t Lufia2BattleActorLeafReturnSite(uint32_t entry) {
     if (entry >= 0x81a605u && entry <= 0x81a655u && (entry - 0x81a605u) % 10u == 0u)
         return entry + 9u;
@@ -220,6 +259,12 @@ bool Lufia2ResumeBattleActorCommands(const BattleActorEffectsHost *host, CpuStat
         }
         if (*pc == 0x81a12au) {
             if (Lufia2ResumeBattleActorPackedDraw(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if (*pc == 0x818b18u)
+                continue;
+        }
+        if (*pc == 0x81a1ffu) {
+            if (Lufia2ResumeBattleActorRandomParameter(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;
             if (*pc == 0x818b18u)
                 continue;
