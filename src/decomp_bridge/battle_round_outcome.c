@@ -67,7 +67,7 @@ static bool DirectBattleVictoryMusicSite(uint32_t site) {
 }
 
 static bool ContinueDirectBattleVictoryMusic(const BattleResultHost *host, CpuState *cpu, uint32_t *pc, long *steps,
-    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result, uint16_t presentation_stack) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     static const struct { uint32_t site, target; uint8_t frame_size; } calls[] = {
         {0x80940eu, 0x8099fdu, 2u}, {0x809411u, 0x809a0au, 2u},
@@ -76,15 +76,16 @@ static bool ContinueDirectBattleVictoryMusic(const BattleResultHost *host, CpuSt
         {0x809514u, 0x809911u, 3u}, {0x80951au, 0x8099fdu, 2u},
         {0x80951du, 0x809a0au, 2u}, {0x8099aeu, 0x809a0au, 2u},
     };
-    if (*pc != 0x809a0fu || cpu->S != 0x1fc8u || cpu->PB != 0x80u ||
+    const uint16_t sound_stack = presentation_stack - 22u;
+    if (*pc != 0x809a0fu || cpu->S != sound_stack || cpu->PB != 0x80u ||
         cpu->DB != 0x80u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
-        cpu->ram[0x1fcau] != 0x36u || cpu->ram[0x1fcbu] != 0x95u ||
-        Lufia2DecompStackLongReturn(cpu->ram + 0x1fcfu) != 0x809424u ||
-        Lufia2DecompStackLongReturn(cpu->ram + 0x1fdcu) != 0x818903u)
+        cpu->ram[sound_stack + 2u] != 0x36u || cpu->ram[sound_stack + 3u] != 0x95u ||
+        Lufia2DecompStackLongReturn(cpu->ram + sound_stack + 7u) != 0x809424u ||
+        Lufia2DecompStackLongReturn(cpu->ram + presentation_stack - 2u) != 0x818903u)
         return false;
     while (DirectBattleVictoryMusicSite(*pc)) {
         const uint32_t site = *pc;
-        if (cpu->PB != 0x80u || cpu->S < 0x1fb0u || cpu->S > 0x1fdbu)
+        if (cpu->PB != 0x80u || cpu->S < sound_stack - 24u || cpu->S > presentation_stack - 3u)
             return false;
         if (timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch,
                 host->sound_hook_owned)) {
@@ -118,13 +119,13 @@ static bool ContinueDirectBattleVictoryMusic(const BattleResultHost *host, CpuSt
         }
         if (opcode == 0x60u || opcode == 0x6bu) {
             const unsigned size = opcode == 0x60u ? 2u : 3u;
-            if (cpu->S + size > 0x1fdeu || timing->owner_crossed(cpu->S + size))
+            if (cpu->S + size > presentation_stack || timing->owner_crossed(cpu->S + size))
                 return false;
             const uint8_t *saved = cpu->ram + cpu->S + 1u;
             const uint32_t bank = opcode == 0x60u ? 0x800000u : (uint32_t)saved[2] << 16;
             const uint32_t landing = bank | (uint16_t)((saved[0] | (uint16_t)saved[1] << 8) + 1u);
             if (!DirectBattleVictoryMusicSite(landing) &&
-                !(landing == 0x818904u && cpu->S == 0x1fdbu))
+                !(landing == 0x818904u && cpu->S == presentation_stack - 3u))
                 return false;
         }
         DirectAccountedSpan span = NULL;
@@ -172,12 +173,17 @@ bool Lufia2ResumeBattleRoundOutcome(const BattleResultHost *host, CpuState *cpu,
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
     const long cap = timing->step_cap();
-    if (*pc != 0x81b0bbu || !cpu->ram || stack != 0x1fd0u ||
-        cpu->PB != 0x81u || cpu->DB != 0x97u || !cpu->m_flag || cpu->x_flag ||
-        cpu->D || cpu->_flag_D ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x81b088u ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 4u) != 0x81a966u)
+    if (*pc != 0x81b0bbu || !cpu->ram || (stack != 0x1fd0u && stack != 0x1fd3u && stack != 0x1fd4u) ||
+        cpu->PB != 0x81u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x81b088u)
         return false;
+    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 4u);
+    if (stack == 0x1fd0u) {
+        if (cpu->DB != 0x97u || caller != 0x81a966u)
+            return false;
+    } else if (!Lufia2BattlePresentationFrameMatches(cpu)) {
+        return false;
+    }
     const DirectFieldCallFlow outcome = timing->run_call(cpu, pc, 0x8593b7u, 3u,
         steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
     if (outcome == DIRECT_FIELD_CALL_NEXT && *pc == 0x81b0bfu)
@@ -188,7 +194,8 @@ bool Lufia2ResumeBattleRoundOutcome(const BattleResultHost *host, CpuState *cpu,
         return false;
     if (ContinueDirectBattleResultSetup(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
-    if (*pc != 0x8188fau || cpu->S != 0x1fdeu || cpu->DB != 0x81u)
+    const uint16_t presentation_stack = stack + 14u;
+    if (*pc != 0x8188fau || cpu->S != presentation_stack || cpu->DB != 0x81u)
         return false;
     const DirectFieldCallFlow transition = timing->run_call(cpu, pc, 0x85e7bcu, 3u,
         steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
@@ -196,11 +203,11 @@ bool Lufia2ResumeBattleRoundOutcome(const BattleResultHost *host, CpuState *cpu,
         cpu->PB = 0x81u;
     if (transition == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
         return true;
-    if (transition != DIRECT_FIELD_CALL_NEXT || *pc != 0x8188feu || cpu->S != 0x1fdeu)
+    if (transition != DIRECT_FIELD_CALL_NEXT || *pc != 0x8188feu || cpu->S != presentation_stack)
         return false;
     if (ContinueDirectBattleResultSetup(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
         return true;
-    if (*pc != 0x818900u || cpu->S != 0x1fdeu)
+    if (*pc != 0x818900u || cpu->S != presentation_stack)
         return false;
     const DirectFieldCallFlow music = timing->run_call(cpu, pc, 0x8093feu, 3u,
         steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
@@ -209,22 +216,23 @@ bool Lufia2ResumeBattleRoundOutcome(const BattleResultHost *host, CpuState *cpu,
     if (music == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
         return true;
     if (music == DIRECT_FIELD_CALL_HANDOFF &&
-        ContinueDirectBattleVictoryMusic(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        ContinueDirectBattleVictoryMusic(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, presentation_stack))
         return true;
-    if (*pc != 0x818904u || cpu->S != 0x1fdeu)
+    if (*pc != 0x818904u || cpu->S != presentation_stack)
         return false;
     const DirectFieldCallFlow results = timing->run_call(cpu, pc, 0x81d9e1u, 2u,
         steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
     if (results == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
         return true;
-    if (results != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x81d9e1u || cpu->S != 0x1fdcu ||
-        cpu->PB != 0x81u || cpu->DB != 0x81u || cpu->ram[0x1fddu] != 0x06u ||
-        cpu->ram[0x1fdeu] != 0x89u)
+    if (results != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x81d9e1u || cpu->S != presentation_stack - 2u ||
+        cpu->PB != 0x81u || cpu->DB != 0x81u || cpu->ram[presentation_stack - 1u] != 0x06u ||
+        cpu->ram[presentation_stack] != 0x89u)
         return false;
     if (timing->run_instructions(cpu, pc, steps, cap,
             write_epoch, dynamic_epoch, result, 0x81d9e1u, 0x81d9f4u))
         return true;
-    return *pc == 0x81d9f4u && cpu->S == 0x1fdbu &&
+    return *pc == 0x81d9f4u && cpu->S == presentation_stack - 3u &&
         ResumeDirectBattleActionFinishWait(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
