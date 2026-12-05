@@ -5240,6 +5240,7 @@ static uint32_t s_frame_paired_return_pc = UINT32_MAX;
                     set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_frame_poll_idle.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_wait_runner.c"
                         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_dma_timing.c"
+                        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_opcode_window.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS SNESRECOMP_PLATFORM_BEAM_HOLD_QUERY=1)
                 endif()
                 if("LUFIA2_HAVE_NATIVE_FIELD_MAP_CLOCK=1" IN_LIST _definitions OR
