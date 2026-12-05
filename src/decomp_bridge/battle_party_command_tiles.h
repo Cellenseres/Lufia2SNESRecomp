@@ -15,6 +15,7 @@ typedef struct PartyCommandTileHost {
     BattleDisplayChild first_upload;
     int (*second_upload_call)(Interp816 *, uint32_t, uint8_t);
     BattleDisplayChild resume_second_queue;
+    BattleDisplayChild queue_rows;
 } PartyCommandTileHost;
 
 bool Lufia2RunPartyCommandTileStart(CpuState *cpu, uint32_t *pc, long *steps, long cap,

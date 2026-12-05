@@ -101,9 +101,72 @@ static bool RunSelectedPartyCommandTile(CpuState *cpu, uint32_t *pc, long *steps
     return RunPartyTileSetup(&setup, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, 0u);
 }
 
+static bool RunPartyCommandQueue(const PartyCommandTileHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (host->queue_rows)
+        return host->queue_rows(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    return !timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, host->queue_owned) &&
+        host->queue_search(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+}
+
+static bool ResumeSelectedPartyCommandTile(const PartyCommandTileHost *host, CpuState *cpu,
+    uint32_t *pc, long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint32_t selected_tile = 0x0081ccd8u;
+    if (*pc != selected_tile || cpu->PB != 0x81u || cpu->DB != 0x97u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    const DirectFieldCallFlow drawn = timing->run_call(cpu, pc, 0x81be58u, 2u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+    if (drawn == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    const uint32_t refresh = 0x0081ccdbu;
+    if (drawn != DIRECT_FIELD_CALL_NEXT || *pc != refresh || cpu->PB != 0x81u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    const DirectFieldCallFlow refreshed = timing->run_call(cpu, pc, 0x859dd4u, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+    if (refreshed == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (!host->queue_return)
+        return false;
+    const uint32_t queue = 0x0085ecdbu;
+    if (refreshed == DIRECT_FIELD_CALL_HANDOFF && *pc == queue &&
+        RunPartyCommandQueue(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+    host->queue_return(cpu, pc, steps, cap, write_epoch, dynamic_epoch);
+    const uint32_t first_upload = 0x00859ddau;
+    if (host->first_upload && *pc == first_upload && !timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch,
+            host->turn_display_owned)) {
+        if (host->first_upload(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+    }
+    const uint32_t second_upload = 0x00859decu;
+    if (host->second_upload_call && *pc == second_upload && cpu->PB == 0x85u &&
+        (cpu->DB == 0x97u || cpu->DB == 0x7eu) &&
+        !cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D) {
+        const DirectFieldCallFlow queued = timing->run_call(cpu, pc, 0x0085ecdbu, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, host->second_upload_call);
+        if (queued == DIRECT_FIELD_CALL_FINISHED)
+            return true;
+        if (queued == DIRECT_FIELD_CALL_HANDOFF && *pc == queue &&
+            RunPartyCommandQueue(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+        if (host->resume_second_queue(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+            return true;
+    }
+    return timing->finish_wait(cpu, *pc, *steps, cap, result);
+}
+
 bool Lufia2RunPartyCommandTileLoop(const PartyCommandTileHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    if (*pc == 0x81ccd8u && cpu->ram && cpu->S == 0x1fdbu &&
+        cpu->ram[cpu->S + 1u] == 0xbfu && cpu->ram[cpu->S + 2u] == 0xcau &&
+        !timing->owner_crossed(cpu->S + 2u))
+        return ResumeSelectedPartyCommandTile(host, cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result);
     const uint32_t site = 0x81ccafu;
     for (unsigned draw_slot = 0u; draw_slot < 5u; ++draw_slot) {
         if (*pc != site || cpu->PB != 0x81u || cpu->DB != 0x97u || !cpu->ram ||
@@ -151,54 +214,8 @@ bool Lufia2RunPartyCommandTileLoop(const PartyCommandTileHost *host, CpuState *c
         if (*pc == 0x0081ccb5u) {
             if (RunSelectedPartyCommandTile(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;
-            const uint32_t selected_tile = 0x0081ccd8u;
-            if (*pc != selected_tile || cpu->PB != 0x81u || cpu->DB != 0x97u ||
-                !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
-                return false;
-            const DirectFieldCallFlow drawn = timing->run_call(cpu, pc, 0x81be58u, 2u,
-                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
-            if (drawn == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
-                return true;
-            const uint32_t refresh = 0x0081ccdbu;
-            if (drawn != DIRECT_FIELD_CALL_NEXT || *pc != refresh || cpu->PB != 0x81u ||
-                !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
-                return false;
-            const DirectFieldCallFlow refreshed = timing->run_call(cpu, pc, 0x859dd4u, 3u,
-                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
-            if (refreshed == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
-                return true;
-            if (!host->queue_return)
-                return false;
-            const uint32_t queue = 0x0085ecdbu;
-            if (refreshed == DIRECT_FIELD_CALL_HANDOFF && *pc == queue &&
-                !timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, host->queue_owned)) {
-                if (host->queue_search(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-                    return true;
-            }
-            host->queue_return(cpu, pc, steps, cap, write_epoch, dynamic_epoch);
-            const uint32_t first_upload = 0x00859ddau;
-            if (host->first_upload && *pc == first_upload && !timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch,
-                    host->turn_display_owned)) {
-                if (host->first_upload(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-                    return true;
-            }
-            const uint32_t second_upload = 0x00859decu;
-            if (host->second_upload_call && *pc == second_upload && cpu->PB == 0x85u &&
-                (cpu->DB == 0x97u || cpu->DB == 0x7eu) &&
-                !cpu->m_flag && !cpu->x_flag && !cpu->D && !cpu->_flag_D) {
-                const DirectFieldCallFlow queued = timing->run_call(cpu, pc, 0x0085ecdbu, 3u,
-                    steps, cap, write_epoch, dynamic_epoch, result, host->second_upload_call);
-                if (queued == DIRECT_FIELD_CALL_FINISHED)
-                    return true;
-                if (queued == DIRECT_FIELD_CALL_HANDOFF && *pc == queue &&
-                    !timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, host->queue_owned) &&
-                    host->queue_search(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)) {
-                    return true;
-                }
-                if (host->resume_second_queue(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
-                    return true;
-            }
-            return timing->finish_wait(cpu, *pc, *steps, cap, result);
+            return ResumeSelectedPartyCommandTile(host, cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result);
         }
         if (*pc != 0x0081cc96u)
             return false;

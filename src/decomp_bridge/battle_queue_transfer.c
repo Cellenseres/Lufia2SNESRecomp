@@ -179,10 +179,15 @@ bool Lufia2ResumeSecondBattleQueue(const BattleQueueUploadHost *host, CpuState *
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
     if ((*pc != 0x85ecdeu && *pc != 0x85ece3u && *pc != 0x85ecefu) ||
-        !cpu->ram || (stack != 0x1fd2u && stack != 0x1fd6u) ||
+        !cpu->ram || (stack != 0x1fd2u && stack != 0x1fd5u && stack != 0x1fd6u) ||
         cpu->PB != 0x85u || (cpu->DB != 0x97u && cpu->DB != 0x7eu) ||
         cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
         Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x859defu)
+        return false;
+    if (stack == 0x1fd5u &&
+        (Lufia2DecompStackLongReturn(cpu->ram + stack + 4u) != 0x81ccdeu ||
+         cpu->ram[stack + 7u] != 0xbfu || cpu->ram[stack + 8u] != 0xcau ||
+         timing->owner_crossed(stack + 6u)))
         return false;
     const DirectFieldCallFlow queued = RunBattleUploadQueue(host->queue, cpu, pc, steps, cap,
         write_epoch, dynamic_epoch, result);

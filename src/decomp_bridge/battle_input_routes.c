@@ -78,15 +78,17 @@ static bool ResumeBattleResultRoute(const BattleInputRouteHost *host, CpuState *
     return false;
 }
 
-static bool ResumeBattlePartyTiles(const BattleInputRouteHost *host, CpuState *cpu, uint32_t *pc,
+static bool ResumeBattlePartyTilePass(const BattleInputRouteHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const long cap = timing->step_cap();
-    if (timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, host->tile_owned)) {
-        if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+    if (*pc != 0x81ccacu) {
+        if (timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, host->tile_owned)) {
+            if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+                return true;
+        } else if (Lufia2RunPartyCommandTileStart(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)) {
             return true;
-    } else if (Lufia2RunPartyCommandTileStart(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result)) {
-        return true;
+        }
     }
     if (!host->tile_loop || *pc != 0x81ccacu || cpu->PB != 0x81u || cpu->DB != 0x97u ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
@@ -98,6 +100,20 @@ static bool ResumeBattlePartyTiles(const BattleInputRouteHost *host, CpuState *c
     if (*pc == 0x81ccafu && timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, host->tile_owned))
         return timing->finish_wait(cpu, *pc, *steps, cap, result);
     return host->tile_loop(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+}
+
+static bool ResumeBattlePartyTiles(const BattleInputRouteHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    for (;;) {
+        const uint64_t start = cpu->master_cycles;
+        if (ResumeBattlePartyTilePass(host, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        if (*pc == 0x81ccd8u && host->tile_loop)
+            return host->tile_loop(cpu, pc, steps, lufia2_direct_continuation_runtime.step_cap(),
+                write_epoch, dynamic_epoch, result);
+        if ((*pc != 0x81cc93u && *pc != 0x81ccacu) || cpu->master_cycles <= start)
+            return false;
+    }
 }
 
 static BattleInputRouteFlow RouteResult(bool finished) {
@@ -127,6 +143,17 @@ BattleInputRouteFlow Lufia2RouteBattleInput(const BattleInputRouteHost *host, Cp
         /* fall through */
     case 0x81cc93u:
         return RouteResult(ResumeBattlePartyTiles(host, cpu, pc, steps, write_epoch, dynamic_epoch, result));
+    case 0x81ccacu: {
+        const uint16_t stack = cpu->S;
+        if (!cpu->ram || stack < 0x1f08u || stack > 0x1ffbu ||
+            timing->owner_crossed(stack + 2u) ||
+            cpu->ram[stack + 3u] != 0xbfu || cpu->ram[stack + 4u] != 0xcau)
+            return BATTLE_INPUT_ROUTE_CONTINUE;
+        const unsigned slot = cpu->ram[stack + 1u] | (unsigned)cpu->ram[stack + 2u] << 8;
+        if (!slot || slot > 15u || slot % 3u)
+            return BATTLE_INPUT_ROUTE_CONTINUE;
+        return RouteResult(ResumeBattlePartyTiles(host, cpu, pc, steps, write_epoch, dynamic_epoch, result));
+    }
     case 0x81dea2u:
         return RouteResult(ResumeBattleResultRoute(host, cpu, pc, steps, write_epoch, dynamic_epoch, result));
     default:

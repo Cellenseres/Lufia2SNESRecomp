@@ -17,6 +17,7 @@ typedef struct BattleSchedulerHost {
     BattleEffectSchedulerRoute resume_actor;
     BattleEffectSchedulerRoute resume_script;
     bool (*resume_target_text)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);
+    bool (*resume_party_tiles)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);
 } BattleSchedulerHost;
 
 static inline bool Lufia2BattleSchedulerEntry(uint32_t entry) {

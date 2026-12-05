@@ -636,15 +636,13 @@ static bool ResumeDirectBattleEffectCommand(CpuState *cpu, uint32_t *pc, long *s
 }
 #endif
 
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS)
-
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS)
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && \
     defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
 static bool RunDirectBattleQueueRows(CpuState *, uint32_t *, long *, long,
     uint64_t *, uint64_t *, int *);
 #endif
-#endif
+
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_EFFECT_FRAME_STEPS)
 
 static const BattleUploadRequestsHost battle_upload_requests = {
     .frame_return_owned = Lufia2BattleEffectReturnHookOwned,
@@ -765,6 +763,10 @@ static bool RunDirectPartyCommandTileLoop(CpuState *cpu, uint32_t *pc, long *ste
         .queue_owned = Lufia2DecompBattleQueueHookOwned,
         .queue_search = RunDirectBattleQueueSearch,
         .queue_return = Lufia2RunBattleQueueReturn,
+#if defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && \
+    defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
+        .queue_rows = RunDirectBattleQueueRows,
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_TURN_DISPLAY_STEPS)
         .turn_display_owned = Lufia2DecompTurnDisplayRegionHookOwned,
         .first_upload = Lufia2RunBattleFirstUpload,
@@ -1832,8 +1834,27 @@ static const BattleCommandContinuation battle_command_runtime = {
     !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "battle_scheduler.h"
 
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK) && \
+    defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
+static bool ResumeBattleSchedulerPartyTiles(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const uint16_t stack = cpu->S;
+    const unsigned return_offset = *pc == 0x81cc93u ? 1u : 3u;
+    if (!cpu->ram || stack < 0x1f08u || stack > 0x1ffbu ||
+        cpu->ram[stack + return_offset] != 0xbfu || cpu->ram[stack + return_offset + 1u] != 0xcau ||
+        Lufia2FieldBridgeOwnerCrossed(stack + return_offset + 1u))
+        return false;
+    return Lufia2RouteBattleInput(&battle_input_route, cpu, pc, steps, write_epoch, dynamic_epoch, result) ==
+        BATTLE_INPUT_ROUTE_FINISHED;
+}
+#endif
+
 static const BattleSchedulerHost battle_scheduler = {
     .render = &battle_frame_render,
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK) && \
+    defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
+    .resume_party_tiles = ResumeBattleSchedulerPartyTiles,
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK) && \
     defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_NAME_SETUP) && defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
     .resume_target_text = RunDirectBattleTargetName,
