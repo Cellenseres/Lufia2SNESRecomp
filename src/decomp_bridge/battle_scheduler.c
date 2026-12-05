@@ -1,4 +1,5 @@
 #include "battle_scheduler.h"
+#include "battle_target_continuation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 bool Lufia2RunBattleScheduler(const BattleSchedulerHost *host, uint32_t entry, CpuState *cpu, uint32_t *pc,
@@ -7,8 +8,8 @@ bool Lufia2RunBattleScheduler(const BattleSchedulerHost *host, uint32_t entry, C
         if ((*pc == 0x81cc93u || *pc == 0x81ccacu) && host->resume_party_tiles &&
             host->resume_party_tiles(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
-        if ((*pc == 0x81d5e3u || *pc == 0x81d603u) && host->resume_target_text &&
-            host->resume_target_text(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        if (Lufia2BattleTargetCursorResumeSite(*pc) && host->resume_target_cursor &&
+            host->resume_target_cursor(cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
         if (host->resume_actor && host->resume_actor(&host->effects, cpu, pc, steps,
                 write_epoch, dynamic_epoch, result))

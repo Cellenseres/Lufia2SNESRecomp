@@ -1,4 +1,5 @@
 #include "battle_target_input.h"
+#include "battle_target_continuation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include <string.h>
@@ -183,7 +184,7 @@ static bool ResumeDirectBattleTargetDrawPrefix(CpuState *cpu, uint32_t *pc, long
 bool Lufia2RunBattleTargetName(const BattleTargetNameHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const long cap = lufia2_direct_continuation_runtime.step_cap();
-    if ((*pc == 0x81d5e3u || *pc == 0x81d603u) && host->cursor_tail)
+    if (Lufia2BattleTargetCursorResumeSite(*pc) && host->cursor_tail)
         return host->cursor_tail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     const uint32_t entry = 0x81d589u;
     if (*pc != entry || cpu->PB != 0x81u || cpu->DB != 0x7eu ||

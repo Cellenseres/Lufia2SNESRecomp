@@ -26,6 +26,25 @@ typedef struct BattleTargetCursorHost {
     BattleTargetHookOwner counter_hook;
 } BattleTargetCursorHost;
 
+static inline bool Lufia2BattleTargetCursorResumeSite(uint32_t site) {
+    return site == 0x81d5b8u || site == 0x81d5e3u || site == 0x81d603u;
+}
+
+static inline uint16_t Lufia2BattleTargetCursorFrameCaller(const CpuState *cpu, uint16_t stack) {
+    if (!cpu->ram || stack < 0x1f00u || stack > 0x1ff6u)
+        return 0u;
+    const uint8_t *saved = cpu->ram + stack;
+    if (saved[1] != 0x97u || saved[8] != 0xbfu || saved[9] != 0xcau ||
+        lufia2_direct_continuation_runtime.owner_crossed(stack + 9u))
+        return 0u;
+    return saved[4] | (uint16_t)saved[5] << 8;
+}
+
+static inline bool Lufia2BattleTargetNameFrameCaller(const CpuState *cpu, uint16_t stack) {
+    const uint16_t caller = Lufia2BattleTargetCursorFrameCaller(cpu, stack);
+    return caller == 0xcd92u || caller == 0xce60u || caller == 0xd003u;
+}
+
 bool Lufia2ResumeBattleTargetFrame(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     const BattleTargetFrameHost *host);

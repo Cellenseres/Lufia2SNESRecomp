@@ -114,27 +114,26 @@ bool Lufia2ResumeBattleTargetCursorTail(CpuState *cpu, uint32_t *pc, long *steps
     const bool resume_text = *pc == 0x81d5e3u;
     const bool resume_marker = *pc == 0x81d603u;
     const uint16_t stack = cpu->S;
-    if ((!resume_text && !resume_marker && *pc != 0x81d5b8u) || !cpu->ram ||
-        stack != (resume_marker ? 0x1fd1u : resume_text ? 0x1fd2u : 0x1fcfu) ||
+    const bool party_name = *pc == 0x81d5b8u && stack == 0x1fd3u;
+    if (!Lufia2BattleTargetCursorResumeSite(*pc) || !cpu->ram ||
         cpu->PB != 0x81u || cpu->DB != 0x7eu || !cpu->m_flag ||
         cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
-    if (resume_text) {
-        const uint8_t *saved = cpu->ram + stack;
-        const uint16_t caller = saved[6] | (uint16_t)saved[7] << 8;
-        if (saved[3] != 0x97u || saved[10] != 0xbfu || saved[11] != 0xcau ||
-            (caller != 0xcd92u && caller != 0xce60u && caller != 0xd003u) ||
-            lufia2_direct_continuation_runtime.owner_crossed(stack + 11u))
+    if (resume_text || party_name) {
+        if (resume_text && stack != 0x1fd2u)
+            return false;
+        if (!Lufia2BattleTargetNameFrameCaller(cpu, stack + 2u))
             return false;
     }
     if (resume_marker) {
-        const uint8_t *saved = cpu->ram + stack;
-        const uint16_t caller = saved[4] | (uint16_t)saved[5] << 8;
-        if (saved[1] != 0x97u || (caller != 0xcf2au && caller != 0xce60u) ||
-            saved[8] != 0xbfu || saved[9] != 0xcau ||
-            lufia2_direct_continuation_runtime.owner_crossed(stack + 9u))
+        const uint16_t caller = Lufia2BattleTargetCursorFrameCaller(cpu, stack);
+        const bool shallow = stack == 0x1fd1u && (caller == 0xcf2au || caller == 0xce60u);
+        const bool deep = stack == 0x1fd5u && caller == 0xce60u;
+        if (!shallow && !deep)
             return false;
     } else {
+        if (!resume_text && !party_name && stack != 0x1fcfu)
+            return false;
         if (!resume_text && lufia2_direct_continuation_runtime.run_instructions(cpu, pc, steps, cap,
                 write_epoch, dynamic_epoch, result, 0x81d5b8u, 0x81d5e3u))
             return true;
