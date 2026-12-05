@@ -21,6 +21,7 @@ typedef struct MenuCounterHost {
     MenuCounterResume menu_wait;
 } MenuCounterHost;
 
+bool Lufia2SaveEraseFadeCaller(const CpuState *cpu, uint16_t stack);
 bool Lufia2SaveSelectionUploadCaller(const CpuState *cpu, uint16_t stack);
 bool Lufia2EquipmentLayerCaller(const CpuState *cpu, uint16_t stack);
 bool Lufia2MenuMapReloadCaller(const CpuState *cpu, uint16_t stack);

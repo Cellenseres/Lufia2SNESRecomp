@@ -22,6 +22,13 @@ static bool MenuLayerCounterCaller(const CpuState *cpu, bool (*caller)(const Cpu
         !lufia2_direct_continuation_runtime.owner_crossed(stack + 4u);
 }
 
+static bool SaveEraseCounterCaller(const CpuState *cpu) {
+    const uint16_t stack = cpu->S;
+    return cpu->ram && cpu->m_flag && cpu->DB != 0x87u && Lufia2SaveEraseFadeCaller(cpu, stack + 4u) &&
+        cpu->ram[stack + 3u] == 0x0bu && cpu->ram[stack + 4u] == 0xf0u &&
+        !lufia2_direct_continuation_runtime.owner_crossed(stack + 4u);
+}
+
 bool Lufia2RunFrameCounterWait(const FrameCounterWaitHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
@@ -46,6 +53,7 @@ bool Lufia2RunFrameCounterWait(const FrameCounterWaitHost *host, CpuState *cpu, 
            Lufia2DecompStackLongReturn(cpu->ram + 0x1feeu) == 0x868f43u)) ||
          (cpu->ram[0x1fecu] == 0x0bu && cpu->ram[0x1fedu] == 0xf0u &&
           cpu->ram[0x1feeu] == 0x42u && cpu->ram[0x1fefu] == 0xebu));
+    const bool save_erase_wait = menu_poll && SaveEraseCounterCaller(cpu);
     switch (*pc) {
     case 0x808084u: case 0x808086u:
         if (!host->logo_owned)
@@ -62,7 +70,9 @@ bool Lufia2RunFrameCounterWait(const FrameCounterWaitHost *host, CpuState *cpu, 
     case 0x8293c8u: case 0x8293cau: case 0x8293ccu: case 0x8293cdu: case 0x8293ceu:
         if (!cpu->ram || cpu->D || cpu->x_flag)
             return false;
-        if (!nested_menu_counter && !select_graphics_wait && !status_layer_wait && !menu_map_reload_wait && !equipment_layer_wait && !save_layer_wait && !save_upload_wait && !(cpu->DB == 0x87u && cpu->S >= 0x1fedu && cpu->S <= 0x1fefu &&
+        if (!save_erase_wait && !nested_menu_counter && !select_graphics_wait && !status_layer_wait &&
+            !menu_map_reload_wait && !equipment_layer_wait && !save_layer_wait && !save_upload_wait &&
+            !(cpu->DB == 0x87u && cpu->S >= 0x1fedu && cpu->S <= 0x1fefu &&
               (cpu->ram[0x1ff0u] == 0x67u || cpu->ram[0x1ff0u] == 0xa3u) &&
               cpu->ram[0x1ff1u] == 0x80u) &&
             !(cpu->DB == 0x83u && cpu->S == 0x1feeu && cpu->ram[0x1ff1u] == 0x67u &&
@@ -102,12 +112,15 @@ bool Lufia2RunFrameCounterWait(const FrameCounterWaitHost *host, CpuState *cpu, 
             if (host->frame_return(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
                 return true;
             if (poll != 0x8293c8u || (*pc != poll && *pc != poll + 2u) ||
-                ((cpu->S != (nested_menu_counter ? 0x1fe9u : select_graphics_wait ? 0x1fe5u : 0x1fedu) || cpu->DB != 0x87u) &&
-                 !(save_upload_wait &&
-                   (Lufia2SaveSelectionUploadCaller(cpu, cpu->S + 4u) ||
-                    SaveSelectionGridCaller(cpu, cpu->S + 4u)))) ||
-                cpu->PB != 0x82u || !cpu->m_flag ||
-                cpu->x_flag || cpu->D || !host->interrupts_idle())
+                cpu->PB != 0x82u || !cpu->m_flag || cpu->x_flag || cpu->D || !host->interrupts_idle())
+                return false;
+            const uint16_t stack = nested_menu_counter ? 0x1fe9u : select_graphics_wait ? 0x1fe5u : 0x1fedu;
+            const bool standard_call = cpu->DB == 0x87u && cpu->S == stack;
+            const bool upload_call = save_upload_wait &&
+                (Lufia2SaveSelectionUploadCaller(cpu, cpu->S + 4u) || SaveSelectionGridCaller(cpu, cpu->S + 4u));
+            const bool erase_call = save_erase_wait && (SaveEraseCounterCaller(cpu) ||
+                (host->save_layer_caller && MenuLayerCounterCaller(cpu, host->save_layer_caller)));
+            if (!standard_call && !upload_call && !erase_call)
                 return false;
             continue;
         }

@@ -2,6 +2,7 @@
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "boundary_opcode.h"
+#include "menu_counter_caller.h"
 #include "native_rom_control.h"
 #include "native_span_bus.h"
 
@@ -11,6 +12,8 @@ bool Lufia2SaveLayerCaller(const CpuState *cpu, uint16_t stack) {
     const uint8_t *saved = cpu->ram + stack + 1u;
     const uint16_t caller = saved[0] | (uint16_t)saved[1] << 8;
     const uint16_t parent = saved[2] | (uint16_t)saved[3] << 8;
+    if (caller == 0xf013u && Lufia2SaveEraseFadeCaller(cpu, stack + 2u))
+        return true;
     if (cpu->DB == 0x83u) {
         const uint16_t root = saved[4] | (uint16_t)saved[5] << 8;
         return (stack == 0x1ff6u && caller == 0xe94cu && parent == 0xe8bfu && root == 0xe775u) ||

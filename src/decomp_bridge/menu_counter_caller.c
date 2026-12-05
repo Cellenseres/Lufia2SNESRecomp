@@ -5,6 +5,21 @@
 #include "native_rom_control.h"
 #include "native_span_bus.h"
 
+bool Lufia2SaveEraseFadeCaller(const CpuState *cpu, uint16_t stack) {
+    if (!cpu->ram || stack < 0x1fedu || stack > 0x1ff2u)
+        return false;
+    const uint8_t *saved = cpu->ram + stack + 1u;
+    const uint16_t caller = saved[0] | (uint16_t)saved[1] << 8;
+    const uint16_t parent = saved[2] | (uint16_t)saved[3] << 8;
+    const uint16_t root = saved[4] | (uint16_t)saved[5] << 8;
+    if (stack == 0x1fedu && caller == 0xeb42u)
+        return cpu->DB == 0x87u || (cpu->DB == 0x8bu && parent == 0xe994u);
+    if (cpu->DB != 0x83u)
+        return false;
+    return (stack == 0x1ff1u && caller == 0xeb42u && parent == 0xe8bfu && root == 0xe874u) ||
+           (stack == 0x1ff2u && caller == 0xeab4u && parent == 0xea37u && root == 0xe95bu);
+}
+
 bool Lufia2SaveSelectionUploadCaller(const CpuState *cpu, uint16_t stack) {
     if (!cpu->ram || !((stack == 0x1ff4u && cpu->DB == 0x83u) ||
                        (stack == 0x1fedu && cpu->DB == 0x87u)))
@@ -106,15 +121,14 @@ bool Lufia2ResumeMenuCounterCaller(const MenuCounterHost *host, CpuState *cpu, u
     if (host->name_field && *pc == 0x82e8c6u)
         return host->name_field(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     const bool save_selection = *pc == 0x828068u && Lufia2SaveSelectionUploadCaller(cpu, cpu->S);
-    if (!cpu->ram || (cpu->DB != 0x87u && !save_selection) || !cpu->m_flag || cpu->x_flag ||
+    const bool erase_fade = *pc == 0x82f00cu && Lufia2SaveEraseFadeCaller(cpu, cpu->S);
+    if (!cpu->ram || (cpu->DB != 0x87u && !save_selection && !erase_fade) || !cpu->m_flag || cpu->x_flag ||
         cpu->D || cpu->_flag_D)
         return false;
     const bool nested_menu = *pc == 0x828068u && cpu->S == 0x1fedu &&
         (Lufia2DecompStackLongReturn(cpu->ram + 0x1feeu) == 0x868ec6u ||
          Lufia2DecompStackLongReturn(cpu->ram + 0x1feeu) == 0x868eefu ||
          Lufia2DecompStackLongReturn(cpu->ram + 0x1feeu) == 0x868f43u);
-    const bool erase_fade = *pc == 0x82f00cu && cpu->S == 0x1fedu &&
-        cpu->ram[0x1feeu] == 0x42u && cpu->ram[0x1fefu] == 0xebu;
     bool select_graphics = false;
     if (*pc == 0x828068u && cpu->S == 0x1fe9u) {
         const uint32_t saved_return = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u);
