@@ -5568,6 +5568,7 @@ void Lufia2DecompNmiInstallTickHook(void) {
             endif()
             if(_field_region_continuations OR _battle_upkeep)
                 lufia2_compose_native_call_owner(_text "${_text}")
+                list(APPEND _result "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_call_owner.c")
             endif()
             if(_continuation_source)
                 set(_fetch "        const uint8_t  op = bridge_bus_read(cpu, pc_before);")
