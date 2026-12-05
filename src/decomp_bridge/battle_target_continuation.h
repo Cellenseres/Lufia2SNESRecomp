@@ -45,6 +45,8 @@ static inline bool Lufia2BattleTargetNameFrameCaller(const CpuState *cpu, uint16
     return caller == 0xcd92u || caller == 0xce60u || caller == 0xd003u;
 }
 
+bool Lufia2ResumeBattleTargetRecords(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result, BattleTargetHookOwner owns);
 bool Lufia2ResumeBattleTargetFrame(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     const BattleTargetFrameHost *host);

@@ -5,8 +5,66 @@
 #include "battle_counter_continuation.h"
 #include "battle_target_name_clock.h"
 #include "battle_result_continuation.h"
+#include "direct_field_call.h"
 #include "direct_rom_tail.h"
 #include "native_rom_control.h"
+
+static bool RunTargetRecordInstruction(const DirectContinuationRuntime *timing, BattleTargetHookOwner owns,
+    CpuState *cpu, uint32_t *pc, long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    if (!Lufia2DirectFieldBoundaryReadyWithHook(cpu, *pc, 1u, *steps, cap, owns))
+        return false;
+    Interp816 registers;
+    uint8_t opcode;
+    if (!timing->read_accounted_opcode(cpu, *pc, &registers, &opcode) ||
+        opcode == 0x20u || opcode == 0x22u || opcode == 0xfcu ||
+        opcode == 0x40u || opcode == 0x60u || opcode == 0x6bu)
+        return false;
+    timing->run_accounted_span(cpu, &registers, pc, opcode, steps, cap, write_epoch, dynamic_epoch, NULL);
+    return true;
+}
+
+bool Lufia2ResumeBattleTargetRecords(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result, BattleTargetHookOwner owns) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x81d4e5u || !cpu->ram || cpu->PB != 0x81u || cpu->DB != 0x97u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        (stack != 0x1fd3u && stack != 0x1fd6u && stack != 0x1fd7u))
+        return false;
+    const uint8_t *saved = cpu->ram + stack;
+    const uint16_t caller = saved[2] | (uint16_t)saved[3] << 8;
+    if ((caller != 0xcd92u && caller != 0xce60u) || saved[6] != 0xbfu || saved[7] != 0xcau ||
+        timing->owner_crossed(stack + 7u))
+        return false;
+    const long cap = timing->step_cap();
+    while (*pc >= 0x81d4e5u && *pc < 0x81d54du) {
+        if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (*pc == 0x81d52eu) {
+            const DirectFieldCallFlow coordinate = timing->run_call(cpu, pc, 0x81b8b1u, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+            if (coordinate == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (coordinate != DIRECT_FIELD_CALL_NEXT)
+                return false;
+        } else if (!timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, owns) &&
+            !RunTargetRecordInstruction(timing, owns, cpu, pc, steps, cap, write_epoch, dynamic_epoch)) {
+            return false;
+        }
+    }
+    if (*pc != 0x81d54du || cpu->S != stack - 2u)
+        return false;
+    if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, 0x81d54du, 0x81d581u))
+        return true;
+    if (*pc != 0x81d581u)
+        return false;
+    const DirectFieldCallFlow draw = timing->run_call(cpu, pc, 0x81bebcu, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+    if (draw == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    return draw == DIRECT_FIELD_CALL_NEXT && timing->run_instructions(cpu, pc, steps, cap,
+        write_epoch, dynamic_epoch, result, 0x81d585u, 0x81d589u);
+}
 
 static bool BattleTargetFrameStackSupported(const CpuState *cpu, uint16_t stack) {
     if (stack == 0x1fd4u || stack == 0x1fd8u)

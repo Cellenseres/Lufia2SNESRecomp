@@ -4,6 +4,7 @@
 #include "battle_effect_presentation.h"
 #include "battle_frame_render.h"
 #include "battle_round_outcome.h"
+#include "battle_target_continuation.h"
 
 typedef bool (*BattleEffectSchedulerRoute)(const BattleEffectSchedulerHost *, CpuState *, uint32_t *,
     long *, uint64_t *, uint64_t *, int *);
@@ -18,6 +19,7 @@ typedef struct BattleSchedulerHost {
     BattleEffectSchedulerRoute resume_script;
     bool (*resume_target_cursor)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);
     bool (*resume_party_tiles)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);
+    BattleTargetHookOwner target_record_owned;
 } BattleSchedulerHost;
 
 static inline bool Lufia2BattleSchedulerEntry(uint32_t entry) {

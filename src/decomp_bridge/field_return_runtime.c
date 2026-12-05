@@ -97,6 +97,7 @@
 #include "field_region_continuation.h"
 #include "field_player_continuation.h"
 #include "battle_target_continuation.h"
+#include "battle_target_hooks.h"
 #include "field_text_continuation.h"
 #include "map_install_continuation.h"
 #include "map_graphics_continuation.h"
@@ -1856,6 +1857,9 @@ static bool ResumeBattleSchedulerPartyTiles(CpuState *cpu, uint32_t *pc, long *s
 
 static const BattleSchedulerHost battle_scheduler = {
     .render = &battle_frame_render,
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_RECORD_STEPS)
+    .target_record_owned = Lufia2BattleTargetRecordHookOwned,
+#endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK) && \
     defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
     .resume_party_tiles = ResumeBattleSchedulerPartyTiles,
