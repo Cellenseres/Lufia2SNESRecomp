@@ -6020,6 +6020,7 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_install_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/map_graphics_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_display_continuation.c"
+                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_frame_render.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_opening.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_prepared_display.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_result_continuation.c"
