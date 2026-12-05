@@ -14,18 +14,17 @@ function(lufia2_prepare_spc_bootstrap sources_var core_root)
     file(READ "${_input}" _text)
     string(PREPEND _text "#include \"lufia2_spc_native.h\"\n#include \"lufia2_spc_resume.h\"\n")
     _snesrecomp_apu_program_edit(_text
-        "static bool apu_program_cycle(Apu *apu);"
-        "static bool apu_program_cycle(Apu *apu);\nstatic void PrepareNativeSpcTransfer(void);\nstatic unsigned RunNativeSpcTransfer(Apu *apu);")
+        "#include \"apu_program_internal.h\""
+        "#include \"apu_program_internal.h\"\nstatic void PrepareNativeSpcTransfer(void);\nstatic unsigned RunNativeSpcTransfer(Apu *apu);")
     _snesrecomp_apu_program_edit(_text
         "  apu_clearPortQueue(apu);\n  return apu;"
         "  apu_clearPortQueue(apu);\n  PrepareNativeSpcTransfer();\n  return apu;")
     _snesrecomp_apu_program_edit(_text
-        "    apu->cpuCyclesLeft = apu_program_take_over(apu) ? 1 : spc_runOpcode(apu->spc);"
-        [=[    if (apu_program_take_over(apu)) {
-      apu->cpuCyclesLeft = 1;
-    } else {
-      apu->cpuCyclesLeft = RunNativeSpcTransfer(apu);
-    }]=])
+        "  return sr_apu_program_take_over(apu) ? 1u : (uint8_t)spc_runOpcode(apu->spc);"
+        [=[  if (sr_apu_program_take_over(apu))
+    return 1u;
+  return (uint8_t)RunNativeSpcTransfer(apu);]=])
+
     string(APPEND _text [=[
 
 #if defined(LUFIA2_ENABLE_SPC_REFERENCE)
@@ -33,7 +32,7 @@ static bool s_reference_spc;
 #endif
 
 static void PrepareNativeSpcTransfer(void) {
-    if (s_apu_program)
+    if (sr_apu_program_control.program)
         return;
 #if defined(LUFIA2_ENABLE_SPC_REFERENCE)
     s_reference_spc = Lufia2SpcReferenceRequested();
@@ -45,7 +44,7 @@ static void PrepareNativeSpcTransfer(void) {
 
 static unsigned RunNativeSpcTransfer(Apu *apu) {
     extern bool g_fail;
-    if (s_apu_program) {
+    if (sr_apu_program_control.program) {
         const unsigned cycles = Lufia2SpcResumeInstruction(apu->spc);
         if (cycles)
             return cycles;
