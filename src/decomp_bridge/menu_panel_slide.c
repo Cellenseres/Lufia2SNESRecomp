@@ -3,8 +3,26 @@
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "native_rom_control.h"
 
+typedef struct MenuSlideCaller {
+    uint16_t stack;
+    uint32_t caller;
+    uint32_t parent;
+} MenuSlideCaller;
+
+static bool WorldMenuSlideCaller(const CpuState *cpu, uint16_t stack,
+    const MenuSlideCaller *callers, unsigned count) {
+    if (Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) != 0x8eb014u)
+        return false;
+    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 3u);
+    const uint32_t parent = Lufia2DecompStackLongReturn(cpu->ram + stack + 6u);
+    for (unsigned index = 0u; index < count; ++index)
+        if (callers[index].stack == stack && callers[index].caller == caller && callers[index].parent == parent)
+            return true;
+    return false;
+}
+
 bool Lufia2PanelVerticalSlideCaller(const CpuState *cpu, uint16_t stack) {
-    if (!cpu->ram || stack < 0x1fe5u || stack > 0x1fecu ||
+    if (!cpu->ram || stack < 0x1fe4u || stack > 0x1feeu ||
         cpu->ram[stack + 1u] != 0x9au || cpu->ram[stack + 2u] != 0x8au)
         return false;
     if (cpu->DB == 0x8bu)
@@ -14,6 +32,14 @@ bool Lufia2PanelVerticalSlideCaller(const CpuState *cpu, uint16_t stack) {
             Lufia2DecompStackLongReturn(cpu->ram + 0x1ff9u) == 0x3780a3u;
     if (cpu->DB != 0x83u)
         return false;
+    static const MenuSlideCaller callers[] = {
+        {0x1fe4u, 0xb089f8u, 0xb4989cu},
+        {0x1fe8u, 0x7cb54cu, 0xa772abu},
+        {0x1fecu, 0xdca7e8u, 0xb3aba6u},
+        {0x1feeu, 0x5da7e8u, 0xa4b3a6u},
+    };
+    if (WorldMenuSlideCaller(cpu, stack, callers, sizeof callers / sizeof callers[0]))
+        return true;
     switch (stack) {
     case 0x1fe6u:
         return cpu->ram[0x1fe9u] == 0xf8u && cpu->ram[0x1feau] == 0x89u &&
@@ -34,9 +60,17 @@ bool Lufia2PanelVerticalSlideCaller(const CpuState *cpu, uint16_t stack) {
 }
 
 bool Lufia2PanelHorizontalSlideCaller(const CpuState *cpu, uint16_t stack) {
-    if (!cpu->ram || cpu->DB != 0x83u ||
-        (stack != 0x1fecu && stack != 0x1feeu && stack != 0x1ff0u) ||
+    if (!cpu->ram || cpu->DB != 0x83u || stack < 0x1fe8u || stack > 0x1ff0u ||
         cpu->ram[stack + 1u] != 0xd5u || cpu->ram[stack + 2u] != 0x8au)
+        return false;
+    static const MenuSlideCaller callers[] = {
+        {0x1fe8u, 0x7cb54cu, 0xa772abu},
+        {0x1fecu, 0xd99c6fu, 0xb3aba6u},
+        {0x1fecu, 0x5da7e8u, 0xb3aba6u},
+    };
+    if (WorldMenuSlideCaller(cpu, stack, callers, sizeof callers / sizeof callers[0]))
+        return true;
+    if (stack != 0x1fecu && stack != 0x1feeu && stack != 0x1ff0u)
         return false;
     if (stack == 0x1feeu)
         return cpu->ram[0x1ff1u] == 0xe8u && cpu->ram[0x1ff2u] == 0xa7u &&
