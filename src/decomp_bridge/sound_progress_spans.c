@@ -1,3 +1,5 @@
+#include "menu_and_sound_wait_spans.h"
+
 #include "lufia2/sound_progress.h"
 #include "buffer_span_bus.h"
 
@@ -16,8 +18,8 @@ static void SoundProgressWrite(void *context, uint32_t address, uint8_t value) {
     bus->registers->write(bus->registers->mem, address, value);
 }
 
-static int Lufia2DecompRunSoundProgressSpan(
-    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode) {
+int Lufia2DecompRunSoundProgressSpan(
+    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode, uint64_t deadline) {
     if (pc != 0x8098fcu || opcode != 0xc8u || registers->k != 0x80u ||
         registers->pc != (uint16_t)pc || registers->e || !registers->mf || registers->xf ||
         registers->waiting || registers->stopped || registers->nmiWanted || registers->irqWanted)
@@ -28,7 +30,7 @@ static int Lufia2DecompRunSoundProgressSpan(
     const bool more = registers->x != 1u;
     const unsigned cycles = (wrap ? 16u : 9u) + more +
         (wrap && (registers->dp & 0xffu) != 0u);
-    if (BufferSpanCycleBudget(cpu, s_lle_master_deadline) < cycles)
+    if (BufferSpanCycleBudget(cpu, deadline) < cycles)
         return 0;
     BufferSpanFetch(registers, 0x8098fcu, 1u);
     BufferSpanFetch(registers, 0x8098fdu, 2u);

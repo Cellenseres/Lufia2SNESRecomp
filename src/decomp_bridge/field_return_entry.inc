@@ -6078,7 +6078,7 @@ static bool ResumeDirectMenuClearCarry(CpuState *cpu, uint32_t *pc, long *steps,
 static int RunDirectMenuFrameCountdownPoll(Interp816 *registers, CpuState *cpu, uint32_t site,
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
     (void)budget;
-    const int cycles = Lufia2DecompRunMenuWaitPoll(registers, cpu, site, opcode);
+    const int cycles = Lufia2DecompRunMenuWaitPoll(registers, cpu, site, opcode, s_lle_master_deadline);
     if (!cycles)
         return 0;
     Lufia2SpanAccountInstruction(cpu, (unsigned)cycles);
@@ -8467,7 +8467,7 @@ static bool DirectBattleVictoryMusicSite(uint32_t site) {
 static int RunDirectBattleMusicCacheSpan(Interp816 *registers, CpuState *cpu, uint32_t site,
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned room, long *steps) {
     (void)room;
-    const int cycles = Lufia2DecompRunMusicCacheSpan(registers, cpu, site, opcode);
+    const int cycles = Lufia2DecompRunMusicCacheSpan(registers, cpu, site, opcode, s_lle_master_deadline);
     if (!cycles)
         return 0;
     Lufia2SpanAccountInstruction(cpu, cycles);

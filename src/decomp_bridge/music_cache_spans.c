@@ -1,3 +1,5 @@
+#include "menu_and_sound_wait_spans.h"
+
 #include "lufia2/music_samples.h"
 #include "buffer_span_bus.h"
 
@@ -37,15 +39,15 @@ static void MusicCacheWrite(void *context, uint32_t address, uint8_t value) {
     bus->pending = true;
 }
 
-static int Lufia2DecompRunMusicCacheSpan(
-    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode) {
+int Lufia2DecompRunMusicCacheSpan(
+    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode, uint64_t deadline) {
     const bool search = pc == 0x8094deu;
     if ((!search && pc != 0x8094b0u) || registers->k != 0x80u ||
         registers->pc != (uint16_t)pc || opcode != (search ? 0xdfu : 0x9fu) ||
         registers->e || !registers->mf || registers->xf || registers->x > 31u ||
         (!search && (uint8_t)registers->a != 0xffu) ||
         registers->waiting || registers->stopped || registers->nmiWanted || registers->irqWanted ||
-        BufferSpanCycleBudget(cpu, s_lle_master_deadline) <
+        BufferSpanCycleBudget(cpu, deadline) <
             (registers->x + 1u) * (search ? 12u : 10u) - 1u)
         return 0;
     MusicCacheBus bus = {registers, 0u, false};

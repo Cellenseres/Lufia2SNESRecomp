@@ -1,3 +1,5 @@
+#include "menu_and_sound_wait_spans.h"
+
 #include "lufia2/menu_wait.h"
 #include "buffer_span_bus.h"
 
@@ -83,8 +85,8 @@ static void MenuWaitPollFinish(MenuWaitPollBus *bus, uint32_t next) {
     }
 }
 
-static int Lufia2DecompRunMenuWaitPoll(
-    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode) {
+int Lufia2DecompRunMenuWaitPoll(
+    Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode, uint64_t deadline) {
     static const struct {
         uint32_t pc;
         Lufia2MenuWaitPoll poll;
@@ -110,9 +112,9 @@ static int Lufia2DecompRunMenuWaitPoll(
         !(registers->db == 0x7eu || registers->db < 0x40u ||
           (registers->db >= 0x80u && registers->db < 0xc0u)))
         return 0;
-    if (s_lle_master_deadline &&
-        (cpu->master_cycles >= s_lle_master_deadline ||
-         s_lle_master_deadline - cpu->master_cycles <
+    if (deadline &&
+        (cpu->master_cycles >= deadline ||
+         deadline - cpu->master_cycles <
              (uint64_t)operations[operation].maximum_cycles * 8u +
                  MENU_WAIT_POLL_REFRESH_RESERVE))
         return 0;
