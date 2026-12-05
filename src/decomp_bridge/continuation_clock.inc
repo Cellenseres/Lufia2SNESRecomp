@@ -169,5 +169,5 @@ static RecompReturn ActorBridgeTimedContinuation(CpuState *cpu, uint32_t entry,
         return interp_tier_dispatch_tail(cpu, result.pc, result.pc, frame.entry_s, frame.hrv);
     assert(clock.returning && result.flow == LUFIA2_EXECUTION_RETURNED &&
         result.pc == (entry == 0x869748u ? 0x86974eu : 0x828b07u));
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }

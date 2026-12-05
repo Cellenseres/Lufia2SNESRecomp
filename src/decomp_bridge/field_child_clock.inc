@@ -79,8 +79,8 @@ static RecompReturn RunTimedFieldChild(CpuState *cpu, uint32_t entry,
     ActorBridgeStore(cpu, &state);
     bool return_progress = false;
     const RecompReturn returned = frame_size == 3u
-        ? ReturnTimedLongCallWithProgress(cpu, &frame, return_source, &return_progress)
-        : ReturnTimedMenuCallWithProgress(cpu, &frame, return_source, &return_progress);
+        ? Lufia2BridgeReturnTimedLongCallWithProgress(cpu, &frame, return_source, &return_progress)
+        : Lufia2BridgeReturnTimedMenuCallWithProgress(cpu, &frame, return_source, &return_progress);
     Lufia2DecompFramePairedAccountSpan(cpu, entry, count + 1u,
         clock.progress_mask | (unsigned)return_progress << count);
     assert(cpu->master_cycles - start <= FIELD_CHILD_CLOCK_RESERVE);

@@ -97,5 +97,5 @@ static RecompReturn ActorBridgeTimedSecondBattlerStat(CpuState *cpu) {
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x85c098u);
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
     ActorBridgeStore(cpu, &state);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }

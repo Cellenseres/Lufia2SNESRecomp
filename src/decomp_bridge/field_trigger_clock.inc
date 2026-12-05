@@ -163,7 +163,7 @@ static RecompReturn ActorBridgeTimedFieldTrigger(CpuState *cpu) {
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
     ActorBridgeStore(cpu, &state);
     bool return_progress = false;
-    const RecompReturn returned = ReturnTimedMenuCallWithProgress(
+    const RecompReturn returned = Lufia2BridgeReturnTimedMenuCallWithProgress(
         cpu, &clock.call.frame, result.pc, &return_progress);
     Lufia2DecompFramePairedAccountSpan(cpu, 0x8381c6u,
         clock.span.count + 1u,

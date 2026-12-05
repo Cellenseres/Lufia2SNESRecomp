@@ -105,6 +105,6 @@ static bool TryTimedGrayPalette(CpuState *cpu, unsigned output, RecompReturn *re
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && clock.phase == GRAY_DONE);
     assert(!clock.span.remaining && clock.span.index == clock.span.count);
     ActorBridgeStore(cpu, &state);
-    *returned = ReturnTimedLongCall(cpu, &frame, result.pc);
+    *returned = Lufia2BridgeReturnTimedLongCall(cpu, &frame, result.pc);
     return true;
 }

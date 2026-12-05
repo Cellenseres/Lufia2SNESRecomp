@@ -1,3 +1,11 @@
+#include "party_swap_timing.h"
+
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
+#include "bridge_call_frame.h"
+#include "cpu_state_adapter.h"
+#include "fixed_span_window.h"
+#include "lufia2/menu_party_actions.h"
+
 enum {
     PARTY_SWAP_OPCODE_COUNT = 84u,
     PARTY_SWAP_CLOCK_BUDGET = 4096u
@@ -15,20 +23,16 @@ static bool PartySwapClockSupported(const CpuState *cpu) {
         cpu->coprocessor_master_cycles != cpu->master_cycles ||
         cpu->master_cycles > UINT64_MAX - PARTY_SWAP_CLOCK_BUDGET)
         return false;
-    if (!ActorBridgeTimedStepSupportedWindow(cpu, 0x82b6efu, 0x1ffcu, false,
-                                             1363u, PARTY_SWAP_CLOCK_BUDGET))
+    if (!Lufia2BridgeTimedStepWindowSupported(cpu, 0x82b6efu, 0x1ffcu, false,
+            LUFIA2_SCANLINE_CLOCKS - 1u, PARTY_SWAP_CLOCK_BUDGET))
         return false;
     if (g_snes->vPos < 225u) {
-        const unsigned until_vblank =
-            (225u - g_snes->vPos) * 1364u - g_snes->hPos;
-        if (!g_snes->hdmaBeamOff || until_vblank < PARTY_SWAP_CLOCK_BUDGET)
+        if (!g_snes->hdmaBeamOff || Lufia2ClocksUntilBlankEdge() < PARTY_SWAP_CLOCK_BUDGET)
             return false;
     } else if (g_snes->vPos > 257u) {
         return false;
     }
-    uint64_t phase, clock;
-    snes_refresh_state_get(&phase, &clock);
-    return phase < 1364u && (!clock || clock == cpu->master_cycles);
+    return Lufia2RuntimeRefreshAligned(cpu);
 }
 
 static void PreparePartySwapClock(PartySwapClock *clock, CpuState *cpu) {
@@ -77,71 +81,20 @@ static void PreparePartySwapClock(PartySwapClock *clock, CpuState *cpu) {
     clock->span.count = PARTY_SWAP_OPCODE_COUNT;
 }
 
-static uint8_t ReadTimedReturnByte(CpuState *cpu, uint32_t address,
-                                  bool *progress) {
-    bool changed = false;
-    const uint8_t value = Lufia2DecompFrameReturnReadByte(cpu, address, &changed);
-    *progress |= changed;
-    return value;
-}
-
-static RecompReturn ReturnTimedMenuCallWithProgress(CpuState *cpu,
-    const ActorBridgeFrame *frame, uint32_t source, bool *return_progress) {
-    const uint16_t stack = cpu->S;
-    bool progress = false;
-    (void)ReadTimedReturnByte(cpu, source, &progress);
-    cpu->S = (uint16_t)(cpu->S + 1u);
-    const uint16_t low = ReadTimedReturnByte(cpu, cpu->S, &progress);
-    cpu->S = (uint16_t)(cpu->S + 1u);
-    const uint16_t high = ReadTimedReturnByte(cpu, cpu->S, &progress);
-    Lufia2DecompFrameReturnAccountOpcode(cpu, 6u,
-        cpu_region_speed(source) + 2u * 8u + 3u * 6u, progress);
-    if (return_progress)
-        *return_progress = progress;
-    const uint32_t target = ((uint32_t)cpu->PB << 16) |
-        (uint16_t)((high << 8 | low) + 1u);
-    return ActorBridgeResolveReturn(cpu, frame, 2u, source, stack, target);
-}
-
-static RecompReturn ReturnTimedMenuCall(CpuState *cpu,
-    const ActorBridgeFrame *frame, uint32_t source) {
-    return ReturnTimedMenuCallWithProgress(cpu, frame, source, NULL);
-}
-
-static RecompReturn ReturnTimedLongCallWithProgress(CpuState *cpu,
-    const ActorBridgeFrame *frame, uint32_t source, bool *return_progress) {
-    const uint16_t stack = cpu->S;
-    bool progress = false;
-    (void)ReadTimedReturnByte(cpu, source, &progress);
-    const uint16_t low = ReadTimedReturnByte(cpu, ++cpu->S, &progress);
-    const uint16_t high = ReadTimedReturnByte(cpu, ++cpu->S, &progress);
-    const uint8_t bank = ReadTimedReturnByte(cpu, ++cpu->S, &progress);
-    Lufia2DecompFrameReturnAccountOpcode(cpu, 6u,
-        cpu_region_speed(source) + 3u * 8u + 2u * 6u, progress);
-    if (return_progress)
-        *return_progress = progress;
-    const uint32_t target = (uint32_t)bank << 16 | (uint16_t)((high << 8 | low) + 1u);
-    cpu->PB = bank;
-    if (!frame)
-        return interp_tier_dispatch_rewritten_return(cpu, target, source);
-    return ActorBridgeResolveReturn(cpu, frame, 3u, source, stack, target);
-}
-
-static RecompReturn ReturnTimedLongCall(CpuState *cpu,
-    const ActorBridgeFrame *frame, uint32_t source) {
-    return ReturnTimedLongCallWithProgress(cpu, frame, source, NULL);
-}
-
-static RecompReturn RunPartySwap(CpuState *cpu, const ActorBridgeFrame *frame) {
+RecompReturn Lufia2TimedPartySwap(CpuState *cpu) {
+    const ActorBridgeFrame frame = Lufia2BridgeEnterFrame(cpu);
+    if (!PartySwapClockSupported(cpu))
+        return Lufia2BridgeFallback(cpu, &frame, 0x82b6efu);
     PartySwapClock clock = {0};
     PreparePartySwapClock(&clock, cpu);
     const Lufia2Memory memory = {FixedSpanRead, FixedSpanWrite, &clock.span, NULL, NULL};
     Lufia2CpuState state;
-    ActorBridgeLoad(cpu, &state);
+    Lufia2BridgeLoadCpuState(cpu, &state);
     const Lufia2ExecutionResult result = Lufia2MenuSwapPartyMembers(&memory, &state);
     BeginFixedSpanOpcode(&clock.span);
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x82b7b1u);
     assert(clock.span.index == PARTY_SWAP_OPCODE_COUNT && !clock.span.remaining);
-    ActorBridgeStore(cpu, &state);
-    return ReturnTimedMenuCall(cpu, frame, result.pc);
+    Lufia2BridgeStoreCpuState(cpu, &state);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
+#endif

@@ -158,5 +158,5 @@ static RecompReturn ActorBridgeTimedNmiScroll(CpuState *cpu, bool tilemaps_only)
         result.pc == (tilemaps_only ? 0x80882du : 0x8087fbu));
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
     ActorBridgeStore(cpu, &state);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }

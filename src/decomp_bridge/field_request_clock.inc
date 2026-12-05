@@ -123,7 +123,7 @@ static RecompReturn ActorBridgeTimedFieldRequest(CpuState *cpu, uint32_t entry) 
     assert(result.flow == LUFIA2_EXECUTION_RETURNED &&
         result.pc == (menu ? 0x8383dfu : 0x83812du));
     bool return_progress = false;
-    const RecompReturn returned = ReturnTimedMenuCallWithProgress(
+    const RecompReturn returned = Lufia2BridgeReturnTimedMenuCallWithProgress(
         cpu, &frame, result.pc, &return_progress);
     Lufia2DecompFramePairedAccountSpan(cpu, entry, count + 1u,
         clock.progress_mask | (unsigned)return_progress << count);

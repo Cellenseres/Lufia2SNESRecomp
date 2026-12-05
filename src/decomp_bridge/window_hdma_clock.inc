@@ -45,5 +45,5 @@ static RecompReturn ActorBridgeWindowHdma(CpuState *cpu, uint32_t entry,
     assert(result.flow == LUFIA2_EXECUTION_RETURNED);
     assert(clock.index == clock.count && !clock.remaining);
     ActorBridgeStore(cpu, &state);
-    return ReturnTimedLongCall(cpu, &frame, result.pc);
+    return Lufia2BridgeReturnTimedLongCall(cpu, &frame, result.pc);
 }

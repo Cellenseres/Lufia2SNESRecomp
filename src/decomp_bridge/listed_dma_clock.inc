@@ -123,7 +123,7 @@ static RecompReturn ActorBridgeTimedListedDma(CpuState *cpu) {
     ActorBridgeStore(cpu, &state);
     if (fetch_each_byte)
         (void)Lufia2DecompNmiReadByte(cpu, result.pc);
-    const RecompReturn returned = ReturnTimedMenuCall(cpu, &frame, result.pc);
+    const RecompReturn returned = Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
     assert(cpu->master_cycles - start <= reserve);
     return returned;
 }

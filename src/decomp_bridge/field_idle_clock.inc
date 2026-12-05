@@ -81,7 +81,7 @@ static RecompReturn ActorBridgeTimedFieldIdle(CpuState *cpu) {
     assert(clock.offset == count && !clock.span.remaining);
     ActorBridgeStore(cpu, &state);
     bool return_progress = false;
-    const RecompReturn returned = ReturnTimedMenuCallWithProgress(cpu, &frame, result.pc, &return_progress);
+    const RecompReturn returned = Lufia2BridgeReturnTimedMenuCallWithProgress(cpu, &frame, result.pc, &return_progress);
     Lufia2DecompFramePairedAccountSpan(cpu, 0x8380cdu, 1u, return_progress);
     assert(cpu->master_cycles - start <= FIELD_IDLE_CLOCK_RESERVE);
     return returned;

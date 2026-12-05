@@ -74,5 +74,5 @@ static RecompReturn ActorBridgeTimedTilemapDma(CpuState *cpu) {
     ActorBridgeStore(cpu, &state);
     if (fetch_each_byte)
         (void)Lufia2DecompNmiReadByte(cpu, result.pc);
-    return ReturnTimedMenuCall(cpu, &frame, result.pc);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }

@@ -4,6 +4,7 @@
 
 #include "cpu_state.h"
 #include "board_border_timing.h"
+#include "party_swap_timing.h"
 #include "board_group_timing.h"
 #include "member_change_timing.h"
 #include "dissolve_pixel_timing.h"
@@ -18216,25 +18217,6 @@ RecompReturn Lufia2DecompBridge_82BCC4(CpuState *cpu) {
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
 #include "common_rtl.h"
-#include "party_swap_clock.inc"
-
-RecompReturn Lufia2BridgeReturnTimedMenuCallWithProgress(CpuState *cpu, const ActorBridgeFrame *frame,
-    uint32_t source, bool *progress) {
-    return ReturnTimedMenuCallWithProgress(cpu, frame, source, progress);
-}
-
-RecompReturn Lufia2BridgeReturnTimedLongCallWithProgress(CpuState *cpu, const ActorBridgeFrame *frame,
-    uint32_t source, bool *progress) {
-    return ReturnTimedLongCallWithProgress(cpu, frame, source, progress);
-}
-
-RecompReturn Lufia2BridgeReturnTimedMenuCall(CpuState *cpu, const ActorBridgeFrame *frame, uint32_t source) {
-    return ReturnTimedMenuCall(cpu, frame, source);
-}
-
-RecompReturn Lufia2BridgeReturnTimedLongCall(CpuState *cpu, const ActorBridgeFrame *frame, uint32_t source) {
-    return ReturnTimedLongCall(cpu, frame, source);
-}
 
 static RecompReturn ActorBridgeTimedWorldMenuIdle(CpuState *cpu) {
     const uint32_t entry = 0x869adbu;
@@ -18264,7 +18246,7 @@ static RecompReturn ActorBridgeTimedWorldMenuIdle(CpuState *cpu) {
     cpu->_flag_Z = 1u;
     cpu_mirrors_to_p(cpu);
     BeginFixedSpanOpcode(&clock);
-    return ReturnTimedMenuCall(cpu, &frame, return_site);
+    return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, return_site);
 }
 #if defined(LUFIA2_HAVE_NATIVE_FIELD_MAP_CLOCK)
 #endif
@@ -18289,12 +18271,12 @@ static RecompReturn ActorBridgeTimedWorldMenuIdle(CpuState *cpu) {
 #endif
 #endif
 RecompReturn Lufia2DecompBridge_82B6EF(CpuState *cpu) {
-    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
-    if (PartySwapClockSupported(cpu))
-        return RunPartySwap(cpu, &frame);
-#endif
+    return Lufia2TimedPartySwap(cpu);
+#else
+    const ActorBridgeFrame frame = ActorBridgeEnter(cpu);
     return ActorBridgeFallback(cpu, &frame, 0x82b6efu);
+#endif
 }
 
 RecompReturn Lufia2DecompBridge_82B907(CpuState *cpu) {
