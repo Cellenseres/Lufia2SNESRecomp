@@ -33,7 +33,8 @@ bool Lufia2ResumeBattleTargetRecords(CpuState *cpu, uint32_t *pc, long *steps,
         return false;
     const uint8_t *saved = cpu->ram + stack;
     const uint16_t caller = saved[2] | (uint16_t)saved[3] << 8;
-    if ((caller != 0xcd92u && caller != 0xce60u) || saved[6] != 0xbfu || saved[7] != 0xcau ||
+    if ((!Lufia2BattleTargetNameReturnSupported(caller) && caller != 0xcf2au) ||
+        saved[6] != 0xbfu || saved[7] != 0xcau ||
         timing->owner_crossed(stack + 7u))
         return false;
     const long cap = timing->step_cap();
@@ -237,7 +238,7 @@ bool Lufia2ResumeBattleTargetCursorTail(CpuState *cpu, uint32_t *pc, long *steps
     if (resume_marker) {
         const uint16_t caller = Lufia2BattleTargetCursorFrameCaller(cpu, stack);
         const bool shallow = stack == 0x1fd1u && (caller == 0xcf2au || caller == 0xce60u);
-        const bool deep = stack == 0x1fd5u && caller == 0xce60u;
+        const bool deep = stack == 0x1fd5u && (caller == 0xce60u || caller == 0xd003u);
         if (!shallow && !deep)
             return false;
     } else {

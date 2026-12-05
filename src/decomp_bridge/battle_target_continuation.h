@@ -40,9 +40,12 @@ static inline uint16_t Lufia2BattleTargetCursorFrameCaller(const CpuState *cpu, 
     return saved[4] | (uint16_t)saved[5] << 8;
 }
 
-static inline bool Lufia2BattleTargetNameFrameCaller(const CpuState *cpu, uint16_t stack) {
-    const uint16_t caller = Lufia2BattleTargetCursorFrameCaller(cpu, stack);
+static inline bool Lufia2BattleTargetNameReturnSupported(uint16_t caller) {
     return caller == 0xcd92u || caller == 0xce60u || caller == 0xd003u;
+}
+
+static inline bool Lufia2BattleTargetNameFrameCaller(const CpuState *cpu, uint16_t stack) {
+    return Lufia2BattleTargetNameReturnSupported(Lufia2BattleTargetCursorFrameCaller(cpu, stack));
 }
 
 bool Lufia2ResumeBattleTargetRecords(CpuState *cpu, uint32_t *pc, long *steps,
