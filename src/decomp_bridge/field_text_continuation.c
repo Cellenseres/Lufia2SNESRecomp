@@ -620,18 +620,19 @@ static bool ContinueFieldAfterText(CpuState *cpu, uint32_t *pc, long *steps,
         lufia2_direct_continuation_runtime.run_services(cpu, pc, steps, write_epoch, dynamic_epoch, result);
 }
 
-static bool FieldObjectTextFrameMatches(const CpuState *cpu) {
-    return cpu->DB == 0x8bu && cpu->ram && cpu->S == 0x1ffau &&
+static bool FieldTextSavedCallerMatches(const CpuState *cpu) {
+    return cpu->ram && cpu->S == 0x1ffau &&
         cpu->ram[0x1ffbu] == 0x37u && cpu->ram[0x1ffcu] == 0x83u;
 }
 
 bool Lufia2ResumeDirectFieldTextExpiry(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const long cap = lufia2_direct_continuation_runtime.step_cap();
+    const bool choice_script = *pc == 0x80b4c4u && FieldTextSavedCallerMatches(cpu);
     const bool object_script = cpu->DB == 0x8bu &&
-        (*pc == 0x80afe7u || *pc == 0x80ab1du || (*pc == 0x809d3bu && cpu->X == 0x144u) ||
-         (*pc == 0x80b4c4u && FieldObjectTextFrameMatches(cpu)));
-    if (!cpu->ram || cpu->S != 0x1ffau || cpu->PB != 0x80u || (cpu->DB != 0x87u && !object_script) ||
+        (*pc == 0x80afe7u || *pc == 0x80ab1du || (*pc == 0x809d3bu && cpu->X == 0x144u));
+    const bool object_frame = cpu->DB == 0x8bu && (object_script || choice_script);
+    if (!cpu->ram || cpu->S != 0x1ffau || cpu->PB != 0x80u || (cpu->DB != 0x87u && !object_frame) ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ffdu) != 0x838076u)
         return false;
@@ -670,8 +671,8 @@ bool Lufia2ResumeDirectFieldTextExpiry(CpuState *cpu, uint32_t *pc, long *steps,
         const bool prefix = site >= 0x809d00u && site < 0x809db0u;
         const bool glyph_check = site >= 0x80b5e6u && site <= 0x80b62au;
         const bool page_copy = site >= 0x80c11cu && site <= 0x80c12du;
-        const bool choice = object_script && site >= 0x80b4c4u && site < 0x80b592u;
-        const bool update_choice = object_script && site >= 0x80b592u && site <= 0x80b5bdu &&
+        const bool choice = choice_script && site >= 0x80b4c4u && site < 0x80b592u;
+        const bool update_choice = choice_script && site >= 0x80b592u && site <= 0x80b5bdu &&
             cpu->S == 0x1ff8u &&
             ((cpu->ram[0x1ff9u] == 0x11u || cpu->ram[0x1ff9u] == 0x33u || cpu->ram[0x1ff9u] == 0x7bu) &&
              cpu->ram[0x1ffau] == 0xb5u);
@@ -699,7 +700,7 @@ bool Lufia2ResumeDirectFieldTextExpiry(CpuState *cpu, uint32_t *pc, long *steps,
             const bool saved_status = page_copy && site > 0x80c11cu && site < 0x80c12du;
             const uint16_t caller = cpu->ram[0x1ff9u] | (uint16_t)cpu->ram[0x1ffau] << 8;
             if (cpu->S + saved_status != 0x1ff8u ||
-                (caller != (glyph_check ? 0x9d97u : 0x9da8u) && !(object_script && glyph_check && caller == 0xb544u)))
+                (caller != (glyph_check ? 0x9d97u : 0x9da8u) && !(choice_script && glyph_check && caller == 0xb544u)))
                 break;
         }
         if (wait_object && site >= 0x80ab33u && (cpu->S != 0x1ff8u ||
@@ -709,12 +710,12 @@ bool Lufia2ResumeDirectFieldTextExpiry(CpuState *cpu, uint32_t *pc, long *steps,
             if (cpu->S != 0x1ff8u)
                 break;
             const uint16_t caller = cpu->ram[0x1ff9u] | (uint16_t)cpu->ram[0x1ffau] << 8;
-            const bool object_wait = object_script &&
-                (caller == 0xab2cu || caller == 0xab2fu || caller == 0xb4f4u ||
-                 caller == 0xb4f7u || caller == 0xb4fau);
+            const bool object_wait = object_script && (caller == 0xab2cu || caller == 0xab2fu);
+            const bool choice_scroll = choice_script &&
+                (caller == 0xb4f4u || caller == 0xb4f7u || caller == 0xb4fau);
             if ((number && caller != 0xa864u) ||
                 (scroll && caller != 0xa822u && caller != 0xa8eeu && caller != 0xa8f1u &&
-                    caller != 0xb001u && !object_wait))
+                    caller != 0xb001u && !object_wait && !choice_scroll))
                 break;
         }
         if (restore && cpu->S != 0x1ffau + (site - 0x809db0u))
@@ -736,7 +737,7 @@ bool Lufia2ResumeDirectFieldTextExpiry(CpuState *cpu, uint32_t *pc, long *steps,
             static const DirectFieldTextStep dispatch = {0x809d3bu, 0xca14u, 0x7cu, 3u, 6u};
             if (!Lufia2RunDirectTextStep(cpu, &dispatch, pc, steps, cap, write_epoch, dynamic_epoch) ||
                 (*pc != 0x809d4cu && *pc != 0x80a277u && *pc != 0x80a074u && *pc != 0x80a3c6u &&
-                 *pc != 0x809d3eu && *pc != 0x80a80fu && *pc != 0x80b887u && *pc != 0x80afe7u && *pc != 0x80a936u && (!object_script || *pc != 0x80ab1du)))
+                 *pc != 0x809d3eu && *pc != 0x80a80fu && *pc != 0x80b887u && *pc != 0x80afe7u && *pc != 0x80a936u && (!object_frame || *pc != 0x80ab1du)))
                 return false;
         } else {
             Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, site);
@@ -768,7 +769,7 @@ bool Lufia2ResumeDirectFieldTextCountdown(CpuState *cpu, uint32_t *pc, long *ste
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const long cap = lufia2_direct_continuation_runtime.step_cap();
     if (!cpu->ram || cpu->S != 0x1ffau || cpu->PB != 0x80u ||
-        (cpu->DB != 0x87u && !FieldObjectTextFrameMatches(cpu)) ||
+        (cpu->DB != 0x87u && (cpu->DB != 0x8bu || !FieldTextSavedCallerMatches(cpu))) ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ffdu) != 0x838076u)
         return false;

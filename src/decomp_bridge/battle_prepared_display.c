@@ -11,15 +11,20 @@ bool Lufia2RunBattleCommandBoundary(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, uint8_t opcode, uint32_t target) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint32_t site = *pc;
-    const unsigned length = opcode == 0x22u ? 4u : 1u;
+    const unsigned length = opcode == 0x22u ? 4u : opcode == 0x20u ? 3u : 1u;
     if ((opcode == 0x6bu && timing->owner_crossed(cpu->S + 3u)) ||
         !timing->boundary_ready(cpu, site, length, *steps, cap))
         return false;
     Interp816 registers = timing->make_registers(cpu, site);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
-    if (!cart || BoundarySkipsInstruction(&registers) ||
-        (opcode == 0x22u && Lufia2DecompStackLongReturn(cart->rom + offset + 1u) != target))
+    if (!cart || BoundarySkipsInstruction(&registers))
+        return false;
+    if (opcode == 0x22u && Lufia2DecompStackLongReturn(cart->rom + offset + 1u) != target)
+        return false;
+    if (opcode == 0x20u &&
+        ((site & 0xff0000u) != (target & 0xff0000u) ||
+         (cart->rom[offset + 1u] | (uint32_t)cart->rom[offset + 2u] << 8) != (uint16_t)target))
         return false;
     timing->run_accounted_span(cpu, &registers, pc, opcode, steps, cap,
         write_epoch, dynamic_epoch, NULL);

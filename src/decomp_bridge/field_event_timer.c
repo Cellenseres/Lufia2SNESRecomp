@@ -414,6 +414,46 @@ static void RunDirectEventTimerRestore(CpuState *cpu, uint32_t *pc, long *steps,
     }
 }
 
+static bool RunDirectEventTimerRedraw(const FieldEventTimerHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint16_t stack = cpu->S;
+    if (!cpu->ram || stack != 0x1ff7u || cpu->PB != 0x80u || cpu->DB != 0x8fu ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        cpu->ram[stack + 2u] != 0x83u ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 6u) != 0x808eb5u ||
+        timing->owner_crossed(stack + 5u))
+        return false;
+    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 3u);
+    if (caller != 0x8381ceu && caller != 0x83823au)
+        return false;
+
+    const DirectFieldCallFlow request = timing->run_call(cpu, pc, 0x80cc26u, 3u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+    if (request == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (request != DIRECT_FIELD_CALL_NEXT || *pc != 0x80cc12u || cpu->S != stack)
+        return false;
+
+    if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, 0x80cc12u, 0x80cc25u))
+        return true;
+    if (*pc == 0x80cc1au && cpu->S == stack) {
+        const DirectFieldCallFlow upload = timing->run_call(cpu, pc, 0x808285u, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+        if (upload == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (upload != DIRECT_FIELD_CALL_NEXT || *pc != 0x80cc1eu || cpu->S != stack)
+            return false;
+        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, 0x80cc1eu, 0x80cc25u))
+            return true;
+    }
+
+    return *pc == 0x80cc25u &&
+        RunDirectEventTimerReturn(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+}
+
 bool Lufia2RunFieldEventTimerBody(const FieldEventTimerHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, bool owned_active_slot, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
@@ -426,6 +466,8 @@ bool Lufia2RunFieldEventTimerBody(const FieldEventTimerHost *host, CpuState *cpu
         const uint64_t clock = cpu->master_cycles;
         if (site == 0x80cc25u)
             return RunDirectEventTimerReturn(host, cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
+        if (site == 0x80cc0eu)
+            return RunDirectEventTimerRedraw(host, cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
         if (owned_active_slot && site == 0x80cbc3u) {
             if (RunDirectActiveEventTimerSlot(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result))
                 return true;
@@ -485,6 +527,8 @@ bool Lufia2RunFieldEventTimerBody(const FieldEventTimerHost *host, CpuState *cpu
         RunDirectEventTimerRestore(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);
     if (timing->finish_wait(cpu, *pc, *steps, step_cap, result))
         return true;
+    if (*pc == 0x80cc0eu)
+        return RunDirectEventTimerRedraw(host, cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);
     if (*pc != 0x80cc25u)
         return false;
     return RunDirectEventTimerReturn(host, cpu, pc, steps, step_cap, write_epoch, dynamic_epoch, result);

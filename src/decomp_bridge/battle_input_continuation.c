@@ -1,4 +1,5 @@
 #include "battle_input_continuation.h"
+#include "battle_result_continuation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include <assert.h>
@@ -137,8 +138,9 @@ bool Lufia2RunBattleInput(const BattleInputHost *host, CpuState *cpu, uint32_t *
 
     const uint16_t stack = cpu->S;
     const uint32_t after_return = Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) + 1u;
+    const bool animation = Lufia2BattleAnimationWaitCaller(cpu, stack + 3u, after_return) != 0u;
     const bool known_caller = ((after_return >> 16) == 0x81u && (uint16_t)after_return >= 0x8000u) ||
-        after_return == 0x85e7bbu || after_return == 0x859665u;
+        after_return == 0x85e7bbu || after_return == 0x859665u || animation;
     if (!known_caller)
         return false;
     if (!lufia2_direct_continuation_runtime.run_hook(cpu, pc, steps, write_epoch, dynamic_epoch,

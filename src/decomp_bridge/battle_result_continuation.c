@@ -535,8 +535,80 @@ static bool ResumeDirectBattleResultWindow(const BattleResultHost *host, CpuStat
         Lufia2NativeCounterWaitHookOwned);
 }
 
+static bool ResumeBattleAnimationCountdown(const BattleResultHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint16_t stack = cpu->S;
+    const bool draw_sprites = *pc == 0x85e685u;
+    const uint16_t caller = Lufia2BattleAnimationWaitCaller(cpu, stack, *pc);
+    if (!caller || cpu->PB != 0x85u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        timing->owner_crossed(stack + 5u))
+        return false;
+
+    const long cap = timing->step_cap();
+    if (!Lufia2RunBattleResultReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x60u))
+        return false;
+    if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+
+    const uint16_t repeat_caller = draw_sprites ? 0xe66au : 0xe703u;
+    if (caller != repeat_caller) {
+        const uint32_t end = 0x850000u | (caller + 8u);
+        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, *pc, end))
+            return true;
+        return *pc == end &&
+            Lufia2RunBattleResultReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x6bu) &&
+            timing->finish_wait(cpu, *pc, *steps, cap, result);
+    }
+
+    const uint32_t repeat = draw_sprites ? 0x85e667u : 0x85e700u;
+    const uint32_t repeat_end = repeat + 8u;
+    if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, repeat, repeat_end))
+        return true;
+    if (*pc == repeat_end && cpu->S == stack + 3u &&
+        Lufia2RunBattleResultReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x60u))
+        return timing->finish_wait(cpu, *pc, *steps, cap, result);
+    const uint32_t child = repeat + 9u;
+    if (*pc != repeat + 1u || cpu->S != stack + 2u ||
+        !host->run_command_boundary(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x20u, child))
+        return false;
+    if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != child || cpu->S != stack)
+        return false;
+
+    if (draw_sprites) {
+        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, child, 0x85e677u))
+            return true;
+        if (*pc != 0x85e677u)
+            return false;
+        const DirectFieldCallFlow sprites = timing->run_call(cpu, pc, 0x858a2fu, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+        if (sprites == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (sprites != DIRECT_FIELD_CALL_NEXT || *pc != 0x85e67bu)
+            return false;
+        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, 0x85e67bu, 0x85e681u))
+            return true;
+    }
+    const uint32_t frame = draw_sprites ? 0x85e681u : 0x85e709u;
+    if (*pc != frame || cpu->S != stack ||
+        !host->run_command_boundary(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x22u, 0x85ec81u))
+        return false;
+    if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    return host->resume_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+        result, stack - 3u, frame + 3u, 0x97u) ||
+        FinishBattleCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            Lufia2NativeCounterWaitHookOwned);
+}
+
 bool Lufia2ResumeBattleResult(const BattleResultHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc == 0x85e685u || *pc == 0x85e70du)
+        return ResumeBattleAnimationCountdown(host, cpu, pc, steps, write_epoch, dynamic_epoch, result);
     if (*pc == 0x85e7bbu &&
         (ResumeDirectBattleAnimationExit(host, cpu, pc, steps, write_epoch, dynamic_epoch, result) ||
          (*pc == 0x85e7bbu &&
