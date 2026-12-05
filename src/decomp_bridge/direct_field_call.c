@@ -26,6 +26,7 @@ static bool TimedFieldCallHasContinuation(uint32_t site, uint32_t target) {
     case 0x80f2e5u:
         return target == 0x80f338u;
     case 0x818bc7u:
+    case 0x81ac67u:
         return target == 0x85ec81u;
     case 0x81a6d5u:
         return target == 0x85dd63u;

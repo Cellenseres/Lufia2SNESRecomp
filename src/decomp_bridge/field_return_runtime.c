@@ -1517,7 +1517,7 @@ static bool ResumeDirectBattleTargetFrame(CpuState *, uint32_t *, long *,
 
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS) && \
     defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS) && defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
-static bool ResumeDirectBattleFadeFrame(CpuState *cpu, uint32_t *pc, long *steps,
+static bool ResumeDirectBattleFrameLoop(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 #endif
 
@@ -1865,7 +1865,7 @@ static const BattleSchedulerHost battle_scheduler = {
     .display = {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS) && \
     defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS) && defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT)
-        .resume_fade_frame = ResumeDirectBattleFadeFrame,
+        .resume_frame_loop = ResumeDirectBattleFrameLoop,
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK) && \
     defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS) && defined(LUFIA2_HAVE_NATIVE_BATTLE_DISPLAY_STEPS) && \
@@ -2170,14 +2170,17 @@ static bool ResumeDirectBattleTargetFrame(CpuState *cpu, uint32_t *pc, long *ste
 
 #if defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT) && defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && \
     defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
-static bool ResumeDirectBattleFadeFrame(CpuState *cpu, uint32_t *pc, long *steps,
+static const BattleFrameLoopHost battle_frame_loop = {
+    .resume_upkeep = ResumeDirectBattleFrameUpkeep,
+    .counter_owned = Lufia2NativeCounterWaitHookOwned,
+    .resume_scheduler = RunDirectSchedulerWait,
+};
+
+static bool ResumeDirectBattleFrameLoop(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    static const BattleFadeFrameHost host = {
-        .resume_upkeep = ResumeDirectBattleFrameUpkeep,
-        .counter_owned = Lufia2NativeCounterWaitHookOwned,
-        .resume_scheduler = RunDirectSchedulerWait,
-    };
-    return Lufia2ResumeBattleFadeFrame(&host, cpu, pc, steps, write_epoch, dynamic_epoch, result);
+    if (*pc == 0x81ac6bu)
+        return Lufia2ResumeBattlePreparedFrames(&battle_frame_loop, cpu, pc, steps, write_epoch, dynamic_epoch, result);
+    return Lufia2ResumeBattleFadeFrame(&battle_frame_loop, cpu, pc, steps, write_epoch, dynamic_epoch, result);
 }
 #endif
 

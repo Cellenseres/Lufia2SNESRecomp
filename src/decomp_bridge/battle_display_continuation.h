@@ -39,7 +39,7 @@ typedef bool (*BattleDisplayWaitResume)(CpuState *, uint32_t *, long *, uint64_t
 struct BattleEffectFrameHost;
 
 typedef struct BattleDisplayWaitHost {
-    BattleDisplayWaitResume resume_fade_frame;
+    BattleDisplayWaitResume resume_frame_loop;
     BattleDisplayWaitResume resume_target_frame;
     BattleDisplayChild resume_second_queue;
     BattleDisplayChild resume_command_draw;

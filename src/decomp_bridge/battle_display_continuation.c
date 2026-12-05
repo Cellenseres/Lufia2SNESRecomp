@@ -434,8 +434,8 @@ bool Lufia2ResumeBattleDisplayCleanup(const BattleDisplayChildren *children, Cpu
 bool Lufia2RunBattleDisplayWaitRoutes(const BattleDisplayWaitHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
-    if ((*pc == 0x81c334u || *pc == 0x81c355u) && host->resume_fade_frame &&
-        host->resume_fade_frame(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+    if ((*pc == 0x81ac6bu || *pc == 0x81c334u || *pc == 0x81c355u) && host->resume_frame_loop &&
+        host->resume_frame_loop(cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
     if (*pc == 0x81d466u && host->resume_target_frame &&
         host->resume_target_frame(cpu, pc, steps, write_epoch, dynamic_epoch, result))

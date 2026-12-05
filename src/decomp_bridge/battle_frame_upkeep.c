@@ -58,7 +58,63 @@ bool Lufia2ResumeBattleFrameUpkeep(const BattleFrameUpkeepHost *host, CpuState *
     return false;
 }
 
-bool Lufia2ResumeBattleFadeFrame(const BattleFadeFrameHost *host, CpuState *cpu, uint32_t *pc, long *steps,
+static bool ResumeBattleLoopWait(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    uint16_t stack, uint32_t return_address, uint8_t data_bank) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    if (host->resume_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, stack, return_address, data_bank))
+        return true;
+    while (*pc == 0x85ec94u || *pc == 0x85ec96u || *pc == 0x85ec98u) {
+        if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (!timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, host->counter_owned))
+            break;
+    }
+    return *pc == 0x85ec9au && host->resume_scheduler(cpu, pc, steps, write_epoch, dynamic_epoch, result);
+}
+
+bool Lufia2ResumeBattlePreparedFrames(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint16_t stack = cpu->S;
+    const long cap = timing->step_cap();
+    if (*pc != 0x81ac6bu || cpu->PB != 0x81u || cpu->DB != 0x97u ||
+        !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
+        stack < 0x1f08u || stack > 0x1ffbu || timing->owner_crossed(stack + 1u) ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 2u) != 0x81a82fu)
+        return false;
+    while (*pc == 0x81ac6bu && cpu->S == stack) {
+        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, 0x81ac5cu, 0x81ac72u))
+            return true;
+        if (*pc != 0x81ac5du || cpu->S != stack)
+            return false;
+        const DirectFieldCallFlow rebuild = timing->run_call(cpu, pc, 0x858a2fu, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+        if (rebuild == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (rebuild != DIRECT_FIELD_CALL_NEXT || *pc != 0x81ac61u)
+            return false;
+        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, 0x81ac61u, 0x81ac67u))
+            return true;
+        if (*pc != 0x81ac67u || cpu->S != stack)
+            return false;
+        const DirectFieldCallFlow frame = timing->run_call(cpu, pc, 0x85ec81u, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+        if (frame == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (frame == DIRECT_FIELD_CALL_HANDOFF)
+            return ResumeBattleLoopWait(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, stack - 3u, 0x81ac6au, 0x97u);
+        if (frame != DIRECT_FIELD_CALL_NEXT)
+            return false;
+    }
+    return false;
+}
+
+bool Lufia2ResumeBattleFadeFrame(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const bool dimming = *pc == 0x81c355u;
@@ -109,16 +165,8 @@ bool Lufia2ResumeBattleFadeFrame(const BattleFadeFrameHost *host, CpuState *cpu,
         if (frame == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
             return true;
         if (frame == DIRECT_FIELD_CALL_HANDOFF) {
-            if (host->resume_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            if (ResumeBattleLoopWait(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
                     result, stack - 3u, wait_site + 3u, data_bank))
-                return true;
-            while (*pc == 0x85ec94u || *pc == 0x85ec96u || *pc == 0x85ec98u) {
-                if (timing->finish_wait(cpu, *pc, *steps, cap, result))
-                    return true;
-                if (!timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, host->counter_owned))
-                    break;
-            }
-            if (*pc == 0x85ec9au && host->resume_scheduler(cpu, pc, steps, write_epoch, dynamic_epoch, result))
                 return true;
         } else if (frame != DIRECT_FIELD_CALL_NEXT) {
             return false;

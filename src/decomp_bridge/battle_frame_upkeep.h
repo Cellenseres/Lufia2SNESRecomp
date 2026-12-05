@@ -9,16 +9,18 @@ typedef struct BattleFrameUpkeepHost {
     BattleTargetHookOwner decision_owned;
 } BattleFrameUpkeepHost;
 
-typedef struct BattleFadeFrameHost {
+typedef struct BattleFrameLoopHost {
     BattleTargetUpkeep resume_upkeep;
     BattleTargetHookOwner counter_owned;
     bool (*resume_scheduler)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);
-} BattleFadeFrameHost;
+} BattleFrameLoopHost;
 
 bool Lufia2ResumeBattleFrameUpkeep(const BattleFrameUpkeepHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
     uint16_t stack, uint32_t return_address, uint8_t data_bank);
-bool Lufia2ResumeBattleFadeFrame(const BattleFadeFrameHost *host, CpuState *cpu, uint32_t *pc, long *steps,
+bool Lufia2ResumeBattlePreparedFrames(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+bool Lufia2ResumeBattleFadeFrame(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 
 #endif
