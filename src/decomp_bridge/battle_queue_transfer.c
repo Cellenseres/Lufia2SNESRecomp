@@ -275,14 +275,14 @@ bool Lufia2ResumeTargetDisplayUpload(const BattleQueueUploadHost *host, CpuState
     const bool confirmation = site == 0x81d7cdu;
     const bool first = site == 0x81d640u || confirmation;
     const uint16_t stack = cpu->S;
-    if (!cpu->ram || (!first && site != 0x81d644u) || (confirmation && stack != 0x1fd5u) ||
+    if (!cpu->ram || (!first && site != 0x81d644u) ||
         (stack != 0x1fd1u && stack != 0x1fd4u && stack != 0x1fd5u) ||
         cpu->PB != 0x81u || cpu->DB != 0x7eu || cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D)
         return false;
     if (stack == 0x1fd4u && (cpu->ram[stack + 8u] != 0xbfu || cpu->ram[stack + 9u] != 0xcau ||
             timing->owner_crossed(stack + 9u)))
         return false;
-    if (stack == 0x1fd5u && !Lufia2BattleTargetNameFrameCaller(cpu, stack))
+    if ((confirmation || stack == 0x1fd5u) && !Lufia2BattleTargetNameFrameCaller(cpu, stack))
         return false;
     const uint32_t target = first ? 0x859cc0u : 0x859c64u;
     const DirectFieldCallFlow call = timing->run_call(cpu, pc, target, 3u,

@@ -115,7 +115,8 @@ static bool ResumeBattleTargetConfirmation(const BattleTargetCursorHost *host, C
     long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
-    if (stack != 0x1fd5u || !Lufia2BattleTargetNameFrameCaller(cpu, stack))
+    if ((stack != 0x1fd1u && stack != 0x1fd4u && stack != 0x1fd5u) ||
+        !Lufia2BattleTargetNameFrameCaller(cpu, stack))
         return false;
     if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, 0x81d7bbu, 0x81d7bdu))
         return true;

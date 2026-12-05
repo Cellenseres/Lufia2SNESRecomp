@@ -170,8 +170,11 @@ static bool RunOccupiedSpriteRosterSlot(CpuState *cpu, uint32_t *pc, long *steps
     if (*pc != 0x858c40u || cpu->PB != 0x85u || cpu->DB ||
         !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
         stack < 0x1f00u || stack > 0x1ff9u ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 2u) != 0x858a77u ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 5u) != 0x819e05u)
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 2u) != 0x858a77u)
+        return false;
+    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 5u);
+    if (caller != 0x819e05u &&
+        (caller != 0x8195abu || Lufia2DecompStackLongReturn(cpu->ram + stack + 8u) != 0xa64f8fu))
         return false;
     if (Lufia2RunDirectInstructions(cpu, pc, steps, cap,
             write_epoch, dynamic_epoch, result, 0x858c40u, 0x858c76u))
