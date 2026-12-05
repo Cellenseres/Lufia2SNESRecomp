@@ -178,12 +178,9 @@ bool Lufia2ResumeBattleRoundOutcome(const BattleResultHost *host, CpuState *cpu,
         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x81b088u)
         return false;
     const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 4u);
-    if (stack == 0x1fd0u) {
-        if (cpu->DB != 0x97u || caller != 0x81a966u)
-            return false;
-    } else if (!Lufia2BattlePresentationFrameMatches(cpu)) {
+    const bool established_frame = stack == 0x1fd0u && cpu->DB == 0x97u && caller == 0x81a966u;
+    if (!established_frame && !Lufia2BattlePresentationFrameMatches(cpu))
         return false;
-    }
     const DirectFieldCallFlow outcome = timing->run_call(cpu, pc, 0x8593b7u, 3u,
         steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
     if (outcome == DIRECT_FIELD_CALL_NEXT && *pc == 0x81b0bfu)
