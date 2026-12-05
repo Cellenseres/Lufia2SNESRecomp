@@ -31,6 +31,8 @@ RecompReturn Lufia2BridgeReturnTimedLongCallWithProgress(CpuState *cpu, const Ac
 RecompReturn Lufia2BridgeReturnTimedLongCall(CpuState *cpu, const ActorBridgeFrame *frame, uint32_t source);
 RecompReturn Lufia2BridgeFallback(CpuState *cpu, const ActorBridgeFrame *frame, uint32_t entry);
 ActorBridgeFrame Lufia2BridgeEnterFrame(CpuState *cpu);
+RecompReturn Lufia2BridgeReturnFrame(CpuState *cpu, const ActorBridgeFrame *frame,
+    uint8_t frame_size, uint32_t source_pc);
 RecompReturn Lufia2BridgeResolveReturn(CpuState *cpu, const ActorBridgeFrame *frame,
     uint8_t frame_size, uint32_t source_pc, uint16_t return_stack, uint32_t return_pc);
 

@@ -2281,7 +2281,7 @@ const NativeSpanBusHost lufia2_native_span_bus = {
                         "#include \"${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_cursor_spans.h\"\n")
                     if(_continuation_source)
                         string(PREPEND _text
-                            "#include \"decomp_bridge/native_continuation.h\"\nint Lufia2RunCompiledInstruction(Interp816 *, uint8_t);\n")
+                            "#include \"decomp_bridge/native_continuation.h\"\n")
                         string(APPEND _timing_suffix
                             "\nconst uint64_t *const lufia2_continuation_hook_pages = s_pre_opcode_hook_pages;\n")
                     endif()

@@ -5,6 +5,7 @@
 
 RecompReturn Lufia2TimedMainMenu(CpuState *cpu, uint32_t entry);
 RecompReturn Lufia2TimedCapsuleInventory(CpuState *cpu, bool restore);
+RecompReturn Lufia2DispatchMainMenuSelection(CpuState *cpu, const ActorBridgeFrame *frame);
 RecompReturn Lufia2TimedMainMenuDispatch(CpuState *cpu, const ActorBridgeFrame *frame);
 
 #endif

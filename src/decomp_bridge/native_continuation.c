@@ -1,6 +1,8 @@
 #include "native_continuation_internal.h"
 
+#include "boundary_opcode.h"
 #include "buffer_span_bus.h"
+#include "native_scheduler.h"
 
 int Lufia2RunNativeContinuation(Interp816 *registers, CpuState *cpu, uint32_t pc,
     uint64_t dynamic_epoch, uint64_t write_epoch, bool batched, unsigned step_budget, long *step_count) {
@@ -42,4 +44,15 @@ int Lufia2RunNativeContinuation(Interp816 *registers, CpuState *cpu, uint32_t pc
         *step_count = run.span.progress ? run.span.instructions - run.span.progress
                                         : *step_count + run.span.instructions - 1;
     return (int)run.span.cycles;
+}
+
+int Lufia2StepCompiledBoundary(Interp816 *registers) {
+    const uint32_t pc = (uint32_t)registers->k << 16 | registers->pc;
+    uint8_t opcode;
+    if (Lufia2FindNativeOpcode(registers->mem, pc, &opcode))
+        return Lufia2RunCompiledInstruction(registers, opcode);
+
+    if (BoundarySkipsInstruction(registers))
+        return Lufia2RunCompiledInstruction(registers, 0u);
+    return -1;
 }

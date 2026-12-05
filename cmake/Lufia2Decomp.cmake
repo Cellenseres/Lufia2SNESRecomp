@@ -241,6 +241,7 @@ function(lufia2_add_decomp_bridge target snesrecomp_root)
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/round_selection_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/poker_animation.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/main_menu_hooks.c"
+        "${CMAKE_SOURCE_DIR}/src/decomp_bridge/main_menu_selection.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/main_menu_clock.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/main_menu_timing.c"
         "${CMAKE_SOURCE_DIR}/src/decomp_bridge/capsule_inventory_hooks.c"

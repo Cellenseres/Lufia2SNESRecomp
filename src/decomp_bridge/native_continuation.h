@@ -8,6 +8,7 @@
 extern Snes *g_snes;
 extern const uint16_t lufia2_native_dispatch_opcodes[][0x8000u];
 
+int Lufia2RunCompiledInstruction(Interp816 *registers, uint8_t opcode);
 int Lufia2RunNativeContinuation(Interp816 *registers, CpuState *cpu, uint32_t pc,
     uint64_t dynamic_epoch, uint64_t write_epoch, bool batched, unsigned step_budget, long *step_count);
 

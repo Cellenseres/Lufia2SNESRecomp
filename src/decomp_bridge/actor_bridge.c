@@ -139,13 +139,9 @@ extern Snes *g_snes;
 #endif
 #endif
 
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS)
-#include "main_menu_hooks.h"
-#endif
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && \
     (defined(LUFIA2_HAVE_NATIVE_MEMBER_SCREENS) || defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS))
-static RecompReturn ActorBridgeMemberDispatch(CpuState *cpu,
-    const ActorBridgeFrame *frame);
+#include "main_menu_hooks.h"
 #endif
 
 
@@ -327,6 +323,11 @@ static RecompReturn ActorBridgeReturn(
         (uint16_t)((((pch << 8) | pcl) + 1u) & 0xffffu);
 
     return ActorBridgeResolveReturn(cpu, frame, frame_size, source_pc24, ret_s, rpc24);
+}
+
+RecompReturn Lufia2BridgeReturnFrame(CpuState *cpu, const ActorBridgeFrame *frame,
+    uint8_t frame_size, uint32_t source_pc) {
+    return ActorBridgeReturn(cpu, frame, frame_size, source_pc);
 }
 
 RecompReturn Lufia2DecompBridge_D350(CpuState *cpu) {
@@ -14272,7 +14273,7 @@ RecompReturn Lufia2DecompBridge_82A4BE(CpuState *cpu) {
         return ActorBridgeFallback(cpu,&frame,0x82a4beu);
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && \
     (defined(LUFIA2_HAVE_NATIVE_MEMBER_SCREENS) || defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS))
-    return ActorBridgeMemberDispatch(cpu, &frame);
+    return Lufia2DispatchMainMenuSelection(cpu, &frame);
 #else
     return ActorBridgeWholeX16(cpu,0x82a4beu,Lufia2MenuDispatchMainSelection,2u);
 #endif
@@ -19885,10 +19886,6 @@ RecompReturn Lufia2DecompBridge_84EFC4(CpuState *cpu) {
 #include "lufia2/menu_capsule_screen.h"
 #include "lufia2/menu_scenario_items.h"
 #include "lufia2/menu_capsule_selection.h"
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && \
-    (defined(LUFIA2_HAVE_NATIVE_MEMBER_SCREENS) || defined(LUFIA2_HAVE_NATIVE_MAIN_MENUS))
-#include "main_menu_selection_bridge.inc"
 #endif
 
 RecompReturn Lufia2DecompBridge_829E67(CpuState *cpu) {

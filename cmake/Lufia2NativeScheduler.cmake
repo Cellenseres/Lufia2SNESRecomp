@@ -4,7 +4,35 @@ include("${CMAKE_CURRENT_LIST_DIR}/Lufia2NativePatches.cmake")
 
 function(lufia2_compose_native_scheduler text_var)
     set(_text "${${text_var}}")
-    set(_boundary [=[#include "decomp_bridge/scheduler_policy.inc"
+    set(_boundary [=[#include "decomp_bridge/boundary_opcode.h"
+
+#include "decomp_bridge/native_scheduler.h"
+
+typedef struct BoundaryCpuPolicy {
+    int (*read_opcode)(void *memory, uint32_t pc);
+    int (*step)(Interp816 *registers);
+} BoundaryCpuPolicy;
+
+#if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \
+    (defined(SNESRECOMP_REVERSE_DEBUG) && SNESRECOMP_REVERSE_DEBUG)
+#define LUFIA2_HAVE_REFERENCE_BOUNDARY_CPU 1
+static int ReadReferenceBoundaryOpcode(void *memory, uint32_t pc) {
+    return bridge_bus_read(memory, pc);
+}
+
+static const BoundaryCpuPolicy kReferenceBoundaryCpu = {ReadReferenceBoundaryOpcode, interp816_runOpcode};
+#endif
+
+static int ReadCompiledBoundaryOpcode(void *memory, uint32_t pc) {
+    uint8_t opcode;
+    const bool compiled = Lufia2FindNativeOpcode(memory, pc, &opcode);
+    /* Preserve the physical fetch for timing and open-bus state. */
+    (void)bridge_bus_read(memory, pc);
+    return compiled ? opcode : -1;
+}
+
+
+static const BoundaryCpuPolicy kCompiledBoundaryCpu = {ReadCompiledBoundaryOpcode, Lufia2StepCompiledBoundary};
 
 static int MissingNativeInstruction(CpuState *cpu, Interp816 *registers) {
     extern bool g_fail;
