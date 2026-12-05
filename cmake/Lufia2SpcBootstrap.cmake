@@ -139,29 +139,23 @@ static unsigned RunNativeSpcTransfer(Apu *apu) {
     endif()
 
     string(PREPEND _spc_text "#include \"lufia2_spc_resume.h\"\n")
-    string(APPEND _spc_text [=[
-
-unsigned Lufia2SpcResumeInstruction(Spc *spc) {
-    if (spc->stopped) {
-        spc->cyclesUsed = 0u;
-        return 1u;
-    }
-    const uint8_t opcode = Lufia2SpcResumeOpcode(spc->pc);
-    const Apu *apu = spc->apu;
-    if (!opcode || (spc->pc >= 0xffc0u ? !apu->romReadable : apu->ram[spc->pc] != opcode))
-        return 0u;
-    spc->cyclesUsed = 0u;
-    (void)spc_readOpcode(spc);
-    SpcTraceBefore(spc, opcode);
-    spc->cyclesUsed = cyclesPerOpcode[opcode];
-    spc_doOpcode(spc, opcode);
-    SpcTraceAfter(spc, opcode);
-    return spc->cyclesUsed;
-}
-]=])
-    set(_spc_output "${CMAKE_BINARY_DIR}/generated/lufia2-spc-bootstrap/spc.c")
-    file(CONFIGURE OUTPUT "${_spc_output}" CONTENT "${_spc_text}" @ONLY)
+    if(LUFIA2_ENABLE_SPC_REFERENCE)
+        string(PREPEND _spc_text "#define LUFIA2_ENABLE_SPC_REFERENCE 1\n")
+    endif()
+    set(_spc_directory "${CMAKE_BINARY_DIR}/generated/lufia2-spc-bootstrap")
+    set(_spc_cycle_model "${_spc_directory}/spc_cycle_model.c")
+    file(CONFIGURE OUTPUT "${_spc_cycle_model}" CONTENT "${_spc_text}" @ONLY)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_spc_input}")
+
+    set(_spc_generator "${CMAKE_SOURCE_DIR}/scripts/native_spc_resume.py")
+    set(_spc_resume_map "${CMAKE_SOURCE_DIR}/scripts/spc_resume_map.json")
+    set(_spc_output "${_spc_directory}/spc.c")
+    add_custom_command(OUTPUT "${_spc_output}"
+        COMMAND "${Python3_EXECUTABLE}" "${_spc_generator}" "${_spc_cycle_model}"
+            "${_spc_resume_map}" "${_spc_output}"
+        DEPENDS "${_spc_generator}" "${_spc_cycle_model}" "${_spc_resume_map}"
+        COMMENT "Generating native SPC700 resume code"
+        VERBATIM)
     snesrecomp_platform_copy_source_contract("${_spc_input}" "${_spc_output}")
     get_source_file_property(_spc_includes "${_spc_input}" INCLUDE_DIRECTORIES)
     if(NOT _spc_includes STREQUAL "NOTFOUND")
@@ -169,7 +163,7 @@ unsigned Lufia2SpcResumeInstruction(Spc *spc) {
     endif()
     set_property(SOURCE "${_spc_output}" APPEND PROPERTY INCLUDE_DIRECTORIES "${core_root}/runner/src/snes")
     list(REMOVE_AT _sources ${_spc_index})
-    list(INSERT _sources ${_spc_index} "${_spc_output}" "${CMAKE_SOURCE_DIR}/src/lufia2_spc_resume.c")
+    list(INSERT _sources ${_spc_index} "${_spc_output}")
 
     set(${sources_var} "${_sources}" PARENT_SCOPE)
 endfunction()
