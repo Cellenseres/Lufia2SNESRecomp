@@ -2418,6 +2418,10 @@ static const MapFadeRecoveryHost map_fade_recovery = {
 };
 
 static const FieldMapRecoveryHost field_map_recovery = {
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
+    .resume_item_notice = Lufia2ResumeFieldPlayerNoticeBody,
+    .resume_item_notice_cell = Lufia2ResumeFieldPlayerNoticeCell,
+#endif
     .fade = &map_fade_recovery,
     .run_actor_slots = RunDirectActorSlotCalls,
     .owns_actor_slot = Lufia2DecompActorSlotPhaseHookOwned,

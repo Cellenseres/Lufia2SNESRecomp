@@ -1,6 +1,7 @@
 #include "field_screen_continuation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "field_item_notice_frame.h"
 #include "boundary_opcode.h"
 #include "field_graphics_spans.h"
 #include "field_text_continuation.h"
@@ -109,7 +110,9 @@ DirectFieldCallFlow Lufia2ResumeIdleScreenEffects(CpuState *cpu, uint32_t *pc,
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
     const uint32_t exit = 0x8480bfu;
-    if (*pc != 0x848000u || !cpu->ram || cpu->PB != 0x84u || cpu->DB != 0x83u ||
+    const bool item_notice = Lufia2ItemNoticeRecoveryFrame(cpu, 0x1fe6u) &&
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 4u) == 0x8381a0u && !cpu->ram[0x1261u];
+    if (*pc != 0x848000u || !cpu->ram || cpu->PB != 0x84u || (cpu->DB != 0x83u && !item_notice) ||
         !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
         cpu->ram[0x1262u] || stack < 0x1f08u || stack > 0x1ffcu ||
         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x809c75u ||
@@ -258,7 +261,8 @@ static int RunDirectRecoveryActorSlotCall(Interp816 *registers, uint32_t site, u
 }
 
 static bool FieldAnimationReady(const CpuState *cpu) {
-    return cpu->PB == 0x83u && cpu->DB == 0x83u &&
+    const bool item_notice = Lufia2ItemNoticeRecoveryFrame(cpu, 0x1fecu);
+    return cpu->PB == 0x83u && (cpu->DB == 0x83u || item_notice) &&
         cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D;
 }
 

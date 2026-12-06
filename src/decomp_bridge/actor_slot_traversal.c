@@ -13,7 +13,7 @@ static void RunDirectActorSlotChildWidths(CpuState *cpu, uint32_t *pc, long *ste
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint32_t site = 0x83bbcfu;
-    if (*pc != site || cpu->PB != 0x83u || cpu->DB != 0x83u || cpu->D ||
+    if (*pc != site || cpu->PB != 0x83u || !Lufia2ActorSlotDataBank(cpu) || cpu->D ||
         !cpu->ram || cpu->ram[0xa7u] >= 40u)
         return;
     if (!timing->boundary_ready(cpu, site, 2u, *steps, cap))
@@ -61,7 +61,7 @@ static bool RunDirectActorSlotPhase(CpuState *cpu, uint32_t *pc, long *steps,
         {0xbbd8u, 0x00c7u, 0xd0u, 2u, 2u},
     };
     const bool advance_slot = *pc == 0x83bbd1u;
-    if (!cpu->m_flag || !cpu->x_flag || cpu->D || cpu->DB != 0x83u || cpu->ram[0xa7u] >= 40u)
+    if (!cpu->m_flag || !cpu->x_flag || cpu->D || !Lufia2ActorSlotDataBank(cpu) || cpu->ram[0xa7u] >= 40u)
         return false;
     for (unsigned i = 0; i < sizeof selection / sizeof selection[0]; ++i) {
         const uint32_t site = 0x830000u | selection[i].address;
@@ -142,7 +142,7 @@ static int RunDirectActorSlotFinishSpan(Interp816 *registers, CpuState *cpu, uin
 static bool RunDirectActorSlotFinish(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
-    if (!cpu->m_flag || !cpu->x_flag || cpu->DB != 0x83u || cpu->D || cpu->_flag_D)
+    if (!cpu->m_flag || !cpu->x_flag || !Lufia2ActorSlotDataBank(cpu) || cpu->D || cpu->_flag_D)
         return false;
     while (*pc == 0x83bbdau || *pc == 0x83bbe0u || *pc == 0x83bbe6u) {
         uint8_t opcode;

@@ -12,6 +12,8 @@ typedef struct FieldMapRecoveryHost {
         uint64_t *, uint64_t *, uint16_t, int *);
     bool (*timer_frame_matches)(const CpuState *, uint16_t);
     FieldFadeChild resume_event_timer;
+    FieldFadeChild resume_item_notice;
+    FieldFadeChild resume_item_notice_cell;
     bool (*run_event_timer_body)(CpuState *, uint32_t *, long *, long, uint64_t *, uint64_t *, bool, int *);
     bool (*owns_map_poll)(uint32_t, InterpPreOpcodeHook);
     void (*resume_probe)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *);

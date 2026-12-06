@@ -37,9 +37,9 @@ FieldBoundaryHook Lufia2FieldBoundaryHookFor(uint32_t site) {
     case 0x80bce4u: case 0x80bcf5u: case 0x80bd02u: case 0x80bd08u:
     case 0x80bd3cu:
         return FIELD_BOUNDARY_FIELD_TEXT;
-    case 0x83823bu:
+    case 0x83823bu: case 0x838285u:
         return FIELD_BOUNDARY_FIELD_REGION;
-    case 0x8381cfu: case 0x8381dbu: case 0x8381fau:
+    case 0x8381c6u: case 0x8381cfu: case 0x8381dbu: case 0x8381fau:
         return FIELD_BOUNDARY_FIELD_TRIGGER;
     case 0x80834cu:
         return FIELD_BOUNDARY_BATTLE_MULTIPLY;

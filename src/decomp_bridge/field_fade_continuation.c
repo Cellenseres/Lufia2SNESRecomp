@@ -1,6 +1,7 @@
 #include "field_fade_continuation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "field_item_notice_frame.h"
 #include "boundary_opcode.h"
 #include "direct_continuation_runtime.h"
 #include "direct_rom_tail.h"
@@ -41,17 +42,10 @@ static bool RunDirectFieldFadeDecision(CpuState *cpu, uint32_t *pc, long *steps,
     return false;
 }
 
-static bool ResumeFieldColourFade(CpuState *cpu, uint32_t *pc, long *steps,
+static bool RunFieldColourEffectsSpan(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
-    const FieldFadeChildren *children) {
+    uint16_t return_word, bool pair_children) {
     const uint16_t stack = cpu->S;
-    if (*pc != 0x83aeb5u || !cpu->ram || stack != 0x1ff6u ||
-        cpu->PB != 0x83u || cpu->DB != 0x83u || !cpu->m_flag || !cpu->x_flag ||
-        cpu->D || cpu->_flag_D || cpu->ram[0x09a9u] != 1u ||
-        cpu->ram[stack + 1u] != 0xdfu || cpu->ram[stack + 2u] != 0xafu ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 4u) != 0x8eb032u)
-        return false;
-
     while (*pc >= 0x83aeb5u && *pc <= 0x83afccu) {
         const uint32_t site = *pc;
         if (cpu->PB != 0x83u || cpu->S < stack - 12u || cpu->S > stack ||
@@ -69,9 +63,19 @@ static bool ResumeFieldColourFade(CpuState *cpu, uint32_t *pc, long *steps,
             if (!child || cpu->S != stack - 2u || !cart ||
                 cart->rom[offset + 1u] != (uint8_t)child || cart->rom[offset + 2u] != child >> 8)
                 return false;
+            if (pair_children) {
+                const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+                const DirectFieldCallFlow flow = timing->run_call(cpu, pc, 0x830000u | child, 2u,
+                    steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+                if (flow == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+                    return true;
+                if (flow != DIRECT_FIELD_CALL_NEXT || *pc != site + 3u)
+                    return false;
+                continue;
+            }
         }
         if (opcode == 0x60u) {
-            const uint16_t target = site == 0x83aeecu ? 0xafdfu :
+            const uint16_t target = site == 0x83aeecu ? return_word :
                 site == 0x83af53u ? 0xaee6u : site == 0x83afccu ? 0xaee9u : 0u;
             const unsigned frame = site == 0x83aeecu ? 0u : 4u;
             if (!target || cpu->S != stack - frame || lufia2_direct_continuation_runtime.owner_crossed(cpu->S + 2u) ||
@@ -84,6 +88,31 @@ static bool ResumeFieldColourFade(CpuState *cpu, uint32_t *pc, long *steps,
             return true;
     }
 
+    return false;
+}
+
+bool Lufia2ResumeItemNoticeColourEffects(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    if (*pc != 0x83aeb5u || !Lufia2ItemNoticeRecoveryFrame(cpu, 0x1feau) ||
+        cpu->PB != 0x83u || !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
+        cpu->ram[0x09a9u] != 1u || cpu->ram[0x1febu] != 0xb8u || cpu->ram[0x1fecu] != 0x81u)
+        return false;
+    return RunFieldColourEffectsSpan(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, 0x81b8u, true);
+}
+
+static bool ResumeFieldColourFade(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    const FieldFadeChildren *children) {
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x83aeb5u || !cpu->ram || stack != 0x1ff6u ||
+        cpu->PB != 0x83u || cpu->DB != 0x83u || !cpu->m_flag || !cpu->x_flag ||
+        cpu->D || cpu->_flag_D || cpu->ram[0x09a9u] != 1u ||
+        cpu->ram[stack + 1u] != 0xdfu || cpu->ram[stack + 2u] != 0xafu ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 4u) != 0x8eb032u)
+        return false;
+
+    if (RunFieldColourEffectsSpan(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, 0xafdfu, false))
+        return true;
     return *pc == 0x83afe0u && cpu->S == stack + 2u &&
         children->wait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }

@@ -1,7 +1,12 @@
 #include "field_map_recovery.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "actor_slot_traversal.h"
 #include "direct_rom_tail.h"
+#include "field_fade_continuation.h"
+#include "frame_register_boundaries.h"
+#include "frame_returns.h"
+#include "field_trigger_continuation.h"
 #include "native_rom_control.h"
 #include "native_span_bus.h"
 #include "native_wait.h"
@@ -19,6 +24,112 @@ static int RunDirectRecoveryTriggerCall(Interp816 *registers, uint32_t site, uin
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x008381c6u, false, true, true);
 }
 
+static bool ResumeItemNoticeTrigger(const FieldMapRecoveryHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    if (*pc != 0x8381c6u || !Lufia2ItemNoticeRecoveryFrame(cpu, 0x1feau) ||
+        cpu->PB != 0x83u || !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
+        cpu->ram[0x1febu] != 0xb5u || cpu->ram[0x1fecu] != 0x81u)
+        return false;
+    static const DirectRomStep trigger_prefix[] = {
+        {0x8381c6u, 0u, 0x08u, 1u, 3u},
+        {0x8381c7u, 0x20u, 0xe2u, 2u, 3u},
+        {0x8381c9u, 0x10u, 0xc2u, 2u, 3u},
+    };
+    if (Lufia2RunDirectRomTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            trigger_prefix, sizeof trigger_prefix / sizeof *trigger_prefix))
+        return true;
+    while (*pc >= 0x8381cbu && *pc < 0x83829eu) {
+        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, 0x8381c6u, 0x83829eu))
+            return true;
+        if (*pc == 0x8381cbu) {
+            const DirectFieldCallFlow timer = timing->run_call(cpu, pc, 0x80cbaeu, 3u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+            if (timer == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (timer == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x80cbaeu && host->resume_event_timer &&
+                host->resume_event_timer(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if (*pc != 0x8381cfu)
+                return false;
+            cpu->PB = 0x83u;
+            continue;
+        }
+        if (*pc == 0x83826bu && timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch,
+                Lufia2DecompFieldRegionHookOwned))
+            continue;
+        if (*pc == 0x83827du) {
+            static const DirectRomStep restore_bank = {0x83827du, 0u, 0xabu, 1u, 4u};
+            if (Lufia2RunDirectRomTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, &restore_bank, 1u))
+                return true;
+            if (*pc != 0x83827eu)
+                return false;
+        }
+        if (*pc == 0x838265u || *pc == 0x838268u || *pc == 0x83827eu || *pc == 0x838281u) {
+            const uint32_t target = *pc == 0x838265u ? 0x83b66eu : *pc == 0x838268u ? 0x83b747u :
+                *pc == 0x83827eu ? 0x83c0efu : 0x83fb71u;
+            const uint8_t frame_size = *pc == 0x838281u ? 3u : 2u;
+            const DirectFieldCallFlow region = timing->run_call(cpu, pc, target, frame_size,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+            if (region == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (region == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x83827du && cpu->S == 0x1fe8u)
+                continue;
+            if (region == DIRECT_FIELD_CALL_HANDOFF && target == 0x83c0efu && *pc == target && host->resume_probe) {
+                host->resume_probe(cpu, pc, steps, write_epoch, dynamic_epoch);
+                if (*pc == 0x838281u && cpu->S == 0x1fe9u)
+                    continue;
+            }
+            if (region == DIRECT_FIELD_CALL_HANDOFF && target == 0x83fb71u && *pc == target && host->resume_item_notice_cell) {
+                if (host->resume_item_notice_cell(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                    return true;
+                if (*pc == 0x838285u && cpu->S == 0x1fe9u)
+                    continue;
+            }
+            if (region != DIRECT_FIELD_CALL_NEXT)
+                return false;
+            continue;
+        }
+        if (*pc == 0x8381f6u) {
+            const DirectFieldCallFlow contact = timing->run_call(cpu, pc, 0x83b8bfu, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2RunFieldContactOpcode);
+            if (contact == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (contact != DIRECT_FIELD_CALL_NEXT || *pc != 0x8381f9u)
+                return false;
+            continue;
+        }
+        if (*pc != 0x8381d8u)
+            break;
+        const DirectFieldCallFlow idle = timing->run_call(cpu, pc, 0x8380cdu, 2u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2RunFieldContactOpcode);
+        if (idle == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (idle == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x8380cdu && cpu->S == 0x1fe7u) {
+            if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                    result, 0x8380cdu, 0x838102u))
+                return true;
+        }
+        if (*pc == 0x838102u && cpu->S == 0x1fe7u && !timing->owner_crossed(cpu->S + 2u)) {
+            static const DirectRomStep idle_return = {0x838102u, 0u, 0x60u, 1u, 6u};
+            if (Lufia2RunDirectRomTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, &idle_return, 1u))
+                return true;
+        }
+        if (*pc != 0x8381dbu || cpu->S != 0x1fe9u)
+            return false;
+    }
+    if (*pc != 0x83829eu || cpu->S != 0x1fe9u ||
+        !Lufia2RunFieldTriggerExitStep(cpu, pc, steps, cap, write_epoch, dynamic_epoch))
+        return false;
+    if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    if (*pc != 0x83829fu || cpu->S != 0x1feau || timing->owner_crossed(cpu->S + 2u) ||
+        !Lufia2RunFieldTriggerExitStep(cpu, pc, steps, cap, write_epoch, dynamic_epoch))
+        return false;
+    return timing->finish_wait(cpu, *pc, *steps, cap, result);
+}
+
 static int RunDirectRecoveryTailOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
     if (opcode == 0x6bu)
         return Lufia2DecompRunReturn(registers, site, opcode, true, registers->mf, true);
@@ -29,19 +140,25 @@ static bool ResumeDirectRecoveryTail(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
-    if (*pc != 0x8381b6u || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+    const bool item_notice = Lufia2ItemNoticeRecoveryFrame(cpu, 0x1fecu);
+    const uint8_t expected_bank = item_notice ? 0x7eu : 0x83u;
+    if (*pc != 0x8381b6u || cpu->PB != 0x83u || cpu->DB != expected_bank ||
         !cpu->ram || !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
         stack < 0x1f20u || stack > 0x1ffbu || timing->owner_crossed(stack + 4u))
         return false;
     const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 2u);
-    if (caller != 0x838512u && caller != 0x8385d0u && (caller != 0x8ec2adu || stack != 0x1fecu))
+    if (!item_notice && caller != 0x838512u && caller != 0x8385d0u &&
+        (caller != 0x8ec2adu || stack != 0x1fecu))
         return false;
 
     const DirectFieldCallFlow effects = timing->run_call(cpu, pc, 0x83aeb5u, 2u,
         steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryTailOpcode);
     if (effects == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
         return true;
-    if (effects != DIRECT_FIELD_CALL_NEXT || *pc != 0x8381b9u || cpu->S != stack)
+    if (item_notice && effects == DIRECT_FIELD_CALL_HANDOFF &&
+        Lufia2ResumeItemNoticeColourEffects(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+        return true;
+    if ((!item_notice && effects != DIRECT_FIELD_CALL_NEXT) || *pc != 0x8381b9u || cpu->S != stack)
         return false;
 
     static const struct {
@@ -61,7 +178,7 @@ static bool ResumeDirectRecoveryTail(CpuState *cpu, uint32_t *pc, long *steps,
             continue;
         const uint8_t opcode = tail[index].opcode;
         const unsigned length = tail[index].length;
-        if (*pc != site || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+        if (*pc != site || cpu->PB != 0x83u || cpu->DB != expected_bank ||
             (site < 0x8381c5u && !cpu->m_flag) ||
             cpu->S != stack + (site == 0x8381c5u) ||
             !timing->boundary_ready(cpu, site, length, *steps, cap))
@@ -71,7 +188,11 @@ static bool ResumeDirectRecoveryTail(CpuState *cpu, uint32_t *pc, long *steps,
                 steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryTailOpcode);
             if (sound == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
                 return true;
-            if (sound != DIRECT_FIELD_CALL_NEXT)
+            const bool notice_return = item_notice && *pc == 0x8381c4u && cpu->S == stack &&
+                (sound == DIRECT_FIELD_CALL_NEXT || sound == DIRECT_FIELD_CALL_HANDOFF);
+            if (notice_return && cpu->PB == 0x80u)
+                cpu->PB = 0x83u;
+            if (sound != DIRECT_FIELD_CALL_NEXT && !notice_return)
                 return false;
             continue;
         }
@@ -220,12 +341,19 @@ bool Lufia2ResumeRecoveryActorSlotStart(const FieldMapRecoveryHost *host, CpuSta
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint32_t entry = 0x83bb93u;
-    if (*pc != entry || cpu->PB != 0x83u || cpu->DB != 0x83u ||
+    const bool item_notice = Lufia2ItemNoticeActorSlotFrame(cpu);
+    if (*pc != entry || cpu->PB != 0x83u || (cpu->DB != 0x83u && !item_notice) ||
         !cpu->ram || !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
         cpu->S < 0x1f03u || cpu->S > 0x1ffcu ||
         Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) != 0x008381a7u)
         return false;
-    if (timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, host->owns_actor_slot)) {
+    bool prepared = timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, host->owns_actor_slot);
+    if (!prepared && item_notice) {
+        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, entry, 0x83bba1u))
+            return true;
+        prepared = *pc == 0x83bba1u;
+    }
+    if (prepared) {
         if (timing->finish_wait(cpu, *pc, *steps, cap, result))
             return true;
         if (*pc == 0x83bba1u) {
@@ -260,18 +388,25 @@ bool Lufia2ResumeRecoveryActorSlotStart(const FieldMapRecoveryHost *host, CpuSta
                 return true;
             const uint32_t trigger = 0x008381b3u;
             if (updated == DIRECT_FIELD_CALL_NEXT && *pc == trigger &&
-                cpu->PB == 0x83u && cpu->DB == 0x83u &&
+                cpu->PB == 0x83u && (cpu->DB == 0x83u || item_notice) &&
                 cpu->m_flag && cpu->x_flag && !cpu->D && !cpu->_flag_D) {
                 const DirectFieldCallFlow checked = timing->run_call(cpu, pc, 0x008381c6u, 2u,
                     steps, cap, write_epoch, dynamic_epoch, result, RunDirectRecoveryTriggerCall);
                 if (checked == DIRECT_FIELD_CALL_FINISHED)
                     return true;
-                if (host->run_trigger_front && checked == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x8381c6u &&
-                    host->run_trigger_front(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                        0x81b5u, result) == DIRECT_FIELD_CALL_FINISHED)
-                    return true;
+                if (checked == DIRECT_FIELD_CALL_HANDOFF && *pc == 0x8381c6u) {
+                    if (item_notice && ResumeItemNoticeTrigger(host, cpu, pc, steps, cap,
+                            write_epoch, dynamic_epoch, result))
+                        return true;
+                    if (!item_notice && host->run_trigger_front && host->run_trigger_front(cpu, pc, steps,
+                            cap, write_epoch, dynamic_epoch, 0x81b5u, result) == DIRECT_FIELD_CALL_FINISHED)
+                        return true;
+                }
             }
             if (ResumeDirectRecoveryTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
+                return true;
+            if (item_notice && *pc == 0x8eb7a9u && host->resume_item_notice &&
+                host->resume_item_notice(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;
             if (ResumeDirectMapRecoveryLoop(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
                 return true;

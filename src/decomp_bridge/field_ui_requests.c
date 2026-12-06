@@ -1,6 +1,7 @@
 #include "field_ui_requests.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "field_item_notice_frame.h"
 #include "boundary_opcode.h"
 #include "native_rom_control.h"
 #include "native_span_bus.h"
@@ -25,7 +26,9 @@ DirectFieldCallFlow Lufia2ResumeFieldWindowTimer(CpuState *cpu, uint32_t *pc,
     const uint32_t clear = 0x80c234u;
     const uint32_t return_site = 0x80c23cu;
     const uint16_t stack = cpu->S;
-    if (*pc != entry || cpu->PB != 0x80u || cpu->DB != 0x83u || !cpu->ram ||
+    const bool item_notice = Lufia2ItemNoticeRecoveryFrame(cpu, 0x1fe7u) &&
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 3u) == 0x8381a0u && cpu->ram[0x1d0c1u] != 1u;
+    if (*pc != entry || cpu->PB != 0x80u || (cpu->DB != 0x83u && !item_notice) || !cpu->ram ||
         !cpu->m_flag || !cpu->x_flag || cpu->D || cpu->_flag_D ||
         stack < 0x1f08u || stack > 0x1ffau || lufia2_direct_continuation_runtime.owner_crossed(stack + 2u) ||
         cpu->ram[stack + 1u] != 0x78u || cpu->ram[stack + 2u] != 0x9cu)

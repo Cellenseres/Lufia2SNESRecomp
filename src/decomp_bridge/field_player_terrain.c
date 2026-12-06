@@ -1,6 +1,7 @@
 #include "field_player_continuation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "field_item_notice_frame.h"
 #include "boundary_opcode.h"
 #include "direct_rom_tail.h"
 #include "native_rom_control.h"
@@ -127,8 +128,12 @@ bool Lufia2ResumeFieldPlayerTerrainActor(CpuState *cpu, uint32_t *pc, long *step
 bool Lufia2ResumeFieldPlayerTerrainOffset(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (*pc != 0x83f9d4u || !cpu->ram || cpu->PB != 0x83u || !cpu->m_flag ||
-        cpu->x_flag || cpu->D || cpu->_flag_D ||
-        Lufia2DecompStackLongReturn(cpu->ram + 0x1ffdu) != 0x838080u)
+        cpu->x_flag || cpu->D || cpu->_flag_D)
+        return false;
+    const bool item_notice = Lufia2ItemNoticeRecoveryFrame(cpu, 0x1fe4u) &&
+        cpu->ram[0x1fe5u] == 0x73u && cpu->ram[0x1fe6u] == 0xfbu &&
+        Lufia2DecompStackLongReturn(cpu->ram + 0x1fe7u) == 0x838284u;
+    if (!item_notice && Lufia2DecompStackLongReturn(cpu->ram + 0x1ffdu) != 0x838080u)
         return false;
     const bool terrain_script = cpu->S == 0x1ff1u && cpu->DB == 0x91u &&
         cpu->ram[0x1ff2u] == 0x55u && cpu->ram[0x1ff3u] == 0xf7u &&
@@ -138,7 +143,7 @@ bool Lufia2ResumeFieldPlayerTerrainOffset(CpuState *cpu, uint32_t *pc, long *ste
         cpu->ram[0x1ff1u] == 0xd6u && cpu->ram[0x1ff2u] == 0xf8u &&
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ff5u) == 0x83f7c8u &&
         cpu->ram[0x1ff8u] == 0xe8u && cpu->ram[0x1ff9u] == 0xddu;
-    if (!terrain_script && !object_tiles)
+    if (!terrain_script && !object_tiles && !item_notice)
         return false;
 
     for (;;) {

@@ -16,6 +16,9 @@ typedef enum FieldFadeFlow {
     FIELD_FADE_FINISHED,
 } FieldFadeFlow;
 
+bool Lufia2ResumeItemNoticeColourEffects(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+
 FieldFadeFlow Lufia2RouteFieldFade(const FieldFadeChildren *children, CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 

@@ -1,6 +1,7 @@
 #include "actor_record_continuation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "field_item_notice_frame.h"
 #include "actor_record_offsets_clock.h"
 #include "frame_returns.h"
 #include "native_rom_control.h"
@@ -150,7 +151,9 @@ static void RunDirectActorProbeBody(CpuState *cpu, uint32_t *pc, long *steps,
         {0xc0f4u, 0x06e2u, 0xadu, 3u},
         {0xc0f7u, 0x0091u, 0x85u, 2u},
     };
-    if (!cpu->m_flag || cpu->DB != 0x83u || cpu->D)
+    const bool item_notice = Lufia2ItemNoticeRecoveryFrame(cpu, 0x1fe7u) &&
+        cpu->ram[0x1fe8u] == 0x80u && cpu->ram[0x1fe9u] == 0x82u;
+    if (!cpu->m_flag || (cpu->DB != 0x83u && !item_notice) || cpu->D)
         return;
     for (unsigned i = 0; i < sizeof probe / sizeof probe[0]; ++i) {
         const uint32_t site = 0x830000u | probe[i].address;
@@ -202,7 +205,8 @@ void Lufia2ResumeFieldPlayerProbe(CpuState *cpu, uint32_t *pc, long *steps,
     const uint16_t stack = cpu->S;
     const uint32_t landing = 0x830000u |
         ((uint16_t)((cpu->ram[stack + 2u] << 8 | cpu->ram[stack + 1u]) + 1u));
-    if (landing != 0x83822du &&
+    const bool item_notice = landing == 0x838281u && Lufia2ItemNoticeRecoveryFrame(cpu, 0x1fe7u);
+    if (!item_notice && landing != 0x83822du &&
         landing != 0x83be04u && landing != 0x83bd2bu && landing != 0x83bc64u &&
         landing != 0x83c252u && landing != 0x83c2b9u &&
         landing != 0x83c41au && landing != 0x83c3e6u &&

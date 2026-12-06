@@ -1,6 +1,7 @@
 #include "field_text_continuation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "field_item_notice_frame.h"
 #include "boundary_opcode.h"
 #include "native_rom_control.h"
 #include "native_span_bus.h"
@@ -308,9 +309,10 @@ DirectFieldCallFlow Lufia2RunDirectFieldText(CpuState *cpu, uint32_t *pc,
     if (!cpu->ram || cpu->S < 0x1f08u || cpu->S > 0x1ffcu)
         return DIRECT_FIELD_CALL_HANDOFF;
     const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u);
+    const bool item_notice = Lufia2ItemNoticeRecoveryFrame(cpu, 0x1fe9u) && caller == 0x8381a0u;
     const bool idle_tick = *pc == 0x809c79u &&
         (caller == 0x838076u || caller == 0x8381a0u) &&
-        cpu->PB == 0x80u && cpu->DB == 0x83u && cpu->m_flag && cpu->x_flag &&
+        cpu->PB == 0x80u && (cpu->DB == 0x83u || item_notice) && cpu->m_flag && cpu->x_flag &&
         !cpu->D && !cpu->_flag_D && !(cpu->ram[0x099bu] & 0x8au);
     bool body_ready = true;
     if (!idle_tick && (caller != 0x838076u || !Lufia2DecompDirectFieldTextReady(cpu, &body_ready)))
