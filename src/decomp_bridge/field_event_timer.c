@@ -537,7 +537,10 @@ bool Lufia2RunFieldEventTimerBody(const FieldEventTimerHost *host, CpuState *cpu
 bool Lufia2ResumeFieldEventTimer(const FieldEventTimerHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
-    const bool owned_active_slot = Lufia2SceneTransitionEventTimerFrame(cpu, cpu->S) ||
+    const bool field_contact = cpu->DB == 0x83u && cpu->ram && cpu->S == 0x1ff9u &&
+        Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 1u) == 0x83823au &&
+        cpu->ram[0x1ffeu] == 0x8eu && cpu->ram[0x1fffu] == 0x80u;
+    const bool owned_active_slot = field_contact || Lufia2SceneTransitionEventTimerFrame(cpu, cpu->S) ||
         (cpu->DB == 0x80u && MapInstallEventTimerFrame(cpu, cpu->S));
     if (!timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, Lufia2DecompEventTimerStepHookOwned))
         RunDirectEventTimerPrefix(cpu, pc, steps, step_cap, write_epoch, dynamic_epoch);

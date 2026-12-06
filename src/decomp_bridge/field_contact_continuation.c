@@ -257,19 +257,15 @@ bool Lufia2RunFieldContactRoutes(const FieldContactRoutes *routes, CpuState *cpu
         routes->select_contact(cpu, pc, steps, cap, write_epoch, dynamic_epoch);
         if (timing->finish_wait(cpu, *pc, *steps, cap, result))
             return true;
-        if (*pc == 0x8381fau && cpu->ram && cpu->S == 0x1ffcu &&
-            cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->m_flag && !cpu->x_flag &&
-            !cpu->D && !cpu->_flag_D && cpu->ram[0x1ffeu] == 0x8eu &&
-            cpu->ram[0x1fffu] == 0x80u) {
-            const DirectFieldCallFlow tail = contact->contact_tail(cpu, pc, steps,
-                cap, write_epoch, dynamic_epoch, 0x1ffdu, 0x808eu, result);
-            if (tail == DIRECT_FIELD_CALL_FINISHED ||
-                timing->finish_wait(cpu, *pc, *steps, cap, result))
-                return true;
-            if (FieldFrameTailReady(cpu, *pc))
-                return contact->frame_tail(cpu, pc, steps, cap,
-                    write_epoch, dynamic_epoch, result);
-        }
+    }
+    if ((*pc == 0x8381fau || *pc == 0x83822au) && FieldContactCallerMatches(cpu)) {
+        const long cap = timing->step_cap();
+        const DirectFieldCallFlow tail = contact->contact_tail(cpu, pc, steps,
+            cap, write_epoch, dynamic_epoch, 0x1ffdu, 0x808eu, result);
+        if (tail == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (FieldFrameTailReady(cpu, *pc))
+            return contact->frame_tail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     }
     if (*pc == 0x8381dfu &&
         Lufia2ResumeFieldContact(contact, cpu, pc, steps, timing->step_cap(), write_epoch, dynamic_epoch, result))
