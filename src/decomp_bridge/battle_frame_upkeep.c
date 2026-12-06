@@ -97,7 +97,11 @@ bool Lufia2ResumeBattlePreparedFrames(const BattleFrameLoopHost *host, CpuState 
     const uint32_t rebuild_call = preload + 1u;
     const uint32_t rebuild_return = rebuild_call + 4u;
     const uint32_t frame_call = resume - 4u;
-    if (!Lufia2BattleRenderCountdownSite(resume) || (resume != 0x81ac6bu && stack != 0x1fd5u) || cpu->PB != 0x81u || cpu->DB != 0x97u ||
+    const bool standard_frame = resume == 0x81ac6bu || stack == 0x1fd5u;
+    const bool nested_message_frame = stack == 0x1fd9u && cpu->ram &&
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 6u) == 0xc3892du;
+    if (!Lufia2BattleRenderCountdownSite(resume) || (!standard_frame && !nested_message_frame) ||
+        cpu->PB != 0x81u || cpu->DB != 0x97u ||
         !cpu->ram || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
         stack < 0x1f08u || stack > 0x1ffbu || timing->owner_crossed(stack + 1u) ||
         Lufia2DecompStackLongReturn(cpu->ram + stack + 2u) != 0x81a82fu)
