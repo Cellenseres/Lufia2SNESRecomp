@@ -149,9 +149,13 @@ static bool ResumeBattleEnemyInsertionAfterCountdown(const BattleFrameLoopHost *
 bool Lufia2ResumeBattlePreparedFrames(const BattleFrameLoopHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
-    const uint16_t stack = cpu->S;
+    const bool animation_return = *pc == 0x81b001u;
+    if (animation_return && (!cpu->ram || (cpu->S != 0x1fd4u && cpu->S != 0x1fd8u) ||
+            cpu->ram[cpu->S + 1u] != 0xd3u || cpu->ram[cpu->S + 2u] != 0xacu))
+        return false;
+    const uint16_t stack = cpu->S + (animation_return ? 1u : 0u);
     const long cap = timing->step_cap();
-    const uint32_t resume = *pc;
+    const uint32_t resume = animation_return ? 0x81ace5u : *pc;
     const uint32_t preload = resume - 15u;
     const uint32_t rebuild_call = preload + 1u;
     const uint32_t rebuild_return = rebuild_call + 4u;
@@ -165,7 +169,18 @@ bool Lufia2ResumeBattlePreparedFrames(const BattleFrameLoopHost *host, CpuState 
         stack < 0x1f08u || stack > 0x1ffbu || timing->owner_crossed(stack + 1u) ||
         Lufia2DecompStackLongReturn(cpu->ram + stack + 2u) != 0x81a82fu)
         return false;
-    while (*pc == resume && cpu->S == stack) {
+    if (animation_return) {
+        if (!Lufia2RunBattleResultReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x60u))
+            return false;
+        if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (*pc != 0x81acd4u || cpu->S != stack + 1u)
+            return false;
+        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, 0x81acd4u, rebuild_call))
+            return true;
+    }
+    while ((*pc == resume || *pc == rebuild_call) && cpu->S == stack) {
         if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
                 result, preload, resume + 4u))
             return true;

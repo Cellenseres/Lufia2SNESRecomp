@@ -43,7 +43,8 @@ static inline uint16_t Lufia2BattleAnimationWaitCaller(const CpuState *cpu, uint
 }
 
 static inline bool Lufia2BattleResultEntry(uint32_t pc) {
-    return pc == 0x85e685u || pc == 0x85e70du || pc == 0x85e7bbu || pc == 0x81de93u || pc == 0x81dea8u;
+    return pc == 0x81b001u || pc == 0x85e685u || pc == 0x85e70du || pc == 0x85e7bbu ||
+        pc == 0x81de93u || pc == 0x81dea8u;
 }
 
 bool Lufia2ResumeBattleActionOwnerReturn(CpuState *cpu, uint32_t *pc, long *steps,

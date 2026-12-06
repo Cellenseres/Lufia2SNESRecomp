@@ -47,6 +47,9 @@ bool Lufia2RunBattleScheduler(const BattleSchedulerHost *host, uint32_t entry, C
     if (host->result.result && Lufia2RunBattleResultScheduler(&host->result, entry, cpu, pc, steps,
             write_epoch, dynamic_epoch, result))
         return true;
+    if (entry == 0x85ec9au && *pc == 0x81b001u && host->display.resume_frame_loop &&
+        host->display.resume_frame_loop(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
     if (entry == 0x848d53u && *pc == 0x848c95u)
         return Lufia2ResumeBattleSwirlRows(host->render, cpu, pc, steps, write_epoch, dynamic_epoch, result);
     return entry == 0x85ec9au && *pc == 0x81b5c4u &&
