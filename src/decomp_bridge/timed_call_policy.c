@@ -130,6 +130,12 @@ bool Lufia2DecompNeedsTimedCall(uint32_t site, uint32_t target,
     if (site == 0x8088b4u && target == 0x808db3u)
         return true;
 
+    if (!registers->e &&
+        ((site == 0x83b394u && target == 0x80c01du) ||
+         (site == 0x80c024u && target == 0x80bfaau) ||
+         (site == 0x83b398u && target == 0x80c1a7u)))
+        return true;
+
     if (site == 0x829509u || site == 0x82ce8au || (site >= 0x82810eu && site <= 0x8281e5u) ||
         (site >= 0x8284d5u && site <= 0x828578u) ||
         (site >= 0x8286c4u && site <= 0x828703u) ||
