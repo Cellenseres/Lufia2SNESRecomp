@@ -3,6 +3,7 @@
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "boundary_opcode.h"
 #include "direct_rom_tail.h"
+#include "frame_returns.h"
 #include "native_rom_control.h"
 #include "native_span_bus.h"
 
@@ -463,6 +464,82 @@ static bool ResumeDirectPlayerMapCell(CpuState *cpu, uint32_t *pc, long *steps,
     return false;
 }
 
+static bool PlayerItemNoticeWaitHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+    return (pc == 0x8eb552u || pc == 0x8eb554u) && Lufia2DecompFramePollHookIsNative(hook);
+}
+
+static bool ResumePlayerItemRegionNotice(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint16_t stack = cpu->S;
+    if (*pc != 0x8eb5fbu || !cpu->ram || cpu->PB != 0x8eu || !cpu->m_flag || cpu->x_flag ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x8eb76fu ||
+        cpu->ram[stack + 4u] != 0x20u || cpu->ram[stack + 5u] != 0xb7u ||
+        timing->owner_crossed(stack + 3u))
+        return false;
+    if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, 0x8eb5fbu, 0x8eb63au))
+        return true;
+    if (*pc != 0x8eb63au || cpu->S != stack)
+        return false;
+    static const DirectRomStep name_return = {0x8eb63au, 0u, 0x6bu, 1u, 6u};
+    if (Lufia2RunDirectRomTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, &name_return, 1u))
+        return true;
+    if (*pc != 0x8eb770u || cpu->S != stack + 3u)
+        return false;
+    if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, 0x8eb770u, 0x8eb781u))
+        return true;
+    if (*pc != 0x8eb781u)
+        return false;
+    const DirectFieldCallFlow wait = timing->run_call(cpu, pc, 0x8eb550u, 2u,
+        steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
+    if (wait == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    if ((*pc != 0x8eb552u && *pc != 0x8eb554u) || cpu->S != stack + 1u ||
+        cpu->ram[cpu->S + 1u] != 0x83u || cpu->ram[cpu->S + 2u] != 0xb7u)
+        return false;
+    while (*pc == 0x8eb552u || *pc == 0x8eb554u) {
+        if (!timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, PlayerItemNoticeWaitHookOwned))
+            return false;
+        if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+
+static bool ResumePlayerItemRegionRecord(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint16_t stack = cpu->S;
+    while (*pc >= 0x8eb6e4u && *pc < 0x8eb739u) {
+        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, 0x8eb6e4u, 0x8eb739u))
+            return true;
+        uint32_t target;
+        unsigned frame_size = 2u;
+        switch (*pc) {
+        case 0x8eb6efu: case 0x8eb6fdu: case 0x8eb706u: case 0x8eb724u: case 0x8eb727u:
+            target = 0x8eb7cdu;
+            break;
+        case 0x8eb715u: target = 0x82fb1fu; frame_size = 3u; break;
+        case 0x8eb71eu: target = 0x8eb760u; break;
+        case 0x8eb733u: target = 0x83f559u; frame_size = 3u; break;
+        default: return false;
+        }
+        const DirectFieldCallFlow child = timing->run_call(cpu, pc, target, frame_size,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+        if (child == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (child == DIRECT_FIELD_CALL_HANDOFF && target == 0x8eb760u && cpu->S + 5u == stack)
+            return ResumePlayerItemRegionNotice(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
+        if (child != DIRECT_FIELD_CALL_NEXT)
+            return false;
+        cpu->PB = 0x8eu;
+    }
+    return false;
+}
+
 bool Lufia2ResumeFieldPlayerItemRegion(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result, uint32_t return_pc) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
@@ -493,21 +570,10 @@ bool Lufia2ResumeFieldPlayerItemRegion(CpuState *cpu, uint32_t *pc, long *steps,
             steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
         if (record == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
             return true;
-        if (record != DIRECT_FIELD_CALL_NEXT || *pc != 0x8eb6e4u || cpu->S != stack || cpu->Y != 0xffffu)
+        if (record != DIRECT_FIELD_CALL_NEXT || *pc != 0x8eb6e4u || cpu->S != stack)
             return false;
-        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                result, 0x8eb6e4u, 0x8eb733u))
-            return true;
-        if (*pc != 0x8eb733u)
-            return false;
-        const DirectFieldCallFlow notice = timing->run_call(cpu, pc, 0x83f559u, 3u,
-            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
-        if (notice == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
-            return true;
-        if (notice != DIRECT_FIELD_CALL_NEXT || *pc != 0x8eb737u || cpu->S != stack)
-            return false;
-        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                result, 0x8eb737u, 0x8eb739u))
+        cpu->PB = 0x8eu;
+        if (ResumePlayerItemRegionRecord(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result))
             return true;
     }
     const uint32_t site = 0x8eb739u;
