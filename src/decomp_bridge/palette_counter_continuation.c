@@ -1,6 +1,7 @@
 #include "palette_counter_continuation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "field_memory_spans.h"
 #include "menu_control_spans.h"
 #include "menu_raster_spans.h"
 #include "menu_text_position_spans.h"
@@ -51,6 +52,9 @@ int Lufia2RunPaletteCounterSpan(Interp816 *registers, CpuState *cpu, uint32_t si
     long tail_steps;
     int cycles = 0;
     switch (site) {
+    case 0x86057du: case 0x860580u:
+        return Lufia2DecompRunRamTransferSpan(registers, cpu, site, opcode, dynamic_epoch,
+            write_epoch, room, steps);
     case 0x8690ccu: case 0x8690f2u: case 0x869105u: case 0x869150u:
         cycles = Lufia2DecompRunForwardBlockMove(registers, cpu, site, opcode, dynamic_epoch,
             write_epoch, room, &tail_steps);
