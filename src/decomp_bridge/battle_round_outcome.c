@@ -445,9 +445,12 @@ static bool ResumeBattleActionMessageReturn(const BattleResultHost *host, CpuSta
         return true;
     if (presentation != DIRECT_FIELD_CALL_HANDOFF || *pc != 0x85ec81u)
         return false;
-    if (cpu->S + 1u == stack && cpu->DB == 0x7eu)
+    if (cpu->DB == 0x7eu && (cpu->S + 1u == stack || cpu->S + 2u == stack))
         return ResumeBattleActionWaitBody(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
             result, cpu->S, 0x818a5bu, 0x7eu);
+    if (cpu->S + 13u == stack && Lufia2BattleAnimationWaitCaller(cpu, cpu->S + 3u, 0x85e685u))
+        return ResumeBattleActionWaitBody(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, cpu->S, 0x85e684u, 0x97u);
     return cpu->S + 13u == stack && cpu->DB == 0x84u &&
         ResumeBattleActionWaitBody(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
             result, cpu->S, 0x85e7bau, 0x84u);
