@@ -366,6 +366,7 @@ bool Lufia2ResumeBattleActorSpawn(CpuState *cpu, uint32_t *pc,
     switch (entry) {
     case 0x81929eu: arguments_end = 0x8192bbu; break;
     case 0x81a455u: arguments_end = 0x81a46du; break;
+    case 0x81a4a6u: arguments_end = 0x81a4c2u; break;
     case 0x81a1ccu: arguments_end = 0x81a1feu; break;
     case 0x81a4f7u: arguments_end = 0x81a511u; break;
     case 0x81a512u: arguments_end = 0x81a52cu; break;
