@@ -39,6 +39,10 @@ FieldPlayerFlow Lufia2DispatchFieldPlayer(CpuState *cpu, uint32_t *pc, long *ste
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 bool Lufia2ResumeFieldPlayerMovementProbe(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+static inline bool Lufia2FieldPlayerItemRegionSite(uint32_t site) {
+    return site == 0x8eb63bu || site == 0x8eb653u || site == 0x8eb6e0u;
+}
+
 bool Lufia2ResumeFieldPlayerItemRegion(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result, uint32_t return_pc);
 bool Lufia2ResumeFieldPlayerTerrainOffset(CpuState *cpu, uint32_t *pc, long *steps,

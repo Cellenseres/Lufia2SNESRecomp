@@ -466,13 +466,24 @@ static bool ResumeDirectPlayerMapCell(CpuState *cpu, uint32_t *pc, long *steps,
 bool Lufia2ResumeFieldPlayerItemRegion(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result, uint32_t return_pc) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
-    const uint16_t stack = cpu->S;
+    const bool start_probe = *pc == 0x8eb63bu;
+    const uint16_t stack = cpu->S - (start_probe ? 1u : 0u);
     const bool movement = stack == 0x1ff2u && return_pc == 0x83bd62u;
     const bool slot = stack == 0x1ff4u && return_pc == 0x83c217u;
-    if ((*pc != 0x8eb653u && *pc != 0x8eb6e0u) || (!movement && !slot) || !cpu->ram ||
-        cpu->PB != 0x8eu || cpu->DB != 0x7eu || cpu->D || cpu->_flag_D ||
-        !cpu->m_flag || cpu->x_flag || cpu->ram[stack + 1u] != 0x83u ||
+    if (!Lufia2FieldPlayerItemRegionSite(*pc) || (!movement && !slot) || !cpu->ram ||
+        cpu->PB != 0x8eu || cpu->D || cpu->_flag_D || !cpu->m_flag ||
         Lufia2DecompStackLongReturn(cpu->ram + stack + 2u) != return_pc - 1u)
+        return false;
+    if (start_probe) {
+        if (cpu->DB != 0x83u)
+            return false;
+        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, 0x8eb63bu, 0x8eb653u))
+            return true;
+        if (*pc != 0x8eb653u || cpu->S != stack)
+            return false;
+    }
+    if (cpu->DB != 0x7eu || cpu->x_flag || cpu->ram[stack + 1u] != 0x83u)
         return false;
     if (*pc == 0x8eb653u && timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
             result, 0x8eb653u, 0x8eb739u))
