@@ -36,9 +36,14 @@ bool Lufia2RunFieldTriggerExitStep(CpuState *cpu, uint32_t *pc, long *steps,
 
 static bool RunFieldTriggerRegionOwner(const FieldTriggerHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    return host->resume_region_owner && Lufia2DecompFieldRegionEntry(*pc) &&
-        host->resume_region_owner(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-            false, false, result) == FIELD_REGION_OWNER_FINISHED;
+    if (!host->resume_region_owner || !Lufia2DecompFieldRegionEntry(*pc))
+        return false;
+    const FieldRegionOwnerFlow flow = host->resume_region_owner(cpu, pc, steps, cap, write_epoch,
+        dynamic_epoch, false, false, result);
+    if (flow == FIELD_REGION_OWNER_FINISHED)
+        return true;
+    return flow == FIELD_REGION_OWNER_CONTINUE && *pc == 0x83b66eu && host->resume_region_script &&
+        host->resume_region_script(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
 static DirectFieldCallFlow RunDirectFieldTriggerReturn(const FieldTriggerHost *host, CpuState *cpu,

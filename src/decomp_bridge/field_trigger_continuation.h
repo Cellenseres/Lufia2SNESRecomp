@@ -9,6 +9,7 @@ typedef bool (*FieldTriggerResume)(CpuState *, uint32_t *, long *, long, uint64_
 typedef struct FieldTriggerHost {
     FieldTriggerResume resume_event_timer;
     FieldTriggerResume resume_idle;
+    FieldTriggerResume resume_region_script;
     void (*resume_player_probe)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *);
     FieldRegionOwnerFlow (*resume_region_owner)(CpuState *, uint32_t *, long *, long,
         uint64_t *, uint64_t *, bool, bool, int *);

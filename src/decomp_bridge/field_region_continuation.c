@@ -148,11 +148,13 @@ static bool ResumeDirectFieldRectangles(CpuState *cpu, uint32_t *pc, long *steps
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint32_t entry = *pc;
+    const bool stairs = entry == 0x83b66eu;
     const bool area = entry == 0x83b747u;
-    const uint32_t caller = area ? 0x83826bu : 0x83827du;
-    const uint32_t search_site = area ? 0x83b74fu : 0x83b717u;
-    const uint32_t dispatch_site = area ? 0x83b769u : 0x83b722u;
-    const uint32_t return_site = dispatch_site + 4u;
+    const uint32_t caller = stairs ? 0x838268u : area ? 0x83826bu : 0x83827du;
+    const uint32_t search_site = stairs ? 0x83b674u : area ? 0x83b74fu : 0x83b717u;
+    const uint32_t dispatch_site = stairs ? 0u : area ? 0x83b769u : 0x83b722u;
+    const uint32_t return_site = stairs ? 0x83b710u : dispatch_site + 4u;
+    const uint32_t body_end = stairs ? return_site : dispatch_site;
     if (!cpu->ram || cpu->S != 0x1ff9u || cpu->PB != 0x83u || cpu->DB != 0x7eu ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
         cpu->ram[0x1ffau] != (uint8_t)(caller - 1u) || cpu->ram[0x1ffbu] != 0x82u ||
@@ -160,17 +162,19 @@ static bool ResumeDirectFieldRectangles(CpuState *cpu, uint32_t *pc, long *steps
         return false;
     while (*pc != caller) {
         const uint32_t site = *pc;
-        if (site == search_site) {
+        if (site == search_site || (stairs && site == 0x83b67fu)) {
             const DirectFieldCallFlow search = timing->run_call(cpu, pc, 0x83b882u, 2u,
                 steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunNativeRomControl);
             if (search == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
                 return true;
             if (search == DIRECT_FIELD_CALL_DECLINED) {
-                const DirectRomStep enter_search = {search_site, 0xb882u, 0x20u, 3u, 6u};
+                if (stairs)
+                    return false;
+                const DirectRomStep enter_search = {site, 0xb882u, 0x20u, 3u, 6u};
                 if (Lufia2RunDirectRomTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, &enter_search, 1u))
                     return true;
             }
-        } else if (site == 0x83b8beu || site == return_site) {
+        } else if (site == 0x83b8beu || site == return_site || (stairs && site == 0x83b684u)) {
             if (timing->owner_crossed(cpu->S + 2u))
                 return false;
             const DirectRomStep return_step = {site, 0u, 0x60u, 1u, 6u};
@@ -183,9 +187,9 @@ static bool ResumeDirectFieldRectangles(CpuState *cpu, uint32_t *pc, long *steps
                 return true;
             if (child != DIRECT_FIELD_CALL_NEXT)
                 return false;
-        } else if (site >= entry && site < dispatch_site) {
+        } else if (site >= entry && site < body_end) {
             if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
-                    entry, dispatch_site))
+                    entry, body_end))
                 return true;
         } else if (site >= 0x83b882u && site < 0x83b8beu) {
             if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
@@ -208,7 +212,7 @@ bool Lufia2RunFieldRegionScriptCall(CpuState *cpu, uint32_t *pc, long *steps,
     if (host->trigger_exit &&
         (*pc == 0x838268u || *pc == 0x83826bu || *pc == 0x83827du || *pc == 0x83829eu))
         return Lufia2ResumeFieldRegionTail(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
-    if (host->trigger_exit && (*pc == 0x83b747u || *pc == 0x83b711u))
+    if (host->trigger_exit && (*pc == 0x83b66eu || *pc == 0x83b747u || *pc == 0x83b711u))
         return ResumeDirectFieldRectangles(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
     const uint32_t call = 0x0083827au;
     if (*pc != call || cpu->PB != 0x83u || cpu->DB != 0x7eu || !cpu->m_flag || cpu->x_flag ||

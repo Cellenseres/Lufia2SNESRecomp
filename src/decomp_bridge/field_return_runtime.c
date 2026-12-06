@@ -245,6 +245,9 @@ static const FieldTriggerHost field_trigger = {
     .resume_idle = RunDirectFieldIdleBody,
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
     .resume_graphics = true,
+#if defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)
+    .resume_region_script = Lufia2RunFieldRegionScriptCall,
+#endif
 #endif
 #endif
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_RETURN)
