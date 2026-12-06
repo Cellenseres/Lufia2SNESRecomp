@@ -1,6 +1,7 @@
 #include "field_event_timer.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "field_event_script_continuation.h"
 #include "frame_returns.h"
 #include "map_install_continuation.h"
 #include "native_rom_control.h"
@@ -244,6 +245,15 @@ static int RunDirectEventTimerActorCall(Interp816 *registers, uint32_t site, uin
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x83ab4fu, true, true, false);
 }
 
+static bool FieldRedrawEventTimerFrame(const CpuState *cpu, uint16_t stack) {
+    if (!cpu->ram || stack != 0x1ff7u || cpu->DB != 0x8fu ||
+        cpu->ram[stack + 2u] != 0x83u ||
+        Lufia2DecompStackLongReturn(cpu->ram + stack + 6u) != 0x808eb5u)
+        return false;
+    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 3u);
+    return caller == 0x8381ceu || caller == 0x83823au;
+}
+
 static int RunDirectDueEventScriptCall(Interp816 *registers, uint32_t site, uint8_t opcode) {
     return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x80cc35u, false, true, false);
 }
@@ -256,7 +266,8 @@ static bool RunDirectDueEventActorResume(const FieldEventTimerHost *host, CpuSta
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
         cpu->S < 0x1f05u || cpu->S > 0x1ffau)
         return false;
-    if (cpu->DB != 0x83u && (cpu->DB != 0x80u || !MapInstallEventTimerFrame(cpu, cpu->S + 4u)))
+    if (cpu->DB != 0x83u && !FieldRedrawEventTimerFrame(cpu, cpu->S + 2u) &&
+        (cpu->DB != 0x80u || !MapInstallEventTimerFrame(cpu, cpu->S + 4u)))
         return false;
     const unsigned record = cpu->ram[0xabu] | (unsigned)cpu->ram[0xacu] << 8;
     if (record > 0xffffu - 0xd136u)
@@ -304,12 +315,18 @@ static bool RunDirectDueEventActorResume(const FieldEventTimerHost *host, CpuSta
     if (*pc != call || cpu->PB != 0x80u || !cpu->m_flag || cpu->x_flag || cpu->D ||
         cpu->_flag_D || !host->yield_bounce_enabled())
         return false;
+    const bool redraw_script = FieldRedrawEventTimerFrame(cpu, cpu->S + 2u);
     const DirectFieldCallFlow flow = timing->run_call(cpu, pc, 0x80cc35u, 2u,
         steps, cap, write_epoch, dynamic_epoch, result, RunDirectDueEventScriptCall);
     if (flow == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
         return true;
     const uint32_t pull = 0x0080cbefu;
-    if (flow != DIRECT_FIELD_CALL_NEXT || *pc != pull || cpu->PB != 0x80u || cpu->x_flag ||
+    if (flow == DIRECT_FIELD_CALL_HANDOFF && redraw_script &&
+        Lufia2ResumeFieldEventSoundReply(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result))
+        return true;
+    if ((flow != DIRECT_FIELD_CALL_NEXT && !redraw_script) || *pc != pull ||
+        cpu->PB != 0x80u || cpu->x_flag ||
         cpu->S > 0x1ffdu || !timing->boundary_ready(cpu, pull, 1u, *steps, cap))
         return false;
     Interp816 registers = timing->make_registers(cpu, pull);
@@ -331,7 +348,7 @@ bool Lufia2RunDueFieldEventTimerSlot(const FieldEventTimerHost *host, CpuState *
         return false;
     const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + cpu->S + 3u);
     const bool map_install = cpu->DB == 0x80u && MapInstallEventTimerFrame(cpu, cpu->S + 2u);
-    if (!map_install && (cpu->DB != 0x83u || (caller != 0x008381ceu && caller != 0x0083823au &&
+    if (!map_install && !FieldRedrawEventTimerFrame(cpu, cpu->S) && (cpu->DB != 0x83u || (caller != 0x008381ceu && caller != 0x0083823au &&
         !Lufia2SceneTransitionEventTimerFrame(cpu, cpu->S + 2u))))
         return false;
     static const uint8_t signature[] = {0xdau, 0x86u, 0xa7u};
@@ -418,14 +435,8 @@ static bool RunDirectEventTimerRedraw(const FieldEventTimerHost *host, CpuState 
     long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
-    if (!cpu->ram || stack != 0x1ff7u || cpu->PB != 0x80u || cpu->DB != 0x8fu ||
-        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
-        cpu->ram[stack + 2u] != 0x83u ||
-        Lufia2DecompStackLongReturn(cpu->ram + stack + 6u) != 0x808eb5u ||
-        timing->owner_crossed(stack + 5u))
-        return false;
-    const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 3u);
-    if (caller != 0x8381ceu && caller != 0x83823au)
+    if (!FieldRedrawEventTimerFrame(cpu, stack) || cpu->PB != 0x80u ||
+        !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D || timing->owner_crossed(stack + 5u))
         return false;
 
     const DirectFieldCallFlow request = timing->run_call(cpu, pc, 0x80cc26u, 3u,
@@ -457,8 +468,9 @@ static bool RunDirectEventTimerRedraw(const FieldEventTimerHost *host, CpuState 
 bool Lufia2RunFieldEventTimerBody(const FieldEventTimerHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, bool owned_active_slot, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
-    /* Allow one load and tail per slot, plus the start of the final scan. */
-    const unsigned phases = owned_active_slot ? 18u : 17u;
+    enum { EVENT_TIMER_SLOTS = 8u, EVENT_TIMER_REDRAW_PHASES = EVENT_TIMER_SLOTS * 4u + 1u };
+    /* A redraw can visit the load, decrement, script and increment in every slot. */
+    unsigned phases = owned_active_slot ? 18u : 17u;
     for (unsigned phase = 0u; phase < phases; ++phase) {
         if (timing->finish_wait(cpu, *pc, *steps, step_cap, result))
             return true;
@@ -480,6 +492,10 @@ bool Lufia2RunFieldEventTimerBody(const FieldEventTimerHost *host, CpuState *cpu
                 return true;
             if (*pc != 0x80cbf0u)
                 return false;
+            if (FieldRedrawEventTimerFrame(cpu, cpu->S)) {
+                owned_active_slot = true;
+                phases = EVENT_TIMER_REDRAW_PHASES;
+            }
             continue;
         }
         if (site == 0x80cbf0u) {

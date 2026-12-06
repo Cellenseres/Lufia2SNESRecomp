@@ -2,6 +2,7 @@
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "direct_continuation_runtime.h"
+#include "direct_field_call.h"
 #include "direct_rom_tail.h"
 #include "frame_register_boundaries.h"
 #include "frame_returns.h"
@@ -35,6 +36,22 @@ static bool ResumeDirectFieldEventStart(CpuState *cpu, uint32_t *pc, long *steps
     *pc = (uint32_t)registers.k << 16 | registers.pc;
     ++*steps;
     return lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result);
+}
+
+static bool RunFieldScriptSelectorLoad(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint32_t site = 0x83826bu;
+    if (*pc != site || !Lufia2DirectFieldBoundaryReadyWithHook(cpu, site, 3u, *steps, cap,
+            Lufia2DecompFieldRegionHookOwned))
+        return false;
+    Interp816 registers;
+    uint8_t opcode;
+    if (!timing->read_accounted_opcode(cpu, site, &registers, &opcode) || opcode != 0xadu)
+        return false;
+    timing->run_accounted_span(cpu, &registers, pc, opcode, steps, cap,
+        write_epoch, dynamic_epoch, NULL);
+    return *pc == 0x83826eu;
 }
 
 bool Lufia2ResumeFieldRegionTail(CpuState *cpu, uint32_t *pc, long *steps,
@@ -75,6 +92,12 @@ bool Lufia2ResumeFieldRegionTail(CpuState *cpu, uint32_t *pc, long *steps,
             break;
         if (at_selector) {
             const uint32_t end = selector == 0x83826bu ? 0x83827au : 0x83829eu;
+            if (selector == 0x83826bu) {
+                if (!RunFieldScriptSelectorLoad(cpu, pc, steps, cap, write_epoch, dynamic_epoch))
+                    return false;
+                if (lufia2_direct_continuation_runtime.finish_wait(cpu, *pc, *steps, cap, result))
+                    return true;
+            }
             if (lufia2_direct_continuation_runtime.run_instructions(cpu, pc, steps, cap,
                     write_epoch, dynamic_epoch, result, selector, end))
                 return true;

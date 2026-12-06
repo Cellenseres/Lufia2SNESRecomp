@@ -6027,8 +6027,10 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                                     "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_redraw.c"
                                     "${CMAKE_SOURCE_DIR}/src/decomp_bridge/menu_window_request.c")
                             endif()
+                            set(_needs_sound_reply FALSE)
                             if(_text MATCHES "#define LUFIA2_HAVE_NATIVE_FRAME_EXIT_STEPS 1" AND
                                _text MATCHES "#define LUFIA2_HAVE_NATIVE_BATTLE_INPUT_CLOCK 1")
+                                set(_needs_sound_reply TRUE)
                                 list(APPEND _result
                                     "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_command_draw.c"
                                     "${CMAKE_SOURCE_DIR}/src/decomp_bridge/battle_command_selection.c"
@@ -6082,8 +6084,9 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                                 if(_actor_slot_calls)
                                     if(_field_trigger_fronts AND _frame_register_boundaries AND
                                        _field_control_steps AND _text_print_steps)
+                                        set(_needs_sound_reply TRUE)
                                         list(APPEND _result
-                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/direct_rom_tail.c"
+                                            "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_event_script_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_event_timer.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_scheduler_continuation.c"
                                             "${CMAKE_SOURCE_DIR}/src/decomp_bridge/field_fade_continuation.c"
@@ -6147,6 +6150,11 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                                     endif()
                                 endif()
                             endif()
+                        endif()
+                        if(_needs_sound_reply)
+                            list(APPEND _result
+                                "${CMAKE_SOURCE_DIR}/src/decomp_bridge/direct_rom_tail.c"
+                                "${CMAKE_SOURCE_DIR}/src/decomp_bridge/sound_reply_continuation.c")
                         endif()
                         if("LUFIA2_HAVE_NATIVE_OPCODE_WINDOW_CONTEXT=1" IN_LIST _definitions)
                             string(PREPEND _text "#define LUFIA2_DIRECT_FIELD_PREPARATION_OPCODE_WINDOW 1\n")
