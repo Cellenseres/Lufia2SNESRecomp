@@ -1457,6 +1457,11 @@ static bool RunDirectSchedulerWait(CpuState *cpu, uint32_t *pc, long *steps,
     (void)result;
     return false;
 #else
+#if defined(LUFIA2_HAVE_DIRECT_PLAYER_PROBE)
+    if ((*pc == 0x8eb552u || *pc == 0x8eb554u) &&
+        Lufia2ResumeFieldPlayerNoticeFrame(cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
+#endif
     static const FieldSchedulerWaitHost waits = {
         .field_map = &field_map_routes,
 #if defined(LUFIA2_HAVE_DIRECT_FIELD_PREPARATION)

@@ -37,6 +37,8 @@ static inline bool Lufia2FieldPlayerPage(uint32_t pc) {
 
 FieldPlayerFlow Lufia2DispatchFieldPlayer(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
+bool Lufia2ResumeFieldPlayerNoticeFrame(CpuState *cpu, uint32_t *pc, long *steps,
+    uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 bool Lufia2ResumeFieldPlayerMovementProbe(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 static inline bool Lufia2FieldPlayerItemRegionSite(uint32_t site) {
