@@ -173,7 +173,7 @@ bool Lufia2ResumeBattleRoundOutcome(const BattleResultHost *host, CpuState *cpu,
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
     const long cap = timing->step_cap();
-    if (*pc != 0x81b0bbu || !cpu->ram || (stack != 0x1fd0u && stack != 0x1fd3u && stack != 0x1fd4u) ||
+    if (*pc != 0x81b0bbu || !cpu->ram || (stack != 0x1fbbu && stack != 0x1fd0u && stack != 0x1fd3u && stack != 0x1fd4u) ||
         cpu->PB != 0x81u || !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x81b088u)
         return false;
@@ -305,6 +305,66 @@ bool Lufia2ResumeBattleActionFinish(const BattleResultHost *host, CpuState *cpu,
         ResumeDirectBattleActionFinishWait(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch, result);
 }
 
+static bool DirectBattleScriptResultSite(uint32_t site) {
+    return (site >= 0x85b544u && site <= 0x85b54du) ||
+        (site >= 0x85ccceu && site <= 0x85cce2u) ||
+        (site >= 0x85c2c9u && site <= 0x85c305u) ||
+        (site >= 0x85b45eu && site <= 0x85b482u) ||
+        (site >= 0x85c4deu && site <= 0x85c4f0u) ||
+        (site >= 0x81faedu && site <= 0x81faf4u) ||
+        site == 0x81ab65u || site == 0x81ab69u ||
+        site == 0x81b057u || site == 0x81b05au || site == 0x81b089u ||
+        site == 0x81a830u || site == 0x81a831u;
+}
+
+static int RunDirectBattleScriptResultSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
+    uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, unsigned budget, long *steps) {
+    (void)opcode;
+    return lufia2_direct_continuation_runtime.run_continuation(registers, cpu, pc, dynamic_epoch,
+        write_epoch, true, budget, steps);
+}
+
+static bool ResumeDirectBattleScriptResult(const BattleCommandContinuation *command, CpuState *cpu, uint32_t *pc,
+    long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const long cap = timing->step_cap();
+    if (*pc != 0x85b544u || cpu->S != 0x1fc4u || cpu->PB != 0x85u || cpu->DB != 0x85u ||
+        !cpu->m_flag || cpu->x_flag || cpu->_flag_D)
+        return false;
+    while (DirectBattleScriptResultSite(*pc)) {
+        const uint32_t site = *pc;
+        if (site >= 0x85ccceu && site <= 0x85cce2u && command->owns_action_clear &&
+            timing->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch, command->owns_action_clear)) {
+            if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+                return true;
+            continue;
+        }
+        if (site == 0x85c4e2u || site == 0x85c4ebu) {
+            const DirectFieldCallFlow child = timing->run_call(cpu, pc, 0x85c168u, 2u,
+                steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+            if (child == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+                return true;
+            if (child != DIRECT_FIELD_CALL_NEXT)
+                return false;
+            cpu->PB = 0x85u;
+            continue;
+        }
+        if (!timing->boundary_ready(cpu, site, 1u, *steps, cap))
+            return false;
+        Interp816 registers;
+        uint8_t opcode;
+        if (!timing->read_accounted_opcode(cpu, site, &registers, &opcode) ||
+            (opcode == 0x60u && (cpu->S > 0x1ffdu || timing->owner_crossed(cpu->S + 2u))) ||
+            (opcode == 0x6bu && (cpu->S > 0x1ffcu || timing->owner_crossed(cpu->S + 3u))))
+            return false;
+        timing->run_accounted_span(cpu, &registers, pc, opcode, steps, cap,
+            write_epoch, dynamic_epoch, RunDirectBattleScriptResultSpan);
+        if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+    }
+    return false;
+}
+
 bool Lufia2RunBattleResultScheduler(const BattleResultSchedulerHost *host, uint32_t entry, CpuState *cpu,
     uint32_t *pc, long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     if (entry != 0x85ec9au) {
@@ -324,12 +384,19 @@ bool Lufia2RunBattleResultScheduler(const BattleResultSchedulerHost *host, uint3
         Lufia2ResumeBattleDisplayCleanup(host->sprite_upload, cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;
     if (*pc == 0x81b0bbu) {
+        const bool nested_script = cpu->S == 0x1fbbu;
         if (Lufia2ResumeBattleRoundOutcome(host->result, cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
         if (*pc == 0x81b0c1u &&
             Lufia2ResumeBattleCommandPhase(host->command, cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
+        if (nested_script && *pc == 0x85b544u && ResumeDirectBattleScriptResult(host->command, cpu, pc,
+                steps, write_epoch, dynamic_epoch, result))
+            return true;
         if (*pc == 0x81892eu &&
+            Lufia2ResumeBattleCommandPhase(host->command, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
+        if (nested_script && *pc == 0x81ab0cu &&
             Lufia2ResumeBattleCommandPhase(host->command, cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
     }
