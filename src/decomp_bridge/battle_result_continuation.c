@@ -637,13 +637,22 @@ bool Lufia2BattlePresentationFrameMatches(const CpuState *cpu) {
         cpu->ram[stack + 11u] != 0x2du || cpu->ram[stack + 12u] != 0x89u)
         return false;
     const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 4u);
-    if (stack == 0x1fd0u)
-        return cpu->DB == 0x97u && (caller == 0x81a966u || caller == 0x81aa71u || caller == 0x81ad8au);
-    const bool effect_caller = caller == 0x81a966u || caller == 0x81a9ebu ||
-        caller == 0x81ab0au || (stack == 0x1fd3u && caller == 0x81ad8au) ||
-        (stack == 0x1fd4u && caller == 0x81aa71u);
-    return (cpu->DB == 0x97u && effect_caller) ||
-        (cpu->DB == 0x84u && caller == 0x81ab68u);
+    if (cpu->DB == 0x84u)
+        return stack != 0x1fd0u && caller == 0x81ab68u;
+    if (cpu->DB != 0x97u)
+        return false;
+    switch (caller) {
+    case 0x81a966u:
+    case 0x81a9ebu:
+    case 0x81ab0au:
+        return true;
+    case 0x81aa71u:
+        return stack != 0x1fd3u;
+    case 0x81ad8au:
+        return stack != 0x1fd4u;
+    default:
+        return false;
+    }
 }
 
 bool Lufia2ResumeBattlePresentationReturn(CpuState *cpu, uint32_t *pc, long *steps,
