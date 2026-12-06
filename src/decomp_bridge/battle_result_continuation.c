@@ -669,6 +669,15 @@ bool Lufia2ResumeBattlePresentationReturn(CpuState *cpu, uint32_t *pc, long *ste
         if (timing->finish_wait(cpu, *pc, *steps, cap, result))
             return true;
     }
+    return Lufia2ResumeBattleActionOwnerReturn(cpu, pc, steps, cap,
+        write_epoch, dynamic_epoch, result);
+}
+
+bool Lufia2ResumeBattleActionOwnerReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    if (*pc != 0x81a830u)
+        return false;
     if (timing->run_instructions(cpu, pc, steps, cap,
             write_epoch, dynamic_epoch, result, 0x81a830u, 0x81a831u))
         return true;

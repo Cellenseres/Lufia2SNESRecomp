@@ -38,6 +38,8 @@ static inline bool Lufia2BattleResultEntry(uint32_t pc) {
     return pc == 0x85e685u || pc == 0x85e70du || pc == 0x85e7bbu || pc == 0x81de93u || pc == 0x81dea8u;
 }
 
+bool Lufia2ResumeBattleActionOwnerReturn(CpuState *cpu, uint32_t *pc, long *steps,
+    long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result);
 bool Lufia2RunBattleResultReturn(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, uint8_t opcode);
 bool Lufia2ResumeBattleResult(const BattleResultHost *host, CpuState *cpu, uint32_t *pc, long *steps,

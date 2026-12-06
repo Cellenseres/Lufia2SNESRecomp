@@ -2205,6 +2205,9 @@ static bool ResumeDirectBattleTargetFrame(CpuState *cpu, uint32_t *pc, long *ste
 #if defined(LUFIA2_HAVE_NATIVE_COUNTER_WAIT) && defined(LUFIA2_HAVE_DIRECT_ACTOR_SLOT_CALLS) && \
     defined(LUFIA2_HAVE_DIRECT_FIELD_TRIGGER_FRONT) && defined(LUFIA2_HAVE_DIRECT_FIELD_TEXT)
 static const BattleFrameLoopHost battle_frame_loop = {
+#if defined(LUFIA2_HAVE_NATIVE_BATTLE_QUEUE_STEPS)
+    .queue_rows = RunDirectBattleQueueRows,
+#endif
     .resume_upkeep = ResumeDirectBattleFrameUpkeep,
     .counter_owned = Lufia2NativeCounterWaitHookOwned,
     .resume_scheduler = RunDirectSchedulerWait,

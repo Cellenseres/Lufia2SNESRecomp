@@ -150,6 +150,12 @@ static BattleCommandChild BattleCommandChildTarget(uint32_t site, uint16_t stack
     case 0x85ce59u: return (BattleCommandChild){0x85d025u, 2u};
     case 0x85ce61u: return (BattleCommandChild){0x85d0cdu, 2u};
     case 0x85ce64u: return (BattleCommandChild){0x85d94fu, 2u};
+    case 0x81a96fu: case 0x81a9c0u: return (BattleCommandChild){0x81f414u, 3u};
+    case 0x81a973u: return (BattleCommandChild){0x859510u, 3u};
+    case 0x81a97eu: return (BattleCommandChild){0x81f3f4u, 3u};
+    case 0x81a98fu: return (BattleCommandChild){0x81b2b5u, 3u};
+    case 0x81a9d2u: return (BattleCommandChild){0x81fac9u, 3u};
+    case 0x81a9e8u: return (BattleCommandChild){0x81b057u, 3u};
     case 0x81892eu: return (BattleCommandChild){0x8593b7u, 3u};
     case 0x818940u: return (BattleCommandChild){0x81c600u, 2u};
     case 0x818943u: return (BattleCommandChild){0x859099u, 3u};
@@ -224,7 +230,7 @@ bool Lufia2ResumeBattleCommandPhase(const BattleCommandContinuation *continuatio
         const bool alternate_action_tail = execute_turn && site >= 0x85ce43u && site <= 0x85ce6eu;
         const bool action_prepare = execute_turn && site >= 0x81a79au && site <= 0x81a863u;
         const bool action_dispatch = execute_turn && (site == 0x81a864u ||
-            (site >= 0x81a8a8u && site <= 0x81a967u) ||
+            (site >= 0x81a8a8u && site <= 0x81a9ecu) ||
             (site >= 0x81aa1bu && site <= 0x81aa72u) ||
             (resume_action && site >= 0x81ab0cu && site <= 0x81ab93u && site != 0x81ab6au) ||
             (site >= (resume_action ? 0x81b057u : 0x81b079u) && site <= 0x81b089u));

@@ -486,13 +486,13 @@ bool Lufia2RunBattleResultScheduler(const BattleResultSchedulerHost *host, uint3
         if (nested_script && *pc == 0x85b544u && ResumeDirectBattleScriptResult(host->command, cpu, pc,
                 steps, write_epoch, dynamic_epoch, result))
             return true;
-        if (*pc == 0x81892eu &&
-            Lufia2ResumeBattleCommandPhase(host->command, cpu, pc, steps, write_epoch, dynamic_epoch, result))
-            return true;
         if (nested_script && *pc == 0x81ab0cu &&
             Lufia2ResumeBattleCommandPhase(host->command, cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
     }
+    if (*pc == 0x81892eu &&
+        Lufia2ResumeBattleCommandPhase(host->command, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+        return true;
     if ((*pc == 0x81b196u || *pc == 0x81b1a2u) &&
         Lufia2ResumeBattleActionFinish(host->result, cpu, pc, steps, write_epoch, dynamic_epoch, result))
         return true;

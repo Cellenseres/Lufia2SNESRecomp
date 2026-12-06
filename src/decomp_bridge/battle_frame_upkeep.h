@@ -13,6 +13,7 @@ typedef struct BattleFrameLoopHost {
     BattleTargetUpkeep resume_upkeep;
     BattleTargetHookOwner counter_owned;
     bool (*resume_scheduler)(CpuState *, uint32_t *, long *, uint64_t *, uint64_t *, int *);
+    BattleTargetStep queue_rows;
 } BattleFrameLoopHost;
 
 bool Lufia2ResumeBattleFrameUpkeep(const BattleFrameUpkeepHost *host, CpuState *cpu, uint32_t *pc, long *steps,
