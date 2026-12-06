@@ -37,6 +37,9 @@ bool Lufia2RunBattleScheduler(const BattleSchedulerHost *host, uint32_t entry, C
             return true;
         if (Lufia2RunBattleDisplayWaitRoutes(&host->display, cpu, pc, steps, write_epoch, dynamic_epoch, result))
             return true;
+        if (*pc == 0x819b7eu && host->resume_target_toggle &&
+            host->resume_target_toggle(&host->effects, cpu, pc, steps, write_epoch, dynamic_epoch, result))
+            return true;
         if (host->resume_script && host->resume_script(&host->effects, cpu, pc, steps,
                 write_epoch, dynamic_epoch, result))
             return true;

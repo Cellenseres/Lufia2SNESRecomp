@@ -101,7 +101,8 @@ bool Lufia2ResumeBattleFrameSprites(const BattleFrameRenderHost *host, CpuState 
         (parent >= 0x1fbfu && parent <= 0x1fc1u);
     const bool chained_display = display_stack && setup_caller == 0x8195c1u &&
         (display_return == 0xa64f8fu || display_return == 0xa64fbbu);
-    const bool alternate_display = parent == 0x1fbcu && setup_caller == 0x819ba0u &&
+    const bool alternate_display = (parent == 0x1fbcu || parent == 0x1fbfu || parent == 0x1fc0u) &&
+        setup_caller == 0x819ba0u &&
         (display_return == 0xa64fe7u || display_return == 0xa6506bu || display_return == 0xa65097u);
     const bool display = cpu->DB == 0x81u &&
         ((parent == 0x1fbcu && setup_caller == 0x8195c1u) ||

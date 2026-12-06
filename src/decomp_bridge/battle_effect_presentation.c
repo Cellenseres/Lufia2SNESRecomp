@@ -221,9 +221,14 @@ bool Lufia2ResumeBattleTargetRender(const BattleEffectPresentationHost *host, Cp
     long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
-    if ((*pc != 0x819b7eu && *pc != 0x819bbeu) || !cpu->ram || stack != 0x1fc4u ||
+    if ((*pc != 0x819b7eu && *pc != 0x819bbeu) || !cpu->ram ||
+        (stack != 0x1fc4u && stack != 0x1fc7u && stack != 0x1fc8u) ||
         cpu->PB != 0x81u || cpu->DB != 0x81u || !cpu->m_flag || cpu->x_flag ||
         cpu->D || cpu->_flag_D || !BattleEffectCallerMatches(cpu->ram, stack))
+        return false;
+    if (stack != 0x1fc4u &&
+        (Lufia2DecompStackLongReturn(cpu->ram + stack + 7u) != 0x81b15bu ||
+         Lufia2DecompStackLongReturn(cpu->ram + stack + 10u) != 0x81b097u))
         return false;
 
     while (!timing->finish_wait(cpu, *pc, *steps, cap, result)) {
