@@ -535,6 +535,118 @@ static bool ResumeDirectBattleResultWindow(const BattleResultHost *host, CpuStat
         Lufia2NativeCounterWaitHookOwned);
 }
 
+static bool ResumeBattleAnimationFrameBody(const BattleResultHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result,
+    uint16_t stack, bool draw_sprites) {
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint32_t child = draw_sprites ? 0x85e670u : 0x85e709u;
+    if (draw_sprites) {
+        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, child, 0x85e677u))
+            return true;
+        if (*pc != 0x85e677u)
+            return false;
+        const DirectFieldCallFlow sprites = timing->run_call(cpu, pc, 0x858a2fu, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+        if (sprites == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (sprites != DIRECT_FIELD_CALL_NEXT || *pc != 0x85e67bu)
+            return false;
+        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, 0x85e67bu, 0x85e681u))
+            return true;
+    }
+    const uint32_t frame = draw_sprites ? 0x85e681u : 0x85e709u;
+    if (*pc != frame || cpu->S != stack ||
+        !host->run_command_boundary(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x22u, 0x85ec81u))
+        return false;
+    if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    return host->resume_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+        result, stack - 3u, frame + 3u, 0x97u) ||
+        FinishBattleCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
+            Lufia2NativeCounterWaitHookOwned);
+}
+
+typedef struct DeepBattleAnimationStage {
+    uint32_t entry;
+    uint32_t effect_call;
+    uint32_t effect;
+    uint32_t wait_call;
+    bool draw_sprites;
+    bool repeat;
+} DeepBattleAnimationStage;
+
+static bool ResumeDeepBattleAnimationTail(const BattleResultHost *host, CpuState *cpu, uint32_t *pc,
+    long *steps, long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    static const DeepBattleAnimationStage stages[] = {
+        {0x85e648u, 0u, 0u, 0x85e64cu, true, true},
+        {0x85e64fu, 0u, 0u, 0x85e653u, true, true},
+        {0x85e656u, 0u, 0u, 0x85e65au, true, false},
+        {0x85e6d1u, 0x85e6d1u, 0x81b9afu, 0x85e6d9u, false, true},
+        {0x85e6dcu, 0x85e6e0u, 0x81b336u, 0x85e6e8u, false, true},
+        {0x85e6ebu, 0x85e6ebu, 0x81b9afu, 0x85e6f3u, false, false},
+    };
+    const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
+    const uint16_t stack = cpu->S;
+    const DeepBattleAnimationStage *stage = NULL;
+    for (size_t index = 0u; index < sizeof stages / sizeof stages[0]; ++index) {
+        if (stages[index].entry == *pc) {
+            stage = &stages[index];
+            break;
+        }
+    }
+    if (!stage)
+        return false;
+
+    if (stage->effect) {
+        if (*pc != stage->effect_call && timing->run_instructions(cpu, pc, steps, cap,
+                write_epoch, dynamic_epoch, result, stage->entry, stage->effect_call))
+            return true;
+        if (*pc != stage->effect_call || cpu->S != stack)
+            return false;
+        const DirectFieldCallFlow child = timing->run_call(cpu, pc, stage->effect, 3u,
+            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
+        if (child == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        if (child != DIRECT_FIELD_CALL_NEXT || *pc != stage->effect_call + 4u)
+            return false;
+        cpu->PB = 0x85u;
+    }
+
+    if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, *pc, stage->wait_call))
+        return true;
+    const uint32_t frame = stage->draw_sprites ? 0x85e670u : 0x85e709u;
+    const uint32_t setup = stage->draw_sprites ? 0x85e665u : 0x85e6feu;
+    if (*pc != stage->wait_call || cpu->S != stack ||
+        !host->run_command_boundary(cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, 0x20u, stage->repeat ? setup : frame))
+        return false;
+    if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+
+    const uint16_t child_stack = stack - 2u;
+    if (!stage->repeat)
+        return *pc == frame && cpu->S == child_stack &&
+            ResumeBattleAnimationFrameBody(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+                result, child_stack, stage->draw_sprites);
+    const uint32_t frame_call = setup + 3u;
+    if (*pc != setup || cpu->S != child_stack)
+        return false;
+    if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, setup, frame_call))
+        return true;
+    if (*pc != frame_call || cpu->S != child_stack - 1u ||
+        !host->run_command_boundary(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x20u, frame))
+        return false;
+    if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+        return true;
+    return *pc == frame && cpu->S == child_stack - 3u &&
+        ResumeBattleAnimationFrameBody(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+            result, child_stack - 3u, stage->draw_sprites);
+}
+
 static bool ResumeBattleAnimationCountdown(const BattleResultHost *host, CpuState *cpu, uint32_t *pc,
     long *steps, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
@@ -566,8 +678,12 @@ static bool ResumeBattleAnimationCountdown(const BattleResultHost *host, CpuStat
     if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, repeat, repeat_end))
         return true;
     if (*pc == repeat_end && cpu->S == stack + 3u &&
-        Lufia2RunBattleResultReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x60u))
-        return timing->finish_wait(cpu, *pc, *steps, cap, result);
+        Lufia2RunBattleResultReturn(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x60u)) {
+        if (timing->finish_wait(cpu, *pc, *steps, cap, result))
+            return true;
+        return stack == 0x1fbeu && ResumeDeepBattleAnimationTail(host, cpu, pc, steps, cap,
+            write_epoch, dynamic_epoch, result);
+    }
     const uint32_t child = repeat + 9u;
     if (*pc != repeat + 1u || cpu->S != stack + 2u ||
         !host->run_command_boundary(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x20u, child))
@@ -577,32 +693,8 @@ static bool ResumeBattleAnimationCountdown(const BattleResultHost *host, CpuStat
     if (*pc != child || cpu->S != stack)
         return false;
 
-    if (draw_sprites) {
-        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                result, child, 0x85e677u))
-            return true;
-        if (*pc != 0x85e677u)
-            return false;
-        const DirectFieldCallFlow sprites = timing->run_call(cpu, pc, 0x858a2fu, 3u,
-            steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
-        if (sprites == DIRECT_FIELD_CALL_FINISHED || timing->finish_wait(cpu, *pc, *steps, cap, result))
-            return true;
-        if (sprites != DIRECT_FIELD_CALL_NEXT || *pc != 0x85e67bu)
-            return false;
-        if (timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-                result, 0x85e67bu, 0x85e681u))
-            return true;
-    }
-    const uint32_t frame = draw_sprites ? 0x85e681u : 0x85e709u;
-    if (*pc != frame || cpu->S != stack ||
-        !host->run_command_boundary(cpu, pc, steps, cap, write_epoch, dynamic_epoch, 0x22u, 0x85ec81u))
-        return false;
-    if (timing->finish_wait(cpu, *pc, *steps, cap, result))
-        return true;
-    return host->resume_upkeep(cpu, pc, steps, cap, write_epoch, dynamic_epoch,
-        result, stack - 3u, frame + 3u, 0x97u) ||
-        FinishBattleCounterWait(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result,
-            Lufia2NativeCounterWaitHookOwned);
+    return ResumeBattleAnimationFrameBody(host, cpu, pc, steps, cap, write_epoch, dynamic_epoch,
+        result, stack, draw_sprites);
 }
 
 bool Lufia2ResumeBattleResult(const BattleResultHost *host, CpuState *cpu, uint32_t *pc, long *steps,

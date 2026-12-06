@@ -15,11 +15,19 @@ typedef struct BattleResultHost {
 } BattleResultHost;
 
 static inline uint16_t Lufia2BattleAnimationWaitCaller(const CpuState *cpu, uint16_t stack, uint32_t site) {
-    if (!cpu->ram || cpu->DB != 0x97u || stack < 0x1fc1u || stack > 0x1fcdu)
+    const bool deep_return = stack == 0x1fbeu;
+    if (!cpu->ram || cpu->DB != 0x97u ||
+        (!deep_return && (stack < 0x1fc1u || stack > 0x1fcdu)))
         return 0u;
     const uint8_t *saved = cpu->ram + stack;
     const uint16_t caller = saved[1] | (uint16_t)saved[2] << 8;
     const uint16_t script = saved[4] | (uint16_t)saved[5] << 8;
+    if (deep_return) {
+        if (site == 0x85e70du && caller == 0xe703u && (script == 0xe6d0u || script == 0xe6dbu || script == 0xe6eau))
+            return caller;
+        return site == 0x85e685u && caller == 0xe66au && (script == 0xe647u || script == 0xe64eu || script == 0xe655u)
+            ? caller : 0u;
+    }
     if (site == 0x85e70du) {
         if (caller == 0xe6f5u ||
             (caller == 0xe703u && (script == 0xe6d0u || script == 0xe6dbu || script == 0xe6eau)))
