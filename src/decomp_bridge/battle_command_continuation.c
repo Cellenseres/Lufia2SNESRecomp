@@ -129,6 +129,7 @@ static BattleCommandChild BattleCommandChildTarget(uint32_t site, uint16_t stack
     case 0x81b07du: return (BattleCommandChild){0x85cd9bu, 3u};
     case 0x81b081u: return (BattleCommandChild){0x8595feu, 3u};
     case 0x81b085u: return (BattleCommandChild){0x81b08au, 3u};
+    case 0x85ced5u: return (BattleCommandChild){0x80834cu, 3u};
     case 0x85d250u: case 0x85d275u: case 0x85d28eu: case 0x85d2b8u:
     case 0x85d2e2u: case 0x85d30eu:
         return (BattleCommandChild){0x80834cu, 3u};
@@ -227,6 +228,7 @@ bool Lufia2ResumeBattleCommandPhase(const BattleCommandContinuation *continuatio
         const bool action_clear = execute_turn && site >= 0x85ccceu && site <= 0x85cce2u;
         const bool resolve_action = execute_turn && site >= 0x85d22au && site <= 0x85d710u;
         const bool place_targets = execute_turn && site >= 0x85cf0eu && site <= 0x85cf67u;
+        const bool scale_action = execute_turn && site >= 0x85cea7u && site < 0x85cf0eu;
         const bool alternate_action_tail = execute_turn && site >= 0x85ce43u && site <= 0x85ce6eu;
         const bool action_prepare = execute_turn && site >= 0x81a79au && site <= 0x81a863u;
         const bool action_dispatch = execute_turn && (site == 0x81a864u ||
@@ -360,7 +362,7 @@ bool Lufia2ResumeBattleCommandPhase(const BattleCommandContinuation *continuatio
             continuation->is_turn_refresh_site(site);
         if (!(command || upload || render || arithmetic || refresh || action_record || action_work ||
                 action_clear || action_prepare || action_dispatch || resolve_action || place_targets ||
-                alternate_action_tail))
+                alternate_action_tail || scale_action))
             return false;
         if (render && runtime->run_hook(cpu, pc, steps, write_epoch, dynamic_epoch,
                 Lufia2DecompCommandRenderingHookOwned))
