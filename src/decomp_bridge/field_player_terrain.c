@@ -10,13 +10,16 @@
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_SLOT_CONTINUATION)
 bool Lufia2ResumeFieldPlayerTerrainActor(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
-    if ((*pc != 0x83ddcau && *pc != 0x83dde9u) || !cpu->ram || cpu->S != 0x1ff9u ||
-        cpu->PB != 0x83u || cpu->DB != 0x91u || !cpu->m_flag || cpu->x_flag ||
+    const bool indexed_call = *pc == 0x83dccdu;
+    const bool wide_accumulator = !cpu->m_flag;
+    if ((!indexed_call && *pc != 0x83ddcau && *pc != 0x83dde9u) || !cpu->ram || cpu->S != 0x1ff9u ||
+        cpu->PB != 0x83u || cpu->DB != 0x91u || wide_accumulator != indexed_call || cpu->x_flag ||
         cpu->D || cpu->_flag_D || cpu->ram[0x1ffau] != 0x83u ||
         cpu->ram[0x1ffbu] != 0xceu || cpu->ram[0x1ffcu] != 0xbbu ||
         Lufia2DecompStackLongReturn(cpu->ram + 0x1ffdu) != 0x838080u)
         return false;
 
+    static const uint16_t movement_handlers[] = {0xdd24u, 0xdd32u, 0xdd20u, 0xdd36u};
     static const struct { uint32_t start, end; } regions[] = {
         {0x83d5c3u, 0x83d5e0u}, {0x83d5fdu, 0x83d60fu},
         {0x83da71u, 0x83da9au}, {0x83dde9u, 0x83de11u},
@@ -49,12 +52,13 @@ bool Lufia2ResumeFieldPlayerTerrainActor(CpuState *cpu, uint32_t *pc, long *step
         case 0x83da4du: target = 0x83da5bu; break;
         case 0x83da6au: target = 0x83fb12u; frame_size = 3u; break;
         case 0x83dccdu:
-            if (cpu->S != 0x1ff9u || cpu->X != 2u)
+            if (cpu->S != 0x1ff9u || cpu->m_flag || cpu->x_flag || (cpu->X & 1u) ||
+                cpu->X / 2u >= sizeof movement_handlers / sizeof *movement_handlers)
                 return false;
             opcode = 0xfcu;
             break;
         case 0x83f9cfu: case 0x83fa3eu: case 0x83da99u: case 0x83da89u:
-        case 0x83da5au: case 0x83da70u: case 0x83dd43u: case 0x83d60eu: case 0x83fb27u: {
+        case 0x83da5au: case 0x83da70u: case 0x83dd43u: case 0x83d60eu: case 0x83fb27u: case 0x83dd31u: {
             const bool long_return = site == 0x83fb27u || site == 0x83fa3eu;
             if (lufia2_direct_continuation_runtime.owner_crossed(cpu->S + (long_return ? 3u : 2u)))
                 return false;
@@ -110,9 +114,10 @@ bool Lufia2ResumeFieldPlayerTerrainActor(CpuState *cpu, uint32_t *pc, long *step
         } else {
             const unsigned index_address = 0xdd18u + cpu->X;
             const unsigned target_offset = (offset & ~0x7fffu) | (index_address & 0x7fffu);
+            const uint16_t handler = movement_handlers[cpu->X / 2u];
             if (cart->rom[offset + 1u] != 0x18u || cart->rom[offset + 2u] != 0xddu ||
                 target_offset + 1u >= cart->romSize ||
-                cart->rom[target_offset] != 0x32u || cart->rom[target_offset + 1u] != 0xddu)
+                cart->rom[target_offset] != (uint8_t)handler || cart->rom[target_offset + 1u] != handler >> 8)
                 return false;
         }
         registers.write_word = lufia2_field_player_continuation_host.write_word;

@@ -1097,14 +1097,23 @@ static FieldPlayerFlow PlayerFlow(bool finished) {
 
 FieldPlayerFlow Lufia2DispatchFieldPlayer(CpuState *cpu, uint32_t *pc, long *steps,
     uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
+    for (;;) {
+        const uint32_t site = *pc;
+        const uint64_t clock = cpu->master_cycles;
 #if defined(LUFIA2_HAVE_DIRECT_PLAYER_SLOT_CONTINUATION)
-    if ((*pc == 0x83ddcau || *pc == 0x83dde9u) && Lufia2ResumeFieldPlayerTerrainActor(cpu, pc, steps,
-            lufia2_direct_continuation_runtime.step_cap(), write_epoch, dynamic_epoch, result))
-        return FIELD_PLAYER_FINISHED;
+        if (site == 0x83ddcau || site == 0x83dde9u || site == 0x83dccdu) {
+            if (Lufia2ResumeFieldPlayerTerrainActor(cpu, pc, steps,
+                    lufia2_direct_continuation_runtime.step_cap(), write_epoch, dynamic_epoch, result))
+                return FIELD_PLAYER_FINISHED;
+        }
 #endif
-    if (*pc == 0x83f9d4u && Lufia2ResumeFieldPlayerTerrainOffset(cpu, pc, steps,
-            lufia2_direct_continuation_runtime.step_cap(), write_epoch, dynamic_epoch, result))
-        return FIELD_PLAYER_FINISHED;
+        if (*pc == 0x83f9d4u && Lufia2ResumeFieldPlayerTerrainOffset(cpu, pc, steps,
+                lufia2_direct_continuation_runtime.step_cap(), write_epoch, dynamic_epoch, result))
+            return FIELD_PLAYER_FINISHED;
+        if (*pc == site || cpu->master_cycles <= clock ||
+            (*pc != 0x83ddcau && *pc != 0x83dde9u && *pc != 0x83dccdu && *pc != 0x83f9d4u))
+            break;
+    }
     if (*pc == 0x83bd7cu && cpu->ram && cpu->S == 0x1ff6u &&
         cpu->PB == 0x83u && cpu->DB == 0x83u && cpu->m_flag && !cpu->x_flag &&
         !cpu->D && !cpu->_flag_D && cpu->ram[0x1ff7u] == 0xbau &&
