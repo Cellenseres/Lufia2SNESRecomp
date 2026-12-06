@@ -1,6 +1,7 @@
 #include "field_player_slot.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
+#include "field_player_continuation.h"
 #include "frame_register_boundaries.h"
 #include "frame_returns.h"
 #include "native_rom_control.h"
@@ -47,11 +48,20 @@ static bool RunPlayerSlotSkip(CpuState *cpu, uint32_t *pc, long *steps, long cap
 DirectFieldCallFlow Lufia2RunPlayerSlotContinuation(CpuState *cpu, uint32_t *pc,
     long *steps, long step_cap, uint64_t *write_epoch, uint64_t *dynamic_epoch,
     uint16_t parent_stack, int *result) {
-    const unsigned frame_depth = *pc == 0x83bc20u ? 2u : 4u;
+    unsigned frame_depth = *pc == 0x83bc20u ? 2u : 4u;
+    if (*pc == 0x8eb6e0u)
+        frame_depth = 8u;
     if (!cpu->ram || parent_stack < 0x1f07u || cpu->S != parent_stack - frame_depth)
         return DIRECT_FIELD_CALL_HANDOFF;
     const uint8_t *const frames = cpu->ram + parent_stack - 3u;
     for (unsigned boundary = 0; boundary < 10u; ++boundary) {
+        if (*pc == 0x8eb6e0u && cpu->S + 8u == parent_stack) {
+            if (Lufia2ResumeFieldPlayerItemRegion(cpu, pc, steps, step_cap,
+                    write_epoch, dynamic_epoch, result, 0x83c217u))
+                return DIRECT_FIELD_CALL_FINISHED;
+            if (*pc != 0x83c217u)
+                return DIRECT_FIELD_CALL_HANDOFF;
+        }
         if (cpu->PB != 0x83u || frames[2] != 0xbbu || frames[3] != 0xbbu)
             return DIRECT_FIELD_CALL_HANDOFF;
         uint32_t target;
@@ -92,6 +102,8 @@ DirectFieldCallFlow Lufia2RunPlayerSlotContinuation(CpuState *cpu, uint32_t *pc,
             return DIRECT_FIELD_CALL_HANDOFF;
         const DirectFieldCallFlow flow = lufia2_direct_continuation_runtime.run_call(cpu, pc, target, 3u,
             steps, step_cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunFrameRegisterBoundary);
+        if (flow == DIRECT_FIELD_CALL_HANDOFF && target == 0x8eb63bu && *pc == 0x8eb6e0u)
+            continue;
         if (flow != DIRECT_FIELD_CALL_NEXT)
             return flow;
     }
