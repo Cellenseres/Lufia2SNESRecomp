@@ -179,7 +179,7 @@ bool Lufia2ResumeBattleRoundOutcome(const BattleResultHost *host, CpuState *cpu,
         return false;
     const uint32_t caller = Lufia2DecompStackLongReturn(cpu->ram + stack + 4u);
     const bool established_frame = stack == 0x1fd0u && cpu->DB == 0x97u && caller == 0x81a966u;
-    if (!established_frame && !Lufia2BattlePresentationFrameMatches(cpu))
+    if (!established_frame && !Lufia2BattlePresentationFrameMatches(cpu, stack))
         return false;
     const DirectFieldCallFlow outcome = timing->run_call(cpu, pc, 0x8593b7u, 3u,
         steps, cap, write_epoch, dynamic_epoch, result, Lufia2DecompRunRomCall);
@@ -238,10 +238,13 @@ bool Lufia2ResumeBattleActionFinish(const BattleResultHost *host, CpuState *cpu,
     const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;
     const uint16_t stack = cpu->S;
     const long cap = timing->step_cap();
-    if (!cpu->ram || stack != 0x1fcdu || cpu->PB != 0x81u || cpu->DB != 0x97u ||
+    if (!cpu->ram || stack > 0x1ff9u || cpu->PB != 0x81u ||
         !cpu->m_flag || cpu->x_flag || cpu->D || cpu->_flag_D ||
         Lufia2DecompStackLongReturn(cpu->ram + stack + 1u) != 0x81b0a1u ||
         Lufia2DecompStackLongReturn(cpu->ram + stack + 4u) != 0x81b088u)
+        return false;
+    const bool established_frame = stack == 0x1fcdu && cpu->DB == 0x97u;
+    if (!established_frame && !Lufia2BattlePresentationFrameMatches(cpu, stack + 3u))
         return false;
 
     if (*pc == 0x81b196u) {
