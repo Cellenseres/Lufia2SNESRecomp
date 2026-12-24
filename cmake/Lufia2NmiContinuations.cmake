@@ -183,6 +183,7 @@ function(lufia2_add_nmi_continuations target core_root)
                 if(_ripple_steps)
                     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/actor_bridge.c"
                         "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/battle_graphics_hooks.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/decomp_bridge/split_ripple_timing.c"
                         APPEND PROPERTY COMPILE_DEFINITIONS
                             "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,${target}>:LUFIA2_HAVE_NATIVE_RIPPLE_STEPS=1>")
                 endif()
@@ -940,7 +941,7 @@ function(lufia2_add_nmi_continuations target core_root)
         endif()
     endif()
     set(_native_battle_wait FALSE)
-    if(_frame_returns AND _additional_waits)
+    if(_frame_returns AND "LUFIA2_HAVE_NATIVE_ADDITIONAL_FRAME_WAITS=1" IN_LIST _definitions)
         set(_native_battle_wait TRUE)
         list(APPEND _definitions LUFIA2_HAVE_NATIVE_BATTLE_WAIT=1)
     endif()
@@ -5406,7 +5407,7 @@ void Lufia2DecompNmiInstallTickHook(void) {
                             battle_nmi_callbacks screen_fade_request screen_fade_steps nmi_joypad_gate
                             nmi_dma_setup nmi_upload_checks nmi_pad_steps nmi_tilemap_steps nmi_tilemap_loads
                             nmi_scroll_finish nmi_scroll_fronts nmi_listed_dma_prepare nmi_scroll_pairs
-                            nmi_restore_clock nmi_callback_clock nmi_display_clock)
+                            nmi_restore_clock nmi_callback_clock nmi_display_clock table_services)
                         if(_${_feature})
                             string(TOUPPER "${_feature}" _feature_name)
                             set_property(SOURCE "${_nmi_owner_source}" APPEND PROPERTY COMPILE_DEFINITIONS
