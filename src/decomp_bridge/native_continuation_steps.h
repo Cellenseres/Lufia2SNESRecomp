@@ -154,14 +154,10 @@ CONTINUATION_CORE ContinuationResult ContinuationMemory(Continuation *run, uint1
     const bool wide = !(index_width ? registers->xf : registers->mf);
     const uint32_t low = Lufia2DecompMemoryOperandAddress(registers, operand, direct, far, index);
     const uint32_t high = (low + 1u) & (direct ? 0xffffu : 0xffffffu);
-    const uint32_t pc = run->bank | address;
-    const bool field_index_delay = (pc == 0x83b376u ||
-        (pc >= 0x80bfaau && pc <= 0x80c05bu) ||
-        (pc >= 0x80c1a7u && pc <= 0x80c1c2u)) && !registers->xf;
     const unsigned cycles = (direct ? 3u + indexed : far || (indexed && !load) ? 5u : 4u) + wide +
         (direct && (registers->dp & 0xffu) != 0u) +
         (indexed && !direct && !far &&
-         ((operand >> 8) != ((operand + index) >> 8) || (!load && !registers->xf) || field_index_delay));
+         ((operand >> 8) != ((operand + index) >> 8) || (!load && !registers->xf)));
     if (!ContinuationReady(run, address, opcode, operand, length, cycles))
         return CONTINUATION_STOP;
     const bool plain = load ? ContinuationReadable(run, low, false) &&

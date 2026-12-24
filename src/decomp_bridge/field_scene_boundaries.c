@@ -276,10 +276,6 @@ int Lufia2DecompRunFieldActorBoundary(
     if (!boundary)
         return 0;
 
-    /* The compiled indexed read preserves the extra bus cycle in 16-bit index mode. */
-    if (pc == 0x83b376u && !registers->xf)
-        return 0;
-
     Lufia2CpuState state = BufferSpanLoadState(registers);
     FieldBoundaryBus bus = {registers, UINT32_MAX, UINT32_MAX, 0u, false};
     if (opcode == 0xa2u) {
