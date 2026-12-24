@@ -16,6 +16,7 @@ typedef struct Continuation {
     uint64_t dynamic_epoch;
     uint64_t write_epoch;
     bool batched;
+    bool caller_accounts;
 } Continuation;
 
 typedef struct ContinuationRange {

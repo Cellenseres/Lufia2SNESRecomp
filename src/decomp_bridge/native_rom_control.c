@@ -864,6 +864,9 @@ bool Lufia2DecompIsNmiRomOpcode(uint8_t opcode) {
 
 /* Keeping the dispatch out of line avoids growing the interpreter loop. */
 LUFIA2_ROM_NOINLINE int Lufia2DecompRunNativeRomControl(Interp816 *registers, uint32_t pc, uint8_t opcode) {
+    const int recompiled = Lufia2RunRecompiledStep(registers, pc);
+    if (recompiled)
+        return recompiled;
     if ((opcode & 0x1fu) == 0x10u || opcode == 0xc2u || opcode == 0xe2u ||
         opcode == 0x80u || opcode == 0x82u || opcode == 0x4cu || opcode == 0x5cu ||
         Lufia2DecompIsImmediateDataOpcode(opcode))

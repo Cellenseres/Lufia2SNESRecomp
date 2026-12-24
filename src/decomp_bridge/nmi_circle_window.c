@@ -53,7 +53,7 @@ int Lufia2RunDirectNmiCircleWindow(CpuState *cpu, uint32_t *pc, long *steps) {
             *host->bus_timing_active = 0;
             lufia2_owner_runner_host.write_registers(&registers, cpu);
         } else {
-            cycles = Lufia2RunCompiledInstruction(&registers, opcode);
+            cycles = Lufia2RunRecompiledInstruction(&registers, opcode);
             runtime->finish_opcode(cpu, &registers, (unsigned)cycles);
         }
         *pc = (uint32_t)registers.k << 16 | registers.pc;

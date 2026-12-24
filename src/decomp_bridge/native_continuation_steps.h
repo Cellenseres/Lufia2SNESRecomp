@@ -43,6 +43,13 @@ CONTINUATION_CORE void ContinuationFetch(Continuation *run, uint16_t address, un
 
 CONTINUATION_CORE ContinuationResult ContinuationFinish(Continuation *run, unsigned cycles,
     uint16_t next, ContinuationResult result) {
+    if (run->caller_accounts) {
+        run->registers->cyclesUsed = cycles;
+        run->registers->pc = next;
+        run->span.cycles += cycles;
+        ++run->span.instructions;
+        return result;
+    }
     NativeSpanStep(&run->span, run->registers, run->cpu, cycles, next);
     /* Outside a batch the bridge loop keeps its own progress checkpoint. */
     if (run->batched)
