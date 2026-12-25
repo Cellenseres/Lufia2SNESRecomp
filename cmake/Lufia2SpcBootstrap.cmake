@@ -12,7 +12,7 @@ function(lufia2_prepare_spc_bootstrap sources_var core_root)
     endif()
 
     file(READ "${_input}" _text)
-    string(PREPEND _text "#include \"lufia2_spc_native.h\"\n#include \"lufia2_spc_resume.h\"\n")
+    string(PREPEND _text "#include \"lufia2_spc_boot.h\"\n#include \"lufia2_spc_native.h\"\n#include \"lufia2_spc_resume.h\"\n")
     _snesrecomp_apu_program_edit(_text
         "#include \"apu_program_internal.h\""
         "#include \"apu_program_internal.h\"\nstatic void PrepareNativeSpcTransfer(void);\nstatic unsigned RunNativeSpcTransfer(Apu *apu);")
@@ -24,6 +24,16 @@ function(lufia2_prepare_spc_bootstrap sources_var core_root)
         [=[  if (sr_apu_program_take_over(apu))
     return 1u;
   return (uint8_t)RunNativeSpcTransfer(apu);]=])
+
+    if(NOT LUFIA2_ENABLE_SPC_REFERENCE)
+        string(REGEX REPLACE "static const uint8_t bootRom\\[0x40\\] = {[^}]*};\n\n?" "" _without_rom "${_text}")
+        if(_without_rom STREQUAL _text)
+            message(FATAL_ERROR "SPC boot ROM table does not match the reviewed APU")
+        endif()
+        set(_text "${_without_rom}")
+        _snesrecomp_apu_program_edit(_text
+            "  if(apu->romReadable && adr >= 0xffc0) {\n    return bootRom[adr - 0xffc0];\n  }\n" "")
+    endif()
 
     string(APPEND _text [=[
 
@@ -45,7 +55,9 @@ static void PrepareNativeSpcTransfer(void) {
 static unsigned RunNativeSpcTransfer(Apu *apu) {
     extern bool g_fail;
     if (sr_apu_program_control.program) {
-        const unsigned cycles = Lufia2SpcResumeInstruction(apu->spc);
+        unsigned cycles = Lufia2SpcBootStep(apu);
+        if (!cycles)
+            cycles = Lufia2SpcResumeInstruction(apu->spc);
         if (cycles)
             return cycles;
         fprintf(stderr, "[lufia2] missing native SPC instruction at $%04X\n",
@@ -79,7 +91,10 @@ static unsigned RunNativeSpcTransfer(Apu *apu) {
         message(STATUS "SPC reference interpreter disabled; LUFIA2_SPC_INTERPRETED needs a reference build")
     endif()
     list(REMOVE_AT _sources ${_index})
-    list(INSERT _sources ${_index} "${_output}")
+    set(_boot "${CMAKE_SOURCE_DIR}/src/lufia2_spc_boot.c")
+    list(INSERT _sources ${_index} "${_output}" "${_boot}")
+    set_property(SOURCE "${_boot}" APPEND PROPERTY INCLUDE_DIRECTORIES
+        "${core_root}/runner/src" "${core_root}/runner/src/snes")
 
     set(_spc_input "${core_root}/runner/src/snes/spc.c")
     list(FIND _sources "${_spc_input}" _spc_index)
@@ -136,9 +151,12 @@ static unsigned RunNativeSpcTransfer(Apu *apu) {
         string(SUBSTRING "${_spc_text}" 0 ${_reference_begin} _spc_prefix)
         string(SUBSTRING "${_spc_text}" ${_reference_end} -1 _spc_tail)
         string(CONCAT _spc_text "${_spc_prefix}" "${_spc_tail}")
+        _snesrecomp_apu_program_edit(_spc_text
+            "  spc->pc = spc_read(spc, 0xfffe) | (spc_read(spc, 0xffff) << 8);"
+            "  spc->pc = LUFIA2_SPC_BOOT_ENTRY;")
     endif()
 
-    string(PREPEND _spc_text "#include \"lufia2_spc_resume.h\"\n")
+    string(PREPEND _spc_text "#include \"lufia2_spc_boot.h\"\n#include \"lufia2_spc_resume.h\"\n")
     if(LUFIA2_ENABLE_SPC_REFERENCE)
         string(PREPEND _spc_text "#define LUFIA2_ENABLE_SPC_REFERENCE 1\n")
     endif()

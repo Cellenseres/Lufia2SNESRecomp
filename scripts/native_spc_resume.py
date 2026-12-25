@@ -71,7 +71,7 @@ def generate(core, regions):
              dispatch, "#endif", "",
              "static bool BeginResumeInstruction(Spc *spc, uint8_t expectedOpcode) {",
              "    const Apu *apu = spc->apu;",
-             "    if (spc->pc >= 0xffc0u ? !apu->romReadable : apu->ram[spc->pc] != expectedOpcode)",
+             "    if (apu->ram[spc->pc] != expectedOpcode)",
              "        return false;",
              "    spc->cyclesUsed = 0u;",
              "    (void)spc_readOpcode(spc);",
