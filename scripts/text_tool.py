@@ -85,6 +85,16 @@ def put_word(data, position, value):
 
 # ---------------------------------------------------------------- data files
 
+# Window sizes and text positions in the code: US address, German address.
+# LAYOUT_LOADS in native_continuations.py names the same instructions.
+LAYOUT = (
+    (0x829BB1, 0x829BB1), (0x82E4AA, 0x82E4A3), (0x82E4C3, 0x82E4BC), (0x82E4C7, 0x82E4C0),
+    (0x82EE20, 0x82EE19), (0x82EF53, 0x82EF4C), (0x82F155, 0x82F151), (0x84AEE9, 0x84AEDD),
+    (0x84AEFB, 0x84AEEF), (0x84AF07, 0x84AEFB), (0x84C57D, 0x84C577), (0x84C58C, 0x84C586),
+    (0x84C598, 0x84C592), (0x84C5A4, 0x84C59E), (0x85A94F, 0x85A950), (0x85A95A, 0x85A95B),
+    (0x85A95D, 0x85A95E))
+LAYOUT_BYTES = {offset(us) + byte for us, _ in LAYOUT for byte in (1, 2)}
+
 class Image:
     def __init__(self, folder):
         self.data = bytearray(b"\x42" * IMAGE_LIMIT)
@@ -100,7 +110,7 @@ class Image:
         for bank in (0x84, 0x85, 0x8E):
             start = None
             for position in range(offset(bank << 16), offset(bank << 16) + 0x8001):
-                gap = position < offset(bank << 16) + 0x8000 and not self.present[position]
+                gap = position < offset(bank << 16) + 0x8000 and self.is_free(position)
                 if gap and start is None:
                     start = position
                 elif not gap and start is not None:
@@ -127,10 +137,13 @@ class Image:
             self.free[bank] = [
                 run for start, end in runs for run in self.unused(start, end)]
 
+    def is_free(self, position):
+        return not self.present[position] and position not in LAYOUT_BYTES
+
     def unused(self, start, end):
         run = None
         for position in range(start, end + 1):
-            gap = position < end and not self.present[position]
+            gap = position < end and self.is_free(position)
             if gap and run is None:
                 run = position
             elif not gap and run is not None:
@@ -1143,7 +1156,8 @@ def german_rom(path):
         data = data[512:]
     if len(data) != GERMAN_SIZE or zlib.crc32(data) != GERMAN_CRC:
         raise TextError("this is not the supported German ROM")
-    return data
+    # The US game shows one save message in a narrow and a flat window, so it must be short.
+    return data.replace(b"Spiel ge-\n\nspeichert.\0", b"Gespeichert.\0".ljust(22, b"\0"))
 
 
 def german_scenes(image, rom):
@@ -1264,6 +1278,8 @@ def convert_german(image, rom):
     german_battle(image, rom)
     for us, de, length in GERMAN_COPIES:
         image.write(offset(us), rom[offset(de):offset(de) + length])
+    for us, de in LAYOUT:
+        image.write(offset(us) + 1, rom[offset(de) + 1:offset(de) + 3])
     german_minigame(image, rom)
     german_resources(image, rom)
     texts = read_descriptions(

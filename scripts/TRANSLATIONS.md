@@ -17,7 +17,7 @@ The tool needs Python 3 and runs in the folder that contains `gamedata`.
 python3 text_tool.py german lufia2-de.smc
 ```
 
-This reads the text, font and labels from the German ROM and writes `text-de.dat`.
+This reads the text, font, labels and window sizes from the German ROM and writes `gamedata/text-de.dat`. Run it again after an update of the game.
 
 ## Your own translation
 

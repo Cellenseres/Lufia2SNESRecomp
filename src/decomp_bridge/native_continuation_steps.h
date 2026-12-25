@@ -5,6 +5,7 @@
 #include "native_continuation_internal.h"
 #include "native_rom_control.h"
 #include "native_span_bus.h"
+#include "lufia2_game_data.h"
 
 typedef enum ContinuationResult {
     CONTINUATION_STOP,
@@ -36,6 +37,13 @@ CONTINUATION_CORE bool ContinuationReady(const Continuation *run, uint16_t addre
         return false;
     return NativeSpanStepAllowed(&run->span, run->cpu, cycles, *lufia2_native_span_timing.deadline) &&
         (!run->span.instructions || ContinuationHookQuiet(run->bank | address));
+}
+
+/* The game data has a word here only when a language file replaces it. */
+static inline uint32_t ContinuationLayout(const Continuation *run, uint16_t address, uint32_t original) {
+    const uint8_t *word = run->cart->rom + ((run->bank >> 16) & 0x7fu) * 0x8000u + (address & 0x7fffu) + 1u;
+    const uint32_t value = word[0] | (uint32_t)word[1] << 8;
+    return value == (LUFIA2_GAME_DATA_GAP | LUFIA2_GAME_DATA_GAP << 8) ? original : value;
 }
 
 CONTINUATION_CORE void ContinuationFetch(Continuation *run, uint16_t address, unsigned length) {

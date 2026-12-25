@@ -30,6 +30,11 @@ SYSTEM = {0x02, 0x40, 0x42, 0x62, 0xcb, 0xd4, 0xdb, 0xfb}
 # BRK is recognized at runtime because it may be a bridge marker.
 BREAK = 0x00
 PUSHED_LOADS = {0xa9: 0x48, 0xa2: 0xda, 0xa0: 0x5a}
+# Window sizes and text positions that a language file may replace.
+LAYOUT_LOADS = {
+    0x829bb1, 0x82e4aa, 0x82e4c3, 0x82e4c7, 0x82ee20, 0x82ef53, 0x82f155,
+    0x84aee9, 0x84aefb, 0x84af07, 0x84c57d, 0x84c58c, 0x84c598, 0x84c5a4,
+    0x85a94f, 0x85a95a, 0x85a95d}
 CHANGING = {"INC", "DEC", "INX", "DEX", "INY", "DEY", "ADC", "SBC", "TSB", "TRB",
             "ASL", "LSR", "ROL", "ROR"}
 
@@ -275,7 +280,10 @@ class Emitter:
 
     def statement(self, pc, opcode, wide, operand, length, members):
         self.used.add((opcode, wide))
-        call = f"{step_name(opcode, wide)}(run, 0x{pc & 0xffff:04x}u, 0x{operand:x}u)"
+        value = f"0x{operand:x}u"
+        if pc in LAYOUT_LOADS and wide:
+            value = f"ContinuationLayout(run, 0x{pc & 0xffff:04x}u, {value})"
+        call = f"{step_name(opcode, wide)}(run, 0x{pc & 0xffff:04x}u, {value})"
         following = (pc & 0xff0000) | ((pc + length) & 0xffff)
         if opcode in CONTROL | SYSTEM or opcode == 0x5c:
             return f"(void){call};\n    return;", None
