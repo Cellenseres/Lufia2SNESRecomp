@@ -1,4 +1,5 @@
 #include "lufia2_mode7_substep.h"
+#include "lufia2_program.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,7 +70,8 @@ void Lufia2Mode7SubstepStateChanged(void) {
     s_reported_lag = SAMPLE_RING;
 }
 
-static uint16_t ReadWord(unsigned wram) {
+static uint16_t ReadWord(unsigned usa) {
+    const unsigned wram = Lufia2RamAddress(usa);
     return (uint16_t)(g_ram[wram] | ((uint16_t)g_ram[wram + 1u] << 8));
 }
 
@@ -91,8 +93,8 @@ static void TakeReading(void) {
 
     sample->center_x = ReadWord(CAMERA_CENTER_X);
     sample->center_y = ReadWord(CAMERA_CENTER_Y);
-    sample->frac_x = g_ram[CAMERA_FRAC_X];
-    sample->frac_y = g_ram[CAMERA_FRAC_Y];
+    sample->frac_x = g_ram[Lufia2RamAddress(CAMERA_FRAC_X)];
+    sample->frac_y = g_ram[Lufia2RamAddress(CAMERA_FRAC_Y)];
     sample->angle = ReadWord(CAMERA_ANGLE);
     s_written++;
 }
@@ -243,7 +245,7 @@ static void ReportFrame(const SnesPpuFrameCapture *capture,
             named ? "" : "?", step, capture->band_count,
             (unsigned)ReadWord(CAMERA_CENTER_X),
             (unsigned)ReadWord(CAMERA_CENTER_Y),
-            (unsigned)g_ram[CAMERA_FRAC_X], (unsigned)g_ram[CAMERA_FRAC_Y],
+            (unsigned)g_ram[Lufia2RamAddress(CAMERA_FRAC_X)], (unsigned)g_ram[Lufia2RamAddress(CAMERA_FRAC_Y)],
             (unsigned)ReadWord(CAMERA_ANGLE),
             sample ? "tracked" : "NO READING", s_lag,
             s_lag < SAMPLE_RING ? s_error[s_lag] : 0u);

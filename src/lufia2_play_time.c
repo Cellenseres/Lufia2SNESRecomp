@@ -1,4 +1,5 @@
 #include "lufia2_play_time.h"
+#include "lufia2_program.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -26,21 +27,23 @@ enum {
     MENU_TILE_ROW = 0x40,
     MENU_TILE_BYTES = 2,
     MENU_SPACE = 0x20,
+    JAPANESE_MENU_SPACE = 0x10,
     /* Longest label moved: "TIME " plus one. */
     MENU_LABEL_SCAN = 8,
     /* Tilemap rows are 32 tiles. */
     MENU_ROW_MASK = 0xffc0,
     HOUR_TEXT_BANK = 0x8e,
+    JAPANESE_HOUR_TEXT_BANK = 0xa6,
     TWO_DIGITS = 6,
     THREE_DIGITS = 5,
 };
 
-/* End of each hour field's op $01 in bank $8E. */
-static const uint16_t kHourFields[] = {
-    0xca6a, /* file select */
-    0xd50d, /* menu and save TIME box */
-    0xd6e5, /* records play time */
-    0xd7e9, /* records challenge time */
+/* End of each hour field's op $01, in the USA and the Japanese text. */
+static const uint16_t kHourFields[][2] = {
+    {0xca6a, 0xdaa7}, /* file select */
+    {0xd50d, 0xea9d}, /* menu and save TIME box */
+    {0xd6e5, 0xec67}, /* records play time */
+    {0xd7e9, 0xed32}, /* records challenge time */
 };
 
 extern uint8_t g_ram[0x20000];
@@ -69,11 +72,13 @@ void Lufia2HoldPlayTime(CpuState *cpu, uint32_t pc24) {
 }
 
 static bool IsHourField(const CpuState *cpu) {
-    if (g_ram[(uint16_t)(cpu->D + MENU_STRING_BANK)] != HOUR_TEXT_BANK)
+    const bool japanese = Lufia2ProgramIsJapanese();
+    if (g_ram[(uint16_t)(cpu->D + MENU_STRING_BANK)] !=
+        (japanese ? JAPANESE_HOUR_TEXT_BANK : HOUR_TEXT_BANK))
         return false;
     const uint16_t field = (uint16_t)(DirectWord(cpu, MENU_STRING) + cpu->Y);
     for (unsigned i = 0; i < sizeof(kHourFields) / sizeof(kHourFields[0]); i++) {
-        if (kHourFields[i] == field)
+        if (kHourFields[i][japanese] == field)
             return true;
     }
     return false;
@@ -85,7 +90,8 @@ static uint16_t TileAt(uint16_t cursor) {
 
 /* A space, or a tile the menu cleared. */
 static bool TileIsBlank(uint16_t tile) {
-    return g_ram[tile] == MENU_SPACE || Word(tile) == 0;
+    const uint8_t space = Lufia2ProgramIsJapanese() ? JAPANESE_MENU_SPACE : MENU_SPACE;
+    return g_ram[tile] == space || Word(tile) == 0;
 }
 
 /* Third digit grows left; the label moves along. */

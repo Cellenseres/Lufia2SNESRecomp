@@ -78,6 +78,7 @@
 #include "patches/lufia2_sound_menu.h"
 #include "patches/lufia2_shrine_graphics.h"
 #include "lufia2_play_time.h"
+#include "lufia2_program.h"
 #include "lufia2_party_limits.h"
 #include "lufia2_drop_text.h"
 #include "lufia2_cave_eggs.h"
@@ -140,12 +141,15 @@ typedef enum PlayerInputSource {
     PLAYER_INPUT_GAMEPAD,
 } PlayerInputSource;
 
-/* SHA-1 without copier header: USA, Germany, Spain, Netherlands. */
+/* SHA-1 without copier header: USA, Germany, Spain, Netherlands, Japan. */
 static const char *const kLufia2Sha1[] = {
     "a89931c1f29b161b8be717dfab4a4adb54b42b84",
     "858197f17ac8081bd7d43f4089a75785a2016c6c",
     "eaf67e123573ca50d7fb8828c59e4f7a1df23fa2",
     "2cbb1a60656c6571ecb0b0cd8ae8e46609f37514",
+#if defined(LUFIA2_HAVE_JAPANESE_PROGRAM)
+    "fb532e487094037aba6cffa0f3d922383e73cb5f",
+#endif
 };
 enum { LUFIA2_ROM_COUNT = sizeof(kLufia2Sha1) / sizeof(kLufia2Sha1[0]) };
 
@@ -697,16 +701,28 @@ static bool LoadVerifiedRom(const char *path,
     return true;
 }
 
-/* One of the exported files stands for the whole set in the launcher. */
+/* One of the exported files stands for the whole set in the launcher. The
+ * Japanese release brings only one. */
+static const char *const kGameDataMarkers[] = {
+    LUFIA2_GAME_DATA_DIRECTORY "/tables.dat",
+    LUFIA2_GAME_DATA_DIRECTORY "/" LUFIA2_JAPANESE_DATA,
+};
+
 static bool GameDataPath(char *path, size_t capacity) {
-    return snesrecomp_abspath(LUFIA2_GAME_DATA_DIRECTORY "/tables.dat",
-                              path, capacity);
+    for (int i = 0; i < 2; ++i)
+        if (snesrecomp_abspath(kGameDataMarkers[i], path, capacity) &&
+            SDL_GetPathInfo(path, NULL))
+            return true;
+    return false;
 }
 
 static bool IsGameData(const char *path) {
     char expected[1024];
-    return GameDataPath(expected, sizeof(expected)) &&
-        strcmp(path, expected) == 0;
+    for (int i = 0; i < 2; ++i)
+        if (snesrecomp_abspath(kGameDataMarkers[i], expected, sizeof(expected)) &&
+            strcmp(path, expected) == 0)
+            return true;
+    return false;
 }
 
 static bool CachedRomIsValid(const char *path) {
@@ -755,22 +771,28 @@ static bool LoadGameImage(char *path, size_t capacity,
     }
     if (!LoadVerifiedRom(path, image, size, false)) {
         fprintf(stderr,
-            "\nThe game needs an unchanged US, German, Spanish or Dutch ROM.\n");
+#if defined(LUFIA2_HAVE_JAPANESE_PROGRAM)
+            "\nThe game needs an unchanged US, German, Spanish, Dutch or Japanese ROM.\n");
+#else
+            "\nThe game needs an unchanged US, German, Spanish or Dutch ROM.\n"
+            "This build does not include the Japanese release.\n");
+#endif
         return false;
     }
-    if (*size == LUFIA2_EUROPEAN_ROM_SIZE) {
-        const char *language = "";
-        Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);
-        const bool ok = Lufia2GameDataImportEuropean(
-            LUFIA2_GAME_DATA_DIRECTORY, *image, *size, &language);
+    Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);
+    const char *language = NULL;
+    const bool imported = Lufia2GameDataImport(
+        LUFIA2_GAME_DATA_DIRECTORY, *image, *size, &language);
+    if (language) {
         free(*image);
         *image = NULL;
-        if (!ok || !GameDataPath(exported, sizeof(exported)) ||
+        if (imported)
+            SelectNewLanguage(language);
+        if (!imported || !GameDataPath(exported, sizeof(exported)) ||
             !Lufia2GameDataLoad(LUFIA2_GAME_DATA_DIRECTORY, image, size)) {
             fprintf(stderr, "[game-data] could not write the data files\n");
             return false;
         }
-        SelectNewLanguage(language);
         snprintf(path, capacity, "%s", exported);
         return true;
     }
@@ -779,16 +801,15 @@ static bool LoadGameImage(char *path, size_t capacity,
         free(*image);
         return false;
     }
-    Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);
     if (Lufia2GameDataExport(LUFIA2_GAME_DATA_DIRECTORY, *image, *size) &&
         GameDataPath(exported, sizeof(exported))) {
         uint8_t *data = NULL;
         uint32_t data_size = 0;
+        SelectNewLanguage("");
         if (Lufia2GameDataLoad(LUFIA2_GAME_DATA_DIRECTORY, &data, &data_size)) {
             free(*image);
             *image = data;
             *size = data_size;
-            SelectNewLanguage("");
             snprintf(path, capacity, "%s", exported);
             return true;
         }
@@ -986,7 +1007,7 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     launcher_profile_apply("snes", &gi);
 
     gi.name = "Lufia II: Rise of the Sinistrals";
-    gi.region = "(USA, Europe)";
+    gi.region = LUFIA2_ROM_COUNT > 4 ? "(USA, Europe, Japan)" : "(USA, Europe)";
     const char *known_sha1[LUFIA2_ROM_COUNT + 1];
     char data_sha1[41];
     memcpy(known_sha1, kLufia2Sha1, sizeof(kLufia2Sha1));
@@ -994,7 +1015,8 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     gi.num_known_sha1 = LUFIA2_ROM_COUNT;
     if (IsGameData(cached) && HashFile(cached, data_sha1))
         known_sha1[gi.num_known_sha1++] = data_sha1;
-    gi.sram_path = "saves/save.srm";
+    gi.sram_path = Lufia2LanguageIsJapanese()
+        ? LUFIA2_JAPANESE_SAVES "/save.srm" : "saves/save.srm";
     gi.widescreen_supported = 1;
     gi.num_players = 1;
     gi.msu1_supported = 0;
@@ -2262,7 +2284,10 @@ static void PrepareVideoFrame(void) {
         PpuSetWidescreenLayerClamp(
             g_ppu, LUFIA2_MENU_CLAMP_LAYER_MASK);
         Lufia2UiMarginsMenu(g_ppu);
-        Lufia2MenuUiPrepare(g_ppu, g_config.widescreen != 0, (unsigned)s_frame_width);
+        /* The menu layout belongs to the windows of the other releases. */
+        Lufia2MenuUiPrepare(g_ppu,
+            g_config.widescreen != 0 && !Lufia2ProgramIsJapanese(),
+            (unsigned)s_frame_width);
         break;
 
     case LUFIA2_VIDEO_CENTERED:
@@ -3152,8 +3177,15 @@ int main(int argc, char **argv) {
     uint32_t rom_size = 0;
     if (!LoadGameImage(rom_path, sizeof(rom_path), &rom_data, &rom_size))
         return 1;
+    const bool japanese = IsGameData(rom_path) && Lufia2LanguageIsJapanese();
+    Lufia2SelectJapaneseProgram(japanese);
+    /* Its saves have another layout. */
+    if (japanese)
+        RtlSetSaveRoot(LUFIA2_JAPANESE_SAVES);
     /* Files of a European ROM are not complete without a language. */
-    if (Lufia2LanguageSelected()[0] ||
+    if (japanese) {
+        /* The image is whole. */
+    } else if (Lufia2LanguageSelected()[0] ||
         (IsGameData(rom_path) && !Lufia2LanguageAvailable(""))) {
         char language[128];
         snprintf(language, sizeof(language),
@@ -3179,7 +3211,7 @@ int main(int argc, char **argv) {
     }
     Lufia2IntroMode7WorldInit(rom_data, rom_size);
     InitPresentationOverrides(rom_data, rom_size);
-    if (!Lufia2MapNamesInit(rom_data, rom_size))
+    if (!Lufia2MapNamesInit(rom_data, rom_size) && !japanese)
         fprintf(stderr, "[savestate] map names unavailable; ids only.\n");
 
     snesrecomp_rom_cache_write(rom_path);
@@ -3245,7 +3277,8 @@ int main(int argc, char **argv) {
     Lufia2PlayTimeInstall();
     Lufia2PartyLimitsInstall();
     Lufia2SpellPriceInstall();
-    if (!Lufia2SoundMenuInstall(rom_data, rom_size))
+    /* The Japanese release has the right target there. */
+    if (!japanese && !Lufia2SoundMenuInstall(rom_data, rom_size))
         fprintf(stderr, "[sound-menu] unsupported ROM; fix inactive\n");
     Lufia2DropTextInstall();
     Lufia2CaveEggsInstall();

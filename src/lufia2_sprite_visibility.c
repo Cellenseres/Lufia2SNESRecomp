@@ -1,5 +1,6 @@
 #include "lufia2_sprite_visibility.h"
 #include "lufia2_map_visibility.h"
+#include "lufia2_program.h"
 #include "widescreen.h"
 
 #if defined(LUFIA2_EXACT_TIMING)
@@ -54,9 +55,9 @@ typedef struct Multiplication {
 static uint8_t *WorkRam(uint32_t address) {
     const uint32_t bank = address >> 16;
     if (bank == 0x7eu || bank == 0x7fu)
-        return &g_ram[address & 0x1ffffu];
+        return &g_ram[Lufia2RamAddress(address & 0x1ffffu)];
     return (bank & 0x40u) == 0 && (address & 0xffffu) < 0x2000u ?
-        &g_ram[address & 0x1fffu] : NULL;
+        &g_ram[Lufia2RamAddress(address & 0x1fffu)] : NULL;
 }
 
 static uint8_t ReadUntimed(void *context, uint32_t address) {
@@ -106,6 +107,6 @@ static void WidenActorSprites(CpuState *cpu, uint32_t pc24) {
 
 void Lufia2SpriteVisibilityInstall(void) {
 #if defined(LUFIA2_EXACT_TIMING)
-    interp_bridge_set_pre_opcode_hook(ACTOR_SPRITES_FINISH, WidenActorSprites);
+    interp_bridge_set_pre_opcode_hook(Lufia2CodeAddress(ACTOR_SPRITES_FINISH), WidenActorSprites);
 #endif
 }

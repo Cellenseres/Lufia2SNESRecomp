@@ -19,6 +19,7 @@ enum {
     LUFIA2_GAME_DATA_FILE_COUNT = 6,
     TYPE_TEXT = 1,
     TYPE_COUNT = LUFIA2_GAME_DATA_FILE_COUNT + 1,
+    TYPE_JAPANESE = TYPE_COUNT,
     FORMAT_VERSION = 1,
     HEADER_SIZE = 20,
     RANGE_SIZE = 8,
@@ -28,12 +29,13 @@ enum {
     REPORT_LIMIT = 32,
 };
 
-#include "lufia2_european_patches.h"
+#include "lufia2_import_patches.h"
 #include "lufia2_game_data_layout.h"
 
 static const char *const kFileNames[TYPE_COUNT] = {
     NULL, "text.dat", "font.dat", "graphics.dat", "music.dat", "maps.dat", "tables.dat",
 };
+static const char kJapanese[] = "ja";
 static const char kMagic[4] = {'L', '2', 'G', 'D'};
 
 typedef struct DataFile {
@@ -256,7 +258,29 @@ static bool LoadFiles(const char *directory, bool european, uint8_t *image) {
     return true;
 }
 
-bool Lufia2GameDataLoad(const char *directory, uint8_t **image_out, uint32_t *size_out) {
+static bool LoadJapanese(const char *directory, uint8_t **image_out, uint32_t *size_out) {
+    char path[1024];
+    DataFile file;
+    uint8_t *image = NULL;
+
+    if (!FilePath(path, sizeof path, directory, LUFIA2_JAPANESE_DATA) || !OpenDataFile(path, &file))
+        return false;
+    if (file.type == TYPE_JAPANESE)
+        image = (uint8_t *)malloc(file.image_size);
+    if (image) {
+        memset(image, LUFIA2_GAME_DATA_GAP, file.image_size);
+        memset(s_present, 0, sizeof s_present);
+        PutDataFile(&file, image);
+        s_checks_reads = true;
+        s_image_size = file.image_size;
+        *image_out = image;
+        *size_out = file.image_size;
+    }
+    free(file.bytes);
+    return image != NULL;
+}
+
+static bool LoadShared(const char *directory, uint8_t **image_out, uint32_t *size_out) {
     uint8_t *image = (uint8_t *)malloc(LUFIA2_GAME_DATA_EUROPEAN_IMAGE_SIZE);
 
     if (!image)
@@ -268,6 +292,11 @@ bool Lufia2GameDataLoad(const char *directory, uint8_t **image_out, uint32_t *si
     *image_out = image;
     *size_out = s_image_size;
     return true;
+}
+
+bool Lufia2GameDataLoad(const char *directory, uint8_t **image, uint32_t *size) {
+    return Lufia2LanguageIsJapanese() ? LoadJapanese(directory, image, size)
+                                      : LoadShared(directory, image, size);
 }
 
 static size_t DataFileSize(const uint8_t *bytes, size_t limit) {
@@ -309,8 +338,8 @@ static bool WriteBundle(const char *directory, const uint8_t *bundle, size_t siz
     return size == 0;
 }
 
-bool Lufia2GameDataImportEuropean(const char *directory, const uint8_t *rom, size_t size,
-                                  const char **language) {
+bool Lufia2GameDataImport(const char *directory, const uint8_t *rom, size_t size,
+                          const char **language) {
     static const struct {
         const char *language;
         const uint8_t *patch;
@@ -319,8 +348,12 @@ bool Lufia2GameDataImportEuropean(const char *directory, const uint8_t *rom, siz
         {"de", kLufia2EuropeDe, sizeof kLufia2EuropeDe},
         {"es", kLufia2EuropeEs, sizeof kLufia2EuropeEs},
         {"nl", kLufia2EuropeNl, sizeof kLufia2EuropeNl},
+#if defined(LUFIA2_HAVE_JAPANESE_PROGRAM)
+        {kJapanese, kLufia2Japan, sizeof kLufia2Japan},
+#endif
     };
 
+    *language = NULL;
     for (size_t i = 0; i < sizeof kPatches / sizeof kPatches[0]; ++i) {
         uint8_t *bundle = NULL, *image = NULL;
         size_t bundle_size = 0;
@@ -328,9 +361,15 @@ bool Lufia2GameDataImportEuropean(const char *directory, const uint8_t *rom, siz
         bool ok;
         if (!bps_apply(rom, size, kPatches[i].patch, kPatches[i].size, &bundle, &bundle_size))
             continue;
-        ok = MakeDirectory(directory) &&
-             WriteBundle(directory, bundle, bundle_size, kPatches[i].language,
-                         !Lufia2GameDataLoad(directory, &image, &image_size));
+        ok = MakeDirectory(directory);
+        if (ok && strcmp(kPatches[i].language, kJapanese) == 0) {
+            char path[1024];
+            ok = FilePath(path, sizeof path, directory, LUFIA2_JAPANESE_DATA) &&
+                 WriteWholeFile(path, bundle, bundle_size);
+        } else if (ok) {
+            ok = WriteBundle(directory, bundle, bundle_size, kPatches[i].language,
+                             !LoadShared(directory, &image, &image_size));
+        }
         free(image);
         free(bundle);
         *language = kPatches[i].language;
@@ -392,6 +431,10 @@ static void AddLanguage(const char *file_name) {
     name_length = length - (sizeof prefix - 1u) - (sizeof suffix - 1u);
     if (name_length >= LANGUAGE_NAME_CAPACITY)
         return;
+#if !defined(LUFIA2_HAVE_JAPANESE_PROGRAM)
+    if (strcmp(file_name, LUFIA2_JAPANESE_DATA) == 0)
+        return;
+#endif
     memcpy(s_languages[s_language_count], file_name + sizeof prefix - 1u, name_length);
     s_languages[s_language_count][name_length] = '\0';
     ++s_language_count;
@@ -451,7 +494,8 @@ const char *Lufia2LanguageLabel(const char *name) {
     static const struct {
         const char *name, *label;
     } kLabels[] = {
-        {"", "English"}, {"de", "Deutsch"}, {"es", "Espa\xc3\xb1ol"}, {"nl", "Nederlands"}};
+        {"", "English"}, {"de", "Deutsch"}, {"es", "Espa\xc3\xb1ol"}, {"nl", "Nederlands"},
+        {kJapanese, "Japanese (Nihongo)"}};
     for (size_t i = 0; i < sizeof(kLabels) / sizeof(kLabels[0]); ++i)
         if (strcmp(name, kLabels[i].name) == 0)
             return kLabels[i].label;
@@ -460,6 +504,10 @@ const char *Lufia2LanguageLabel(const char *name) {
 
 const char *Lufia2LanguageSelected(void) {
     return s_selected;
+}
+
+bool Lufia2LanguageIsJapanese(void) {
+    return strcmp(s_selected, kJapanese) == 0;
 }
 
 void Lufia2LanguageSelect(const char *name) {

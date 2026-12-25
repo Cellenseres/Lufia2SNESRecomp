@@ -1,4 +1,5 @@
 #include "lufia2_intro_mode7_world.h"
+#include "lufia2_program.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -45,6 +46,7 @@ enum {
 
     /* $86:CE32, LoROM file offset. */
     AREA_TABLE_ROM = 0x34e32u,
+    JAPANESE_AREA_TABLE_ROM = 0x6d5efu,
     AREA_TABLE_STRIDE = 18u,
     AREA_TABLE_COUNT = 3u,
     AREA_BIG_PTR = 9u,
@@ -129,11 +131,13 @@ static bool AreaTablesFor(unsigned entry, AreaTables *out) {
     const uint8_t *record;
     unsigned big_bank, big_address, block_bank, block_address;
 
+    const size_t table = Lufia2ProgramIsJapanese() ? JAPANESE_AREA_TABLE_ROM : AREA_TABLE_ROM;
+
     if (entry >= AREA_TABLE_COUNT ||
-        !RomRangeValid(AREA_TABLE_ROM, AREA_TABLE_COUNT * AREA_TABLE_STRIDE))
+        !RomRangeValid(table, AREA_TABLE_COUNT * AREA_TABLE_STRIDE))
         return false;
 
-    record = s_rom + AREA_TABLE_ROM + (size_t)entry * AREA_TABLE_STRIDE;
+    record = s_rom + table + (size_t)entry * AREA_TABLE_STRIDE;
     big_address = ReadLe16(record + AREA_BIG_PTR);
     big_bank = record[AREA_BIG_BANK];
     block_address = ReadLe16(record + AREA_BLOCK_PTR);
@@ -438,7 +442,7 @@ static void ReportRejection(uint64_t signature,
         entry, origin_x, origin_y, mismatch, (unsigned)RING_TILE_COUNT,
         stale_columns, stale_rows,
         (unsigned)g_ram[AREA_SELECT_WRAM],
-        HintedOrigin(CAMERA_X_WRAM), HintedOrigin(CAMERA_Y_WRAM));
+        HintedOrigin(Lufia2RamAddress(CAMERA_X_WRAM)), HintedOrigin(Lufia2RamAddress(CAMERA_Y_WRAM)));
 }
 
 void Lufia2IntroMode7WorldInit(const uint8_t *rom, size_t rom_size) {
@@ -502,8 +506,8 @@ Lufia2IntroMode7WorldStatus Lufia2IntroMode7WorldPrepare(
         unsigned entry_order[AREA_TABLE_COUNT];
         unsigned order_count = 0;
         const unsigned hinted = HintedAreaEntry();
-        const unsigned hint_x = HintedOrigin(CAMERA_X_WRAM);
-        const unsigned hint_y = HintedOrigin(CAMERA_Y_WRAM);
+        const unsigned hint_x = HintedOrigin(Lufia2RamAddress(CAMERA_X_WRAM));
+        const unsigned hint_y = HintedOrigin(Lufia2RamAddress(CAMERA_Y_WRAM));
 
         if (s_failed_signature != signature) {
             s_failed_signature = signature;
@@ -569,9 +573,9 @@ Lufia2IntroMode7WorldStatus Lufia2IntroMode7WorldPrepare(
             OriginDrift(best_y, s_locked_origin_y, WORLD_TILE_HEIGHT) <=
                 ORIGIN_DRIFT_MAX;
         const bool near_camera =
-            OriginDrift(best_x, HintedOrigin(CAMERA_X_WRAM),
+            OriginDrift(best_x, HintedOrigin(Lufia2RamAddress(CAMERA_X_WRAM)),
                         WORLD_TILE_WIDTH) <= ORIGIN_DRIFT_MAX &&
-            OriginDrift(best_y, HintedOrigin(CAMERA_Y_WRAM),
+            OriginDrift(best_y, HintedOrigin(Lufia2RamAddress(CAMERA_Y_WRAM)),
                         WORLD_TILE_HEIGHT) <= ORIGIN_DRIFT_MAX;
 
         OriginMismatch(capture->vram, best_x, best_y,

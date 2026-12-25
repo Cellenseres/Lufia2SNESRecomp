@@ -1,5 +1,6 @@
 /* Lufia II location names, decoded from the ROM's own table. */
 #include "lufia2_map_names.h"
+#include "lufia2_program.h"
 
 #include <string.h>
 
@@ -92,7 +93,8 @@ static void spell_letters(const char *name, char *out, size_t cap) {
 
 bool Lufia2MapNamesInit(const uint8_t *rom, size_t rom_size) {
     if (s_ready) return true;
-    if (!rom || rom_size < LUFIA2_US_ROM_SIZE || NAME_TABLE >= rom_size)
+    /* The Japanese table needs letters that the slot list cannot show. */
+    if (Lufia2ProgramIsJapanese() || !rom || rom_size < LUFIA2_US_ROM_SIZE || NAME_TABLE >= rom_size)
         return false;
 
     size_t offset = NAME_TABLE;

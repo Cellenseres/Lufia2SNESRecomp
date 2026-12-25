@@ -1,4 +1,5 @@
 #include "lufia2_ui_assets.h"
+#include "lufia2_program.h"
 
 #include <stdlib.h>
 
@@ -8,6 +9,7 @@ enum {
     LUFIA2_PANEL_RESOURCE_ID = 642,
     LUFIA2_PANEL_RESOURCE_SIZE = 0x4000,
     LUFIA2_PANEL_PALETTE_FILE_OFFSET = 0x0F8040,
+    JAPANESE_PANEL_PALETTE_FILE_OFFSET = 0x0F3028,
     LUFIA2_PANEL_PALETTE_COLOURS = 16,
     LUFIA2_PANEL_TILE_BYTES = 32,
     LUFIA2_PANEL_TILE_PIXELS = 8,
@@ -82,18 +84,20 @@ bool Lufia2UiAssetsExtract(const uint8_t *headerless_rom,
     uint32_t *pixels = NULL;
     uint32_t tile_pixels[64];
     bool ok = false;
+    const size_t palette_offset = Lufia2ProgramIsJapanese()
+        ? JAPANESE_PANEL_PALETTE_FILE_OFFSET : LUFIA2_PANEL_PALETTE_FILE_OFFSET;
 
     if (!out)
         return false;
     *out = (Lufia2UiPanelAsset){0};
     if (!headerless_rom || rom_size < LUFIA2_US_ROM_SIZE ||
-        LUFIA2_PANEL_PALETTE_FILE_OFFSET > rom_size ||
-        rom_size - LUFIA2_PANEL_PALETTE_FILE_OFFSET < sizeof palette)
+        palette_offset > rom_size ||
+        rom_size - palette_offset < sizeof palette)
         return false;
 
     for (unsigned i = 0; i < LUFIA2_PANEL_PALETTE_COLOURS; i++) {
         palette[i] = ReadU16Le(
-            headerless_rom + LUFIA2_PANEL_PALETTE_FILE_OFFSET + i * 2u);
+            headerless_rom + palette_offset + i * 2u);
         if (palette[i] != kExpectedPanelPalette[i])
             return false;
     }

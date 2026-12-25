@@ -129,6 +129,7 @@ function(lufia2_prepare_native_patch_sources sources_var core_root)
             endif()
             if(LUFIA2_ENABLE_FRAME_WAIT_FASTFORWARD)
                 set(_helpers [=[
+#include "lufia2_program.h"
 static uint64_t s_lufia2_frame_wait_ff_pairs[5];
 uint64_t lufia2_frame_wait_ff_pairs_count(void) {
     return s_lufia2_frame_wait_ff_pairs[0] +
@@ -166,11 +167,7 @@ uint64_t lufia2_frame_wait_ff_site_pairs_count(unsigned site) {
             !in.stopped && !in.nmiWanted && !in.irqWanted &&
             !g_snes->inNmi && !g_snes->inIrq && g_snes->nmiEnabled &&
             !g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&
-            ((pc_before == 0x83900Eu && in.pc == 0x900Eu) ||
-             (pc_before == 0x868B4Eu && in.pc == 0x8B4Eu) ||
-             (pc_before == 0x85EC96u && in.pc == 0xEC96u) ||
-             (pc_before == 0x848D4Fu && in.pc == 0x8D4Fu) ||
-             (pc_before == 0x869752u && in.pc == 0x9752u)) &&
+            Lufia2FrameWaitSite(pc_before) >= 0 && in.pc == (uint16_t)pc_before &&
             !trace && !dtrace && !wlog_state_sync) {
             static int _l2_observer_active = -1;
             if (_l2_observer_active < 0) {
@@ -182,10 +179,7 @@ uint64_t lufia2_frame_wait_ff_site_pairs_count(unsigned site) {
                     getenv("SNESRECOMP_INTERP_RATE_LOG") != NULL ||
                     getenv("SNESRECOMP_WLOG_STATE") != NULL;
             }
-            const unsigned _l2_site = pc_before == 0x83900Eu ? 0u :
-                (pc_before == 0x868B4Eu ? 1u :
-                (pc_before == 0x85EC96u ? 2u :
-                (pc_before == 0x848D4Fu ? 3u : 4u)));
+            const unsigned _l2_site = (unsigned)Lufia2FrameWaitSite(pc_before);
             const uint32_t _l2_cmp_pc24 = pc_before;
             const uint32_t _l2_beq_pc24 = pc_before + 2u;
             int _l2_hooked = 0;

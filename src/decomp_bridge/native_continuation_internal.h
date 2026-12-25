@@ -6,6 +6,8 @@
 #include "native_continuation.h"
 #include "native_span_clock.h"
 
+typedef struct ContinuationRange ContinuationRange;
+
 typedef struct Continuation {
     NativeSpanState span;
     Interp816 *registers;
@@ -18,14 +20,12 @@ typedef struct Continuation {
     bool caller_accounts;
 } Continuation;
 
-typedef struct ContinuationRange {
+struct ContinuationRange {
     uint32_t first;
     uint32_t last;
     void (*run)(Continuation *, uint16_t);
-} ContinuationRange;
+};
 
 extern const uint64_t *const lufia2_continuation_hook_pages;
-extern const ContinuationRange lufia2_native_continuation_ranges[];
-extern const size_t lufia2_native_continuation_range_count;
 
 #endif

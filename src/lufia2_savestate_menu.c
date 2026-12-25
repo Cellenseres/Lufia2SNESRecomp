@@ -1,5 +1,6 @@
 /* Lufia II save-state slot browser. */
 #include "lufia2_savestate_menu.h"
+#include "lufia2_program.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -34,6 +35,7 @@ enum {
 
     /* JSL return of the title screen's file description. */
     TITLE_PREVIEW_RETURN = 0x02f004,
+    JAPANESE_TITLE_PREVIEW_RETURN = 0x02ef74,
 
     /* $00:9040 checks four; the player is shown three. */
     GAME_SAVE_FILES = 4,
@@ -303,7 +305,7 @@ static uint8_t StackByte(const CpuState *cpu, unsigned offset) {
 static bool IsTitlePreview(const CpuState *cpu) {
     const uint32_t back = StackByte(cpu, 1) | StackByte(cpu, 2) << 8 |
                           (uint32_t)(StackByte(cpu, 3) & 0x7f) << 16;
-    return back == TITLE_PREVIEW_RETURN;
+    return back == (Lufia2ProgramIsJapanese() ? JAPANESE_TITLE_PREVIEW_RETURN : TITLE_PREVIEW_RETURN);
 }
 
 static void on_slot_transfer(CpuState *cpu, uint32_t pc24,

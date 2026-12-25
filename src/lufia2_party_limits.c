@@ -1,4 +1,5 @@
 #include "lufia2_party_limits.h"
+#include "lufia2_program.h"
 
 #include <stdint.h>
 
@@ -10,6 +11,9 @@ enum {
     MEMBER_FIRST = 0x0bad,
     MEMBER_SIZE = 0xbe,
     MEMBER_COUNT = 7,
+    /* Japanese names are three bytes shorter. */
+    JAPANESE_MEMBER_FIRST = 0x0ba8,
+    JAPANESE_NAME_CUT = 3,
     WRAM_BANK = 0x7e,
     /* $85:CB17 keeps two high bits of each. */
     MEMBER_HP = 0x11,
@@ -35,8 +39,9 @@ static void LimitWord(CpuState *cpu, uint8_t bank, uint16_t address) {
 }
 
 static void LimitRecord(CpuState *cpu, uint8_t bank, uint16_t record) {
+    const unsigned cut = Lufia2ProgramIsJapanese() ? JAPANESE_NAME_CUT : 0;
     for (unsigned i = 0; i < sizeof(kLimitedFields); i++)
-        LimitWord(cpu, bank, (uint16_t)(record + kLimitedFields[i]));
+        LimitWord(cpu, bank, (uint16_t)(record + kLimitedFields[i] - cut));
 }
 
 /* $81:F4ED adds the bonus to base HP and MP uncapped. */
@@ -51,9 +56,11 @@ static void LimitBeforeSave(CpuState *cpu, uint32_t pc24,
     (void)pc24;
     if (operation != LUFIA2_DECOMP_GAME_FILE_SAVE)
         return;
+    const bool japanese = Lufia2ProgramIsJapanese();
+    const unsigned first = japanese ? JAPANESE_MEMBER_FIRST : MEMBER_FIRST;
+    const unsigned size = japanese ? MEMBER_SIZE - JAPANESE_NAME_CUT : MEMBER_SIZE;
     for (unsigned member = 0; member < MEMBER_COUNT; member++)
-        LimitRecord(cpu, WRAM_BANK,
-                    (uint16_t)(MEMBER_FIRST + member * MEMBER_SIZE));
+        LimitRecord(cpu, WRAM_BANK, (uint16_t)(first + member * size));
 }
 
 void Lufia2PartyLimitsInstall(void) {

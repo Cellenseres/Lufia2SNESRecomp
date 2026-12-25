@@ -6182,6 +6182,8 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                 if(LUFIA2_ENABLE_EXACT_TIMING)
                     lufia2_compose_exact_timing(_text)
                     target_compile_definitions(${target} PRIVATE LUFIA2_EXACT_TIMING=1)
+                    include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Lufia2Japan.cmake")
+                    lufia2_add_japanese_program(${target} _result)
                 endif()
             endif()
             file(WRITE "${_output}.tmp" "${_text}${_timing_suffix}")

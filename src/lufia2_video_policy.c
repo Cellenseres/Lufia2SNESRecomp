@@ -1,4 +1,5 @@
 #include "lufia2_video_policy.h"
+#include "lufia2_program.h"
 
 enum {
     LUFIA2_INTRO_MAP = 0x02u,
@@ -13,8 +14,8 @@ enum {
 bool Lufia2IntroMode7Candidate(const Lufia2VideoObservation *observation) {
     if (!observation || observation->runtime_map != LUFIA2_INTRO_MAP)
         return false;
-    return observation->resume_pc == LUFIA2_INTRO_WAIT_A ||
-           observation->resume_pc == LUFIA2_INTRO_WAIT_B;
+    return observation->resume_pc == Lufia2CodeAddress(LUFIA2_INTRO_WAIT_A) ||
+           observation->resume_pc == Lufia2CodeAddress(LUFIA2_INTRO_WAIT_B);
 }
 
 Lufia2IntroMode7RasterDetail Lufia2InspectIntroMode7Raster(

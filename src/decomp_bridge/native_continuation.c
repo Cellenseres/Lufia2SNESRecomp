@@ -10,6 +10,8 @@
 
 #include <stdio.h>
 
+const NativeProgram *lufia2_native_program = &lufia2_usa_program;
+
 static const ContinuationRange *FindContinuation(const CpuState *cpu, uint32_t pc) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \
     (defined(SNESRECOMP_REVERSE_DEBUG) && SNESRECOMP_REVERSE_DEBUG)
@@ -18,16 +20,16 @@ static const ContinuationRange *FindContinuation(const CpuState *cpu, uint32_t p
     if (!cpu || !cpu->ram || !g_snes || cpu->ram != g_snes->ram || !g_snes->cart)
         return NULL;
     size_t first = 0u;
-    size_t end = lufia2_native_continuation_range_count;
+    size_t end = lufia2_native_program->range_count;
     while (first < end) {
         const size_t middle = first + (end - first) / 2u;
-        if (lufia2_native_continuation_ranges[middle].last < pc)
+        if (lufia2_native_program->ranges[middle].last < pc)
             first = middle + 1u;
         else
             end = middle;
     }
-    if (first == lufia2_native_continuation_range_count ||
-        lufia2_native_continuation_ranges[first].first > pc)
+    if (first == lufia2_native_program->range_count ||
+        lufia2_native_program->ranges[first].first > pc)
         return NULL;
 
     const Cart *cart = g_snes->cart;
@@ -35,7 +37,7 @@ static const ContinuationRange *FindContinuation(const CpuState *cpu, uint32_t p
     if (cart->type != CART_LOROM || !cart->rom || cart->romSize < rom_bank + 0x8000u ||
         cart->superfx || cart->cx4 || cart->dsp1 || cart->sdd1 || cart->sa1)
         return NULL;
-    return &lufia2_native_continuation_ranges[first];
+    return &lufia2_native_program->ranges[first];
 }
 
 int Lufia2RunNativeContinuation(Interp816 *registers, CpuState *cpu, uint32_t pc,

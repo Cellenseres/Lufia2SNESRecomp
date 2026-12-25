@@ -5,16 +5,16 @@
 
 bool Lufia2NativeCallReaches(uint32_t site, uint32_t target) {
     size_t first = 0u;
-    size_t end = lufia2_native_call_count;
+    size_t end = lufia2_native_program->call_count;
     while (first < end) {
         const size_t middle = first + (end - first) / 2u;
-        if (lufia2_native_calls[middle].site < site)
+        if (lufia2_native_program->calls[middle].site < site)
             first = middle + 1u;
         else
             end = middle;
     }
-    return first < lufia2_native_call_count && lufia2_native_calls[first].site == site &&
-        lufia2_native_calls[first].target == target;
+    return first < lufia2_native_program->call_count && lufia2_native_program->calls[first].site == site &&
+        lufia2_native_program->calls[first].target == target;
 }
 
 const Cart *Lufia2DecompPlainRomOpcode(const Interp816 *registers, uint32_t pc,

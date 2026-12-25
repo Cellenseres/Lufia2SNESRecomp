@@ -2,29 +2,20 @@
 #define LUFIA2_NATIVE_CONTINUATION_H
 
 #include "cpu_state.h"
+#include "native_program.h"
 #include "rom_code_guard.h"
 #include "snes/interp816.h"
 #include "snes/snes.h"
 
 extern Snes *g_snes;
-/* An entry holds an opcode plus one, or the flag and the last operand byte. */
-extern const uint16_t lufia2_native_dispatch_opcodes[][0x8000u];
 enum { LUFIA2_DISPATCH_OPERAND = 0x200 };
 
 static inline unsigned Lufia2NativeDispatchEntry(uint32_t pc) {
-    const unsigned bank = (pc >> 16) & 0x7fu;
-    if (!(pc & 0x8000u) || (bank >= 7u && bank != 0xeu))
+    const unsigned bank = lufia2_native_program->bank_index[(pc >> 16) & 0x7fu];
+    if (!(pc & 0x8000u) || !bank)
         return 0u;
-    return lufia2_native_dispatch_opcodes[bank == 0xeu ? 7u : bank][pc & 0x7fffu];
+    return lufia2_native_program->dispatch[bank - 1u][pc & 0x7fffu];
 }
-
-typedef struct NativeCall {
-    uint32_t site;
-    uint32_t target;
-} NativeCall;
-
-extern const NativeCall lufia2_native_calls[];
-extern const size_t lufia2_native_call_count;
 
 /* Reports whether the JSR or JSL at site calls target. */
 bool Lufia2NativeCallReaches(uint32_t site, uint32_t target);

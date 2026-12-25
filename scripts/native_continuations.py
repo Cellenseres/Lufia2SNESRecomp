@@ -6,14 +6,12 @@ from collections import defaultdict
 import json
 from pathlib import Path
 import re
+from typing import NamedTuple
 
 from cfg65816 import CONDITIONAL, IMM_M, IMM_X, LoRom, OPCODES, OPERAND_LEN
 
-CODE_BANKS = (0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x8e)
 MODES = ((0, 0), (0, 1), (1, 0), (1, 1))
 INLINE_TABLE_CALL = 0x828028
-# JMP ($0008) reads its handler from this ROM table.
-POINTER_TABLES = {0x82bade: 0x82bb66}
 REGION_INSTRUCTIONS = 160
 # The reset vector jumps to the startup code from here.
 RESET_JUMP = 0x80ffaa
@@ -39,15 +37,32 @@ CHANGING = {"INC", "DEC", "INX", "DEX", "INY", "DEY", "ADC", "SBC", "TSB", "TRB"
             "ASL", "LSR", "ROL", "ROR"}
 
 
+class Program(NamedTuple):
+    """What the code search needs to know about one release of the game."""
+    name: str
+    banks: tuple
+    entries: tuple
+    # An indirect jump through RAM reads its handler from this ROM table.
+    pointer_tables: dict
+    layout_loads: frozenset
+    # Moved code and variables: USA address to the address in this release.
+    code_addresses: dict
+    ram_addresses: tuple
+
+
+USA = Program("usa", (0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x8e), (),
+              {0x82bade: 0x82bb66}, frozenset(LAYOUT_LOADS), {}, ())
+
+
 def canonical(pc):
     return pc | 0x800000 if pc & 0xffff >= 0x8000 and pc >> 16 < 0x40 else pc
 
 
 class Code:
-    def __init__(self, rom, manifest, functions):
+    def __init__(self, rom, entries, program=USA):
         self.rom = rom
-        self.entries = {canonical(node["key"]["pc24"]) for node in manifest["nodes"].values()}
-        self.entries |= {canonical(int(function.address.replace(":", ""), 16)) for function in functions}
+        self.program = program
+        self.entries = {canonical(entry) for entry in entries}
         self.states = set()
         self.indirect = set()
         self.pushed = set()
@@ -117,7 +132,7 @@ class Code:
         while work:
             state = work.pop()
             pc = state[0]
-            if state in self.states or pc >> 16 not in CODE_BANKS or pc & 0xffff < 0x8000:
+            if state in self.states or pc >> 16 not in self.program.banks or pc & 0xffff < 0x8000:
                 continue
             self.states.add(state)
             work.extend(self.successors(*state))
@@ -150,8 +165,8 @@ class Code:
                 operand = self.word(pc + 1)
                 if self.rom.byte(pc) in (0x7c, 0xfc) and operand >= 0x8000:
                     entries.update(self.table((pc & 0xff0000) | operand))
-                elif pc in POINTER_TABLES:
-                    entries.update(self.table(POINTER_TABLES[pc]))
+                elif pc in self.program.pointer_tables:
+                    entries.update(self.table(self.program.pointer_tables[pc]))
             for pc in {pc for pc, _, _ in self.states}:
                 if self.rom.byte(pc) == 0x20 and (pc & 0xff0000) | self.word(pc + 1) == INLINE_TABLE_CALL:
                     entries.update(self.table(pc + 3))
@@ -281,7 +296,7 @@ class Emitter:
     def statement(self, pc, opcode, wide, operand, length, members):
         self.used.add((opcode, wide))
         value = f"0x{operand:x}u"
-        if pc in LAYOUT_LOADS and wide:
+        if pc in self.code.program.layout_loads and wide:
             value = f"ContinuationLayout(run, 0x{pc & 0xffff:04x}u, {value})"
         call = f"{step_name(opcode, wide)}(run, 0x{pc & 0xffff:04x}u, {value})"
         following = (pc & 0xff0000) | ((pc + length) & 0xffff)
@@ -353,8 +368,8 @@ class Emitter:
         for pc, entry in sorted(entries.items()):
             banks[pc >> 16].append((pc & 0x7fff, entry))
 
-        lines = ["const uint16_t lufia2_native_dispatch_opcodes[][0x8000u] = {"]
-        for bank in CODE_BANKS:
+        lines = ["static const uint16_t kDispatch[][0x8000u] = {"]
+        for bank in self.code.program.banks:
             lines.append("    {")
             entries = banks[bank]
             for start in range(0, len(entries), 6):
@@ -365,19 +380,39 @@ class Emitter:
         return lines + ["};", ""]
 
     def call_table(self):
-        lines = ["const NativeCall lufia2_native_calls[] = {"]
+        lines = ["static const NativeCall kCalls[] = {"]
         for pc in sorted({address for address, _, _ in self.code.states}):
             opcode = self.code.rom.byte(pc)
             if opcode in (0x20, 0x22):
                 operand = self.code.decode(pc, 0, 0)[2]
                 target = (pc & 0xff0000) | operand if opcode == 0x20 else operand
                 lines.append(f"    {{0x{pc:06x}u, 0x{target:06x}u}},")
-        return lines + [
-            "};",
-            "",
-            "const size_t lufia2_native_call_count = sizeof lufia2_native_calls / sizeof lufia2_native_calls[0];",
-            "",
-        ]
+        return lines + ["};", ""]
+
+    def address_tables(self):
+        program = self.code.program
+        lines = []
+        if program.code_addresses:
+            lines += ["static const NativeAddress kCodeAddresses[] = {"]
+            lines += [f"    {{0x{usa:06x}u, 0x{here:06x}u}},"
+                      for usa, here in sorted(program.code_addresses.items())] + ["};", ""]
+        if program.ram_addresses:
+            lines += ["static const NativeRamRange kRamAddresses[] = {"]
+            lines += [f"    {{0x{first:05x}u, 0x{last:05x}u, {shift}}},"
+                      for first, last, shift in program.ram_addresses] + ["};", ""]
+        return lines
+
+    def program_table(self):
+        program = self.code.program
+
+        def pointer(name, present):
+            return [f"    {name}, sizeof {name} / sizeof {name}[0],"] if present else ["    NULL, 0u,"]
+
+        banks = ", ".join(f"[0x{bank & 0x7f:02x}u] = {index}u" for index, bank in enumerate(program.banks, 1))
+        return [f"const NativeProgram lufia2_{program.name}_program = {{",
+                *pointer("kRanges", True), "    kDispatch,", f"    {{{banks}}},", *pointer("kCalls", True),
+                *pointer("kCodeAddresses", program.code_addresses),
+                *pointer("kRamAddresses", program.ram_addresses), "};", ""]
 
     def generate(self):
         regions = list(self.regions())
@@ -390,18 +425,26 @@ class Emitter:
             else:
                 lines.append(f"CONTINUATION_IMMEDIATE({name}, 0x{opcode:02x}u, {str(wide).lower()})")
         lines += [""] + bodies
-        lines.append("const ContinuationRange lufia2_native_continuation_ranges[] = {")
+        lines.append("static const ContinuationRange kRanges[] = {")
         for members in regions:
             lines.append(f"    {{0x{members[0]:06x}u, 0x{members[-1]:06x}u, Continue{members[0]:06X}}},")
         lines += ["};", ""]
-        lines += [
-            "const size_t lufia2_native_continuation_range_count =",
-            "    sizeof lufia2_native_continuation_ranges / sizeof lufia2_native_continuation_ranges[0];",
-            "",
-        ]
         lines += self.dispatch_table()
         lines += self.call_table()
+        lines += self.address_tables()
+        lines += self.program_table()
         return "\n".join(lines)
+
+
+def write(path, text):
+    if not path.is_file() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
+
+
+def usa_code(rom, manifest, functions):
+    entries = [node["key"]["pc24"] for node in manifest["nodes"].values()]
+    entries += [int(function.address.replace(":", ""), 16) for function in functions]
+    return Code(rom, entries)
 
 
 def main():
@@ -415,11 +458,9 @@ def main():
     parser.add_argument("bridges", type=Path, nargs="+", help="hand-written sources and directories")
     args = parser.parse_args()
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-    code = Code(LoRom(args.rom.read_bytes()), manifest, load_functions(args.functions))
+    code = usa_code(LoRom(args.rom.read_bytes()), manifest, load_functions(args.functions))
     code.explore()
-    generated = Emitter(code, bridge_addresses(args.bridges)).generate()
-    if not args.output.is_file() or args.output.read_text(encoding="utf-8") != generated:
-        args.output.write_text(generated, encoding="utf-8")
+    write(args.output, Emitter(code, bridge_addresses(args.bridges)).generate())
 
 
 if __name__ == "__main__":

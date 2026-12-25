@@ -98,7 +98,7 @@ def emit_loop(code, function_name, spans, branches, *, allow_return_entry=False,
 
 
 def generate(rom):
-    code = Code(rom, {"nodes": {}}, ())
+    code = Code(rom, ())
     records = emit_loop(code, "Lufia2RunSpriteSlotLoop", RECORD_SPANS,
                         {0x858B67: (0x10, 0x858BB0), 0x858BB0: (0xD0, 0x858B67)},
                         allow_return_entry=True)

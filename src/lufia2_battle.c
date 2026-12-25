@@ -1,4 +1,5 @@
 #include "lufia2_battle.h"
+#include "lufia2_program.h"
 
 Lufia2BattleState Lufia2BattleInspect(const uint8_t *wram) {
     Lufia2BattleState state = {LUFIA2_NMI_UNKNOWN, false, false, 0, false};
@@ -12,19 +13,22 @@ Lufia2BattleState Lufia2BattleInspect(const uint8_t *wram) {
     if (stub[0] == 0x22u && stub[4] == 0x60u) {
         const uint32_t target = stub[1] | ((uint32_t)stub[2] << 8) |
                                 ((uint32_t)stub[3] << 16);
-        switch (target) {
-        case 0x839fa9u: state.nmi_scene = LUFIA2_NMI_FIELD; break;
-        case 0x858dc5u: state.nmi_scene = LUFIA2_NMI_BATTLE; break;
-        case 0x86cef6u: state.nmi_scene = LUFIA2_NMI_WORLD_MAP; break;
-        case 0x82939cu: state.nmi_scene = LUFIA2_NMI_MENU; break;
-        case 0x8092a4u: state.nmi_scene = LUFIA2_NMI_INTRO; break;
-        default: break;
-        }
+        static const struct {
+            uint32_t callback;
+            Lufia2NmiScene scene;
+        } scenes[] = {
+            {0x839fa9u, LUFIA2_NMI_FIELD}, {0x858dc5u, LUFIA2_NMI_BATTLE},
+            {0x86cef6u, LUFIA2_NMI_WORLD_MAP}, {0x82939cu, LUFIA2_NMI_MENU},
+            {0x8092a4u, LUFIA2_NMI_INTRO},
+        };
+        for (unsigned i = 0; i < sizeof scenes / sizeof scenes[0]; i++)
+            if (Lufia2CodeAddress(scenes[i].callback) == target)
+                state.nmi_scene = scenes[i].scene;
     }
     state.active = state.nmi_scene == LUFIA2_NMI_BATTLE;
     /* $81:81EE copies the encounter background; $81:B9C8 indexes its
      * resource table. This byte is reused in other scenes, not a scene flag. */
-    state.background_id = wram[LUFIA2_WRAM_BATTLE_BACKGROUND_ID];
+    state.background_id = wram[Lufia2RamAddress(LUFIA2_WRAM_BATTLE_BACKGROUND_ID)];
     state.background_valid =
         state.background_id >= LUFIA2_BATTLE_BACKGROUND_MIN &&
         state.background_id <= LUFIA2_BATTLE_BACKGROUND_MAX;

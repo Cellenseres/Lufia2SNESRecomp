@@ -1,5 +1,6 @@
 /* Sample battle art before sprites and colour math. */
 #include "lufia2_battle_effects.h"
+#include "lufia2_program.h"
 #include "lufia2_ppu_render_clone.h"
 #include "lufia2_ppu_battle_scene.h"
 #include "lufia2_ppu_host.h"
@@ -136,7 +137,7 @@ bool Lufia2BattleEffectsPixelRenderPoliciesEqual(
     return true;
 }
 static const uint8_t *PixelRam(unsigned address) {
-    if (!s_pixel_policy) return g_ram + address;
+    if (!s_pixel_policy) return g_ram + Lufia2RamAddress(address);
     if (address == BATTLE_EFFECT_SCRIPTS) return &s_pixel_policy->scripts;
     if (address == 0x15ab) return &s_pixel_policy->selector;
     if (address >= 0x15c0 && address < 0x1620) return s_pixel_policy->groups + (address - 0x15c0);
@@ -146,17 +147,17 @@ static const uint8_t *PixelRam(unsigned address) {
 void Lufia2BattleEffectsCapturePixelPolicy(Lufia2BattleEffectsPixelPolicy *p) {
     memset(p->alignment_padding,0,sizeof p->alignment_padding);
     memset(p->actor_padding,0,sizeof p->actor_padding);
-    p->scripts = g_ram[BATTLE_EFFECT_SCRIPTS];
-    p->selector = g_ram[0x15ab];
-    memcpy(p->groups, g_ram + 0x15c0, sizeof p->groups);
+    p->scripts = g_ram[Lufia2RamAddress(BATTLE_EFFECT_SCRIPTS)];
+    p->selector = g_ram[Lufia2RamAddress(0x15ab)];
+    memcpy(p->groups, g_ram + Lufia2RamAddress(0x15c0), sizeof p->groups);
     memcpy(p->oam, g_ram + 0x100, sizeof p->oam);
     memcpy(p->actors, g_ram + EFFECT_ACTOR_FIRST, sizeof p->actors);
 }
 bool Lufia2BattleEffectsPixelPolicyMatches(const Lufia2BattleEffectsPixelPolicy *p) {
-    if (p->scripts != g_ram[BATTLE_EFFECT_SCRIPTS]) return false;
+    if (p->scripts != g_ram[Lufia2RamAddress(BATTLE_EFFECT_SCRIPTS)]) return false;
     /* Inactive scripts never consult actor or OAM metadata. */
-    return !p->scripts || (p->selector == g_ram[0x15ab] &&
-        snesrecomp_u8_equal(p->groups, g_ram + 0x15c0, sizeof p->groups) &&
+    return !p->scripts || (p->selector == g_ram[Lufia2RamAddress(0x15ab)] &&
+        snesrecomp_u8_equal(p->groups, g_ram + Lufia2RamAddress(0x15c0), sizeof p->groups) &&
         snesrecomp_u8_equal(p->oam, g_ram + 0x100, sizeof p->oam) &&
         snesrecomp_u8_equal(p->actors, g_ram + EFFECT_ACTOR_FIRST, sizeof p->actors));
 }
@@ -271,10 +272,13 @@ void Lufia2BattleEffectsInit(const uint8_t *rom, size_t size) {
     s_palettes_valid = false;
     s_loaded = false;
     if(s_art_generation!=UINT64_MAX) ++s_art_generation;
-    if (!rom || size < 0xbfd40u + 25u * 4u)
+    const bool japanese = Lufia2ProgramIsJapanese();
+    const size_t backgrounds = japanese ? 0x8ff5au : 0xbfd40u;
+    const size_t palettes = japanese ? 0xf92f4u : 0xbcd58u;
+    if (!rom || size < backgrounds + 25u * 4u)
         return;
     for (unsigned id = 0; id < 25; ++id) {
-        const size_t at = 0xbcd58u + rom[0xbfd40u + id * 4u + 2u] * 64u;
+        const size_t at = palettes + rom[backgrounds + id * 4u + 2u] * 64u;
         if (at + 64u > size)
             return;
         for (unsigned colour = 0; colour < 32; ++colour)
@@ -370,11 +374,11 @@ static bool LoadArt(uint8_t id, unsigned width, unsigned height) {
 }
 
 static bool PendingEffectClear(void) {
-    if (g_ram[BATTLE_EFFECT_SCRIPTS] ||
-        g_ram[EFFECT_CLEANUP_REQUEST] != 1u)
+    if (g_ram[Lufia2RamAddress(BATTLE_EFFECT_SCRIPTS)] ||
+        g_ram[Lufia2RamAddress(EFFECT_CLEANUP_REQUEST)] != 1u)
         return false;
     for (unsigned slot = 0; slot < EFFECT_UPLOAD_COUNT; ++slot) {
-        const uint8_t *upload = g_ram + EFFECT_UPLOAD_QUEUE +
+        const uint8_t *upload = g_ram + Lufia2RamAddress(EFFECT_UPLOAD_QUEUE) +
             slot * EFFECT_UPLOAD_STRIDE;
         if ((upload[0] | (upload[1] << 8)) != EFFECT_CLEAR_BYTES ||
             (upload[2] | (upload[3] << 8)) != EFFECT_CLEAR_BUFFER ||
