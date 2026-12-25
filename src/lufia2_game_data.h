@@ -29,6 +29,8 @@ void Lufia2GameDataCheckRead(const uint8_t *rom, const uint8_t *byte, uint32_t a
 /* Languages are gamedata/text-<name>.dat; index 0 is the built-in English. */
 int Lufia2LanguageRefresh(const char *directory);
 const char *Lufia2LanguageName(int index);
+/* The name to show for a language file; the file name if none is known. */
+const char *Lufia2LanguageLabel(const char *name);
 const char *Lufia2LanguageSelected(void);
 void Lufia2LanguageSelect(const char *name);
 

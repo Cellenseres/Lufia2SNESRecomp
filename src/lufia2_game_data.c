@@ -347,6 +347,12 @@ const char *Lufia2LanguageName(int index) {
     return index > 0 && index < s_language_count ? s_languages[index] : "";
 }
 
+const char *Lufia2LanguageLabel(const char *name) {
+    if (!name[0])
+        return "English";
+    return strcmp(name, "de") == 0 ? "Deutsch" : name;
+}
+
 const char *Lufia2LanguageSelected(void) {
     return s_selected;
 }

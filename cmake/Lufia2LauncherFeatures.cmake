@@ -17,11 +17,11 @@ function(lufia2_target_launcher_features target)
             "Keeps left/right in CONFIG > MUSIC on Stereo and Mono. "
             "Prevents the original US game's party-data corruption.");
         const char *language = Lufia2LanguageSelected();
-        if (ImGui::BeginCombo("Game text", language[0] ? language : "English")) {
+        if (ImGui::BeginCombo("Game text", Lufia2LanguageLabel(language))) {
             const int count = Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);
             for (int i = 0; i < count; ++i) {
                 const char *name = Lufia2LanguageName(i);
-                if (ImGui::Selectable(i ? name : "English", strcmp(name, language) == 0))
+                if (ImGui::Selectable(Lufia2LanguageLabel(name), strcmp(name, language) == 0))
                     Lufia2LanguageSelect(name);
             }
             ImGui::EndCombo();
