@@ -46,7 +46,7 @@ bool Lufia2ApplyLogoWaitBatch(CpuState *cpu, Interp816 *registers, long *steps,
         return false;
     const uint64_t pair_master = 2ull * host->region_speed(0x808084u) +
         host->region_speed(0x6au) + 2ull * host->region_speed(0x808086u) + 6u;
-    const uint64_t pairs = Lufia2LogoWaitPairs(cpu->master_cycles, *host->deadline,
+    const uint64_t pairs = Lufia2WaitPairsWithinRefresh(cpu->master_cycles, *host->deadline,
         pair_master, step_cap > *steps ? (uint64_t)(step_cap - *steps) : 0u);
     if (!pairs)
         return false;

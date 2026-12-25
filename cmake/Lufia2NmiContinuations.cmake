@@ -6179,6 +6179,10 @@ const NmiEntryHost lufia2_nmi_entry_host = {
                 include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Lufia2NativeScheduler.cmake")
                 lufia2_compose_native_scheduler(_text)
                 list(APPEND _definitions LUFIA2_HAVE_NATIVE_SCHEDULER=1)
+                if(LUFIA2_ENABLE_EXACT_TIMING)
+                    lufia2_compose_exact_timing(_text)
+                    target_compile_definitions(${target} PRIVATE LUFIA2_EXACT_TIMING=1)
+                endif()
             endif()
             file(WRITE "${_output}.tmp" "${_text}${_timing_suffix}")
             execute_process(COMMAND "${CMAKE_COMMAND}" -E copy_if_different

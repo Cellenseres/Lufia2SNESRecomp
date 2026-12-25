@@ -190,7 +190,7 @@ CONTINUATION_CORE ContinuationResult ContinuationMemory(Continuation *run, uint1
     const unsigned cycles = (direct ? 3u + indexed : far || (indexed && !load) ? 5u : 4u) + wide +
         (direct && (registers->dp & 0xffu) != 0u) +
         (indexed && !direct && !far &&
-         ((operand >> 8) != ((operand + index) >> 8) || (!load && !registers->xf)));
+         load && (!registers->xf || (operand >> 8) != ((operand + index) >> 8)));
     if (!ContinuationReady(run, address, opcode, operand, length, cycles))
         return CONTINUATION_STOP;
     const bool plain = load ? ContinuationReadable(run, low, false) &&
@@ -229,8 +229,7 @@ CONTINUATION_CORE ContinuationResult ContinuationModify(Continuation *run, uint1
     const bool wide = !registers->mf;
     const uint32_t low = Lufia2DecompMemoryOperandAddress(registers, operand, direct, false, index);
     const unsigned cycles = (direct ? 5u : 6u) + indexed + 2u * wide +
-        (direct && (registers->dp & 0xffu) != 0u) +
-        (indexed && !direct && (!registers->xf || (operand >> 8) != ((operand + index) >> 8)));
+        (direct && (registers->dp & 0xffu) != 0u);
     if ((!run->caller_accounts && !ContinuationWritable(low, wide)) ||
         !ContinuationReady(run, address, opcode, operand, length, cycles))
         return CONTINUATION_STOP;
@@ -273,7 +272,7 @@ CONTINUATION_CORE ContinuationResult ContinuationIndirect(Continuation *run, uin
     const unsigned cycles = (stack_direct ? 4u : stack_indirect ? 7u :
         far || index_x || (index_y && !load) ? 6u : 5u) + wide +
         (!stack && (registers->dp & 0xffu) != 0u) +
-        (index_y && !far && ((offset >> 8) != ((offset + index) >> 8) || (!load && !registers->xf)));
+        (index_y && !far && load && (!registers->xf || (offset >> 8) != ((offset + index) >> 8)));
     if (ram_pointer && !ContinuationReady(run, address, opcode, operand, 2u, cycles))
         return CONTINUATION_STOP;
     const bool plain = load ? ContinuationReadable(run, low, wide) : ContinuationWritable(low, wide);

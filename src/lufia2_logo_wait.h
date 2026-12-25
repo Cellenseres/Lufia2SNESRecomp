@@ -1,7 +1,8 @@
 #pragma once
 #include "patches/frame_wait.h"
 
-static inline uint64_t Lufia2LogoWaitPairs(uint64_t current, uint64_t deadline,
+/* One batch crosses at most one memory refresh. */
+static inline uint64_t Lufia2WaitPairsWithinRefresh(uint64_t current, uint64_t deadline,
                                           uint64_t pair_master, uint64_t steps) {
     if (!pair_master || current > UINT64_MAX - 80u) return 0;
     uint64_t pairs = L2FrameWaitBatchPairs(current + 80u, deadline, pair_master, steps);

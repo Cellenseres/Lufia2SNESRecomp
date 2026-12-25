@@ -292,10 +292,10 @@ void Lufia2ApplyExecutionState(uint32_t version) {
     Lufia2ApuClockApplyLoadedState();
 #endif
     Lufia2ApplyPpuPorts();
-#if defined(LUFIA2_HAVE_NATIVE_NMI_CONTINUATIONS)
+#if defined(LUFIA2_HAVE_NATIVE_NMI_CONTINUATIONS) && !defined(LUFIA2_EXACT_TIMING)
     Lufia2DecompInstallNmiHooks();
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && !defined(LUFIA2_EXACT_TIMING)
     Lufia2DecompInstallFrameReturnHooks();
 #endif
     s_resume_pc = interp_bridge_lle_resume_pc() & 0xFFFFFFu;
@@ -469,6 +469,10 @@ bool Lufia2DecompWarmResetActive(void) {
 static bool Lufia2RunInterrupt(uint32_t vector_pc) {
     /* Preserve the guest resume PC across the interrupt. */
     cpu_push_interrupt_frame_at(&g_cpu, s_resume_pc);
+#if defined(LUFIA2_ENABLE_NATIVE_WAIT) || defined(LUFIA2_ENABLE_FRAME_WAIT_FASTFORWARD) || \
+    defined(LUFIA2_ENABLE_ACTOR_EARLY_RETURN)
+    Lufia2ChargeInterruptEntry(&g_cpu, s_resume_pc);
+#endif
 
 #if defined(LUFIA2_HAVE_NATIVE_SCHEDULER)
     const int result = Lufia2RunNativeInterruptBoundary(&g_cpu, vector_pc);
@@ -515,10 +519,10 @@ void Lufia2RunOneFrame(void) {
     defined(LUFIA2_ENABLE_ACTOR_EARLY_RETURN)
         Lufia2NativePatchesInit();
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_CONTINUATIONS)
+#if defined(LUFIA2_HAVE_NATIVE_NMI_CONTINUATIONS) && !defined(LUFIA2_EXACT_TIMING)
         Lufia2DecompInstallNmiHooks();
 #endif
-#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && !defined(LUFIA2_EXACT_TIMING)
     Lufia2DecompInstallFrameReturnHooks();
 #endif
 

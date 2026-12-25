@@ -15,6 +15,7 @@ uint64_t lufia2_frame_wait_ff_pairs_count(void);
 uint64_t lufia2_frame_wait_ff_site_pairs_count(unsigned site);
 extern const uint8_t *g_rom;
 void Lufia2NativePatchesInit(void);
+void Lufia2ChargeInterruptEntry(struct CpuState *cpu, uint32_t resume_pc);
 void Lufia2NativeWaitBegin(void);
 void Lufia2NativeWaitEnd(void);
 int Lufia2NativeObserversActive(void);

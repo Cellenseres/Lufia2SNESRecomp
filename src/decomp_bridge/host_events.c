@@ -514,6 +514,9 @@ static CpuEventList menu_dispatch_event;
 
 void Lufia2DecompSetMenuDispatchEvent(Lufia2DecompMenuDispatchEvent callback) {
     CpuEventSet(&menu_dispatch_event, callback);
+#if defined(LUFIA2_EXACT_TIMING)
+    interp_bridge_set_pre_opcode_hook(0x82803du, Lufia2DecompMenuDispatch);
+#endif
 }
 
 int Lufia2DecompMenuDispatchObserved(void) {

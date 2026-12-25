@@ -1,5 +1,7 @@
 include_guard(GLOBAL)
 
+include("${CMAKE_CURRENT_LIST_DIR}/Lufia2ExactTiming.cmake")
+
 function(_lufia2_replace_native_seam variable needle replacement)
     string(REPLACE "${needle}" "" _removed "${${variable}}")
     string(LENGTH "${${variable}}" _before)
@@ -17,6 +19,9 @@ endfunction()
 # This integration seam belongs to maintained build input. The owner creates
 # an overlay copy; neither fetched sources nor game AOT output are edited.
 function(lufia2_prepare_native_patch_sources sources_var core_root)
+    if(LUFIA2_DECOMP_REFERENCE_ONLY)
+        lufia2_prepare_reference_index_cycles(${sources_var} "${core_root}")
+    endif()
     file(READ "${core_root}/runner/src/snes/interp_bridge.c" _core_text)
     string(REPLACE "\r\n" "\n" _core_text "${_core_text}")
     string(SHA256 _core_hash "${_core_text}")
@@ -206,7 +211,7 @@ uint64_t lufia2_frame_wait_ff_site_pairs_count(unsigned site) {
                     _l2_cmp_master + _l2_branch_master;
                 const uint64_t _l2_remaining_steps = step_cap > steps
                     ? (uint64_t)(step_cap - steps) : 0u;
-                const uint64_t _l2_pairs = L2FrameWaitBatchPairs(
+                const uint64_t _l2_pairs = Lufia2WaitPairsWithinRefresh(
                     cpu->master_cycles, s_lle_master_deadline,
                     _l2_pair_master, _l2_remaining_steps);
                 if (_l2_pairs) {
@@ -225,12 +230,7 @@ uint64_t lufia2_frame_wait_ff_site_pairs_count(unsigned site) {
 
                     const uint64_t _l2_master =
                         _l2_pairs * _l2_pair_master;
-                    cpu->cycles += _l2_pairs * 6u;
-                    cpu->master_cycles += _l2_master;
-                    cpu->coprocessor_master_cycles = cpu->master_cycles;
-                    snes_sync_master_clock(g_snes, cpu->master_cycles);
-                    cart_sync_coprocessors(g_snes->cart,
-                                           cpu->master_cycles);
+                    Lufia2AdvanceGuestCpuClock(cpu, _l2_pairs * 6u, _l2_master);
                     if (rtl_apu_extended_frame_timing() ||
                         !interp_bridge_use_absolute_apu_timeline(
                             rtl_apu_frame_timeline_active(),
@@ -382,6 +382,17 @@ void Lufia2FetchCode(CpuState *cpu, uint32_t pc, unsigned length) {
 ]=])
             endif()
             set(_out "${CMAKE_BINARY_DIR}/generated/native-patches/interp_bridge.c")
+            string(APPEND _helpers "#include \"src/decomp_bridge/guest_cpu_clock.h\"\n#include \"src/lufia2_logo_wait.h\"\n")
+            string(APPEND _text [=[
+
+/* The CPU discards one opcode fetch, idles, pushes four bytes and reads the vector. */
+void Lufia2ChargeInterruptEntry(CpuState *cpu, uint32_t resume_pc) {
+    const uint64_t master = bridge_region_speed(resume_pc) + 6u + 6u * 8u;
+    Lufia2AdvanceGuestCpuClock(cpu, 8u, master);
+    if (Lufia2GuestClockQueuesApuTime())
+        s_apu_pending_master += master;
+}
+]=])
             file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated/native-patches")
             file(WRITE "${_out}"
                 "#include \"patches/native_patches.h\"\n${_helpers}\n${_text}")
