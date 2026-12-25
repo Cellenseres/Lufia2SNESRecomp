@@ -3,14 +3,7 @@
 
 #include "snes/interp816.h"
 
-bool Lufia2DecompIsImmediateDataOpcode(uint8_t opcode);
-bool Lufia2DecompIsMemoryOpcode(uint8_t opcode);
-bool Lufia2DecompIsRegisterOrStackOpcode(uint8_t opcode);
-bool Lufia2DecompIsNmiRomOpcode(uint8_t opcode);
 int Lufia2DecompRunNativeRomControl(Interp816 *registers, uint32_t pc, uint8_t opcode);
-int Lufia2DecompRunRomBreakBoundary(Interp816 *registers, uint32_t pc);
-int Lufia2DecompRunAdditionalRomOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode);
-int Lufia2DecompRunStackOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode);
 bool Lufia2DecompIsRamBlockMove(uint32_t pc);
 bool Lufia2DecompIsDirectPageOpcode(uint8_t opcode);
 uint8_t Lufia2DecompMemoryReadOperation(uint8_t opcode);

@@ -62,12 +62,8 @@ static int RunGuestBoundary(const BoundaryCpuPolicy *policy, CpuState *cpu, uint
         if (instruction < 0 && !BoundarySkipsInstruction(&in))
             return MissingNativeInstruction(cpu, &in);
         const uint8_t op = instruction < 0 ? 0xeau : (uint8_t)instruction;]=])
-    set(_step [=[        if (!_cyc) {
-            const uint32_t instruction_pc = (uint32_t)in.k << 16 | in.pc;
-            uint8_t instruction;
-            _cyc = Lufia2FindNativeOpcode(cpu, instruction_pc, &instruction)
-                ? Lufia2RunCompiledInstruction(&in, instruction) : interp816_runOpcode(&in);
-        }]=])
+    set(_step [=[        if (!_cyc)
+            _cyc = interp816_runOpcode(&in);]=])
     _lufia2_replace_native_seam(_text "${_step}"
         [=[        if (!_cyc) {
             _cyc = policy->step(&in);

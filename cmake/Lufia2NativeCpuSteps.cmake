@@ -59,6 +59,29 @@ void sa1_sync(Sa1 *sa1, uint64_t master_clock) {
 endfunction()
 
 
+function(_lufia2_guard_cpu_reference text_var first after)
+    string(FIND "${${text_var}}" "${first}" _begin)
+    string(FIND "${${text_var}}" "${first}" _last REVERSE)
+    if(_begin EQUAL -1 OR NOT _begin EQUAL _last)
+        message(FATAL_ERROR "The 65816 core changed near: ${first}")
+    endif()
+    string(SUBSTRING "${${text_var}}" 0 ${_begin} _head)
+    string(SUBSTRING "${${text_var}}" ${_begin} -1 _tail)
+    if(after)
+        string(FIND "${_tail}" "${after}" _end)
+        if(_end EQUAL -1)
+            message(FATAL_ERROR "The 65816 core changed near: ${after}")
+        endif()
+        string(SUBSTRING "${_tail}" 0 ${_end} _reference)
+        string(SUBSTRING "${_tail}" ${_end} -1 _tail)
+    else()
+        set(_reference "${_tail}\n")
+        set(_tail "")
+    endif()
+    set(${text_var} "${_head}#if defined(LUFIA2_HAVE_CPU_REFERENCE)\n${_reference}#endif\n\n${_tail}" PARENT_SCOPE)
+endfunction()
+
+# Product builds keep the register and flag helpers but no opcode dispatch.
 function(lufia2_prepare_native_cpu_steps sources_var core_root)
     set(_sources "${${sources_var}}")
     set(_core "${core_root}/runner/src/snes/interp816.c")
@@ -67,15 +90,21 @@ function(lufia2_prepare_native_cpu_steps sources_var core_root)
         message(FATAL_ERROR "Native CPU steps require the pinned 65816 core")
     endif()
 
-    set(_generator "${CMAKE_SOURCE_DIR}/scripts/native_cpu_steps.py")
-    set(_directory "${CMAKE_BINARY_DIR}/generated/lufia2-native-cpu")
-    set(_output "${_directory}/interp816.c")
-    add_custom_command(OUTPUT "${_output}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_directory}"
-        COMMAND "${Python3_EXECUTABLE}" "${_generator}" "${_core}" "${_output}"
-        DEPENDS "${_generator}" "${_core}"
-        COMMENT "Generating cycle-exact 65816 handlers"
-        VERBATIM)
+    file(READ "${_core}" _text)
+    string(REPLACE "\r\n" "\n" _text "${_text}")
+    _lufia2_guard_cpu_reference(_text "static const int cyclesPerOpcode[256] = {"
+        "static uint8_t interp816_read(Interp816* cpu, uint32_t adr);")
+    _lufia2_guard_cpu_reference(_text "static void interp816_write(Interp816* cpu, uint32_t adr, uint8_t val);"
+        "// addressing modes and opcode functions not declared")
+    _lufia2_guard_cpu_reference(_text "static void interp816_write(Interp816* cpu, uint32_t adr, uint8_t val) {"
+        "Interp816* interp816_init(")
+    _lufia2_guard_cpu_reference(_text "int interp816_runOpcode(Interp816* cpu) {"
+        "uint8_t interp816_getFlags(Interp816* cpu) {")
+    _lufia2_guard_cpu_reference(_text "static void interp816_setZN(Interp816* cpu, uint16_t value, bool byte) {" "")
+    string(PREPEND _text "#define LUFIA2_NATIVE_CPU_ONLY 1\n#include \"decomp_bridge/cpu_reference.h\"\n")
+    set(_output "${CMAKE_BINARY_DIR}/generated/lufia2-native-cpu/interp816.c")
+    file(CONFIGURE OUTPUT "${_output}" CONTENT "${_text}" @ONLY)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_core}")
     snesrecomp_platform_copy_source_contract("${_core}" "${_output}")
     get_source_file_property(_includes "${_core}" INCLUDE_DIRECTORIES)
     if(NOT _includes STREQUAL "NOTFOUND")

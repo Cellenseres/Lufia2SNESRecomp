@@ -22,7 +22,9 @@ REGISTERS = set(bytes.fromhex("0a1a2a3a4a6a88c8cae8 183858 78b8d8f8ea 8a98a8aa9b
 STACK = set(bytes.fromhex("080b282b484b5a687a8babdafaf4"))
 MODIFY = set(bytes.fromhex("04140c1c c6d6cede e6f6eefe 06160e1e 26362e3e 46564e5e 66766e7e"))
 INDIRECT_MODES = {0x01, 0x03, 0x07, 0x11, 0x12, 0x13, 0x17}
-UNSUPPORTED = {0x00, 0x02, 0x40, 0x42, 0x62, 0xcb, 0xd4, 0xdb, 0xfb}
+SYSTEM = {0x02, 0x40, 0x42, 0x62, 0xcb, 0xd4, 0xdb, 0xfb}
+# BRK is recognized at runtime because it may be a bridge marker.
+BREAK = 0x00
 PUSHED_LOADS = {0xa9: 0x48, 0xa2: 0xda, 0xa0: 0x5a}
 CHANGING = {"INC", "DEC", "INX", "DEX", "INY", "DEY", "ADC", "SBC", "TSB", "TRB",
             "ASL", "LSR", "ROL", "ROR"}
@@ -161,6 +163,8 @@ def core(opcode):
     name, mode = OPCODES[opcode]
     if opcode in CONTROL:
         return "ContinuationControl"
+    if opcode in SYSTEM:
+        return "ContinuationSystem"
     if opcode in (0xc2, 0xe2):
         return "ContinuationStatus"
     if name in CONDITIONAL:
@@ -197,7 +201,7 @@ class Emitter:
         self.code = code
         self.modes = defaultdict(set)
         for pc, m, x in code.states:
-            if code.rom.byte(pc) not in UNSUPPORTED and code.decode(pc, m, x):
+            if code.rom.byte(pc) != BREAK and code.decode(pc, m, x):
                 self.modes[pc].add((m, x))
         self.boundaries = set(owned) | {pc for pc in self.modes if code.rom.byte(pc) in CONTROL}
         self.used = set()
@@ -208,8 +212,12 @@ class Emitter:
         opcode = self.code.rom.byte(pc)
         mode = OPCODES[opcode][1]
         result = {}
-        for m, x in self.modes[pc]:
-            _, _, operand, length = self.code.decode(pc, m, x)
+        # The analysis may miss a width, so immediates always keep both forms.
+        for m, x in MODES if mode in (IMM_M, IMM_X) else self.modes[pc]:
+            decoded = self.code.decode(pc, m, x)
+            if decoded is None:
+                continue
+            _, _, operand, length = decoded
             wide = None
             if mode in (IMM_M, IMM_X):
                 wide = not (m if mode == IMM_M else x)
@@ -265,7 +273,7 @@ class Emitter:
         self.used.add((opcode, wide))
         call = f"{step_name(opcode, wide)}(run, 0x{pc & 0xffff:04x}u, 0x{operand:x}u)"
         following = (pc & 0xff0000) | ((pc + length) & 0xffff)
-        if opcode in CONTROL or opcode == 0x5c:
+        if opcode in CONTROL | SYSTEM or opcode == 0x5c:
             return f"(void){call};\n    return;", None
         if opcode in JUMPS:
             jump = self.goto(pc, self.target(pc, opcode, operand), members)
@@ -312,6 +320,11 @@ class Emitter:
         return "\n".join(lines)
 
     def dispatch_table(self):
+        missing = [pc for pc in sorted({address for address, _, _ in self.code.states})
+                   if pc not in self.modes and self.code.rom.byte(pc) != BREAK]
+        if missing:
+            raise ValueError("No native step for " + ", ".join(f"{pc:06x}" for pc in missing))
+
         banks = defaultdict(list)
         for pc in sorted({address for address, _, _ in self.code.states}):
             banks[pc >> 16].append((pc & 0x7fff, self.code.rom.byte(pc) + 1))

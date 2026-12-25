@@ -5025,7 +5025,7 @@ const NativeSpanBusHost lufia2_native_span_bus = {
                         string(APPEND _native_opcode
                             "        if (!_cyc && !n_stop && !trace && !dtrace && !wlog_state_sync && !s_interp_pctrace &&\n"
                             "            !g_interp_bridge_pc_hook && !Lufia2NativeObserversActive() && g_snes && !g_snes->inIrq &&\n"
-                            "            (g_snes->inNmi ? Lufia2DecompIsNmiRomOpcode(op) || op == 0xf4u : !stop_on_rti ||\n"
+                            "            (g_snes->inNmi || !stop_on_rti ||\n"
                             "                (pc_before >= 0x8086b8u && pc_before <= 0x8086beu))) {\n"
                             "            const bool batched = auto_quiescent && !stop_on_rti && !g_snes->inNmi &&\n"
                             "                !g_snes->hIrqEnabled && !g_snes->vIrqEnabled &&\n"
@@ -5043,29 +5043,8 @@ const NativeSpanBusHost lufia2_native_span_bus = {
                             "            }\n"
                             "        }\n")
                     endif()
-                    string(APPEND _native_opcode
-                        "        if (!_cyc && (is_ret || op == 0x20u || op == 0x22u || (op & 0x1fu) == 0x10u || op == 0xc2u || op == 0xe2u ||\n"
-                        "                      op == 0x80u || op == 0x82u || op == 0x4cu || op == 0x5cu ||\n"
-                        "                      Lufia2DecompIsImmediateDataOpcode(op) || Lufia2DecompIsMemoryOpcode(op) || Lufia2DecompIsRegisterOrStackOpcode(op)) &&\n"
-                        "            !n_stop && !trace && !dtrace && !wlog_state_sync &&\n"
-                        "            !s_interp_pctrace && !g_interp_bridge_pc_hook && !Lufia2NativeObserversActive() &&\n"
-                        "            g_snes && !g_snes->inIrq && (g_snes->inNmi\n"
-                        "                ? Lufia2DecompIsNmiRomOpcode(op) : (!stop_on_rti ||\n                      (pc_before >= 0x8086b8u && pc_before <= 0x8086beu))))\n"
-                        "            _cyc = Lufia2DecompRunNativeRomControl(&in, pc_before, op);\n"
-                        "        if (!_cyc && !n_stop && !trace && !dtrace && !wlog_state_sync &&\n            !s_interp_pctrace && !g_interp_bridge_pc_hook && !Lufia2NativeObserversActive() &&\n            g_snes && !g_snes->inIrq && (!stop_on_rti || (g_snes->inNmi && op == 0xf4u)))\n            _cyc = Lufia2DecompRunAdditionalRomOpcode(&in, pc_before, op);\n")
                 endif()
-                if(_continuation_source)
-                    string(APPEND _native_opcode [=[
-        if (!_cyc) {
-            const uint32_t instruction_pc = (uint32_t)in.k << 16 | in.pc;
-            uint8_t instruction;
-            _cyc = Lufia2FindNativeOpcode(cpu, instruction_pc, &instruction)
-                ? Lufia2RunCompiledInstruction(&in, instruction) : interp816_runOpcode(&in);
-        }
-]=])
-                else()
-                    string(APPEND _native_opcode "        if (!_cyc)\n            _cyc = interp816_runOpcode(&in);")
-                endif()
+                string(APPEND _native_opcode "        if (!_cyc)\n            _cyc = interp816_runOpcode(&in);")
                 string(REPLACE "${_original_opcode}" "${_native_opcode}"
                     _text "${_text}")
                 set(_nmi_boundaries_source "${CMAKE_SOURCE_DIR}/src/decomp_bridge/nmi_call_boundaries.c")

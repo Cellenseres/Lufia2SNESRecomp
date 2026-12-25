@@ -110,7 +110,7 @@ void Lufia2RunDirectAccountedSpan(CpuState *cpu, Interp816 *registers, uint32_t 
     BeginFieldInstruction(cpu, site, opcode);
     if (!run_span || !run_span(registers, cpu, site, opcode, *dynamic_epoch,
             *write_epoch, (unsigned)(cap - *steps), steps)) {
-        const unsigned cycles = Lufia2RunRecompiledInstruction(registers, opcode);
+        const unsigned cycles = Lufia2RunRecompiledInstruction(registers);
         AccountInstructionAndSyncProgress(cpu, cycles, dynamic_epoch, write_epoch, steps);
     }
     *bus->timing_active = 0;

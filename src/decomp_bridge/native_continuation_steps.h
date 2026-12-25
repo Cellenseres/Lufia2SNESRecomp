@@ -41,6 +41,31 @@ CONTINUATION_CORE void ContinuationFetch(Continuation *run, uint16_t address, un
     Lufia2SpanFetch(run->registers, run->bank | address, length, run->span.instructions != 0u);
 }
 
+/* Emulation mode keeps the stack inside page one. */
+CONTINUATION_CORE void ContinuationPush(Interp816 *registers, uint8_t value) {
+    registers->write(registers->mem, registers->sp, value);
+    --registers->sp;
+    if (registers->e)
+        registers->sp = (registers->sp & 0xffu) | 0x100u;
+}
+
+CONTINUATION_CORE void ContinuationPushWord(Interp816 *registers, uint16_t value) {
+    ContinuationPush(registers, (uint8_t)(value >> 8));
+    ContinuationPush(registers, (uint8_t)value);
+}
+
+CONTINUATION_CORE uint8_t ContinuationPull(Interp816 *registers) {
+    ++registers->sp;
+    if (registers->e)
+        registers->sp = (registers->sp & 0xffu) | 0x100u;
+    return registers->read(registers->mem, registers->sp);
+}
+
+CONTINUATION_CORE uint16_t ContinuationPullWord(Interp816 *registers) {
+    const uint8_t low = ContinuationPull(registers);
+    return low | (uint16_t)ContinuationPull(registers) << 8;
+}
+
 CONTINUATION_CORE ContinuationResult ContinuationFinish(Continuation *run, unsigned cycles,
     uint16_t next, ContinuationResult result) {
     if (run->caller_accounts) {
@@ -205,11 +230,11 @@ CONTINUATION_CORE ContinuationResult ContinuationModify(Continuation *run, uint1
     const unsigned cycles = (direct ? 5u : 6u) + indexed + 2u * wide +
         (direct && (registers->dp & 0xffu) != 0u) +
         (indexed && !direct && (!registers->xf || (operand >> 8) != ((operand + index) >> 8)));
-    if (!ContinuationWritable(low, wide) ||
+    if ((!run->caller_accounts && !ContinuationWritable(low, wide)) ||
         !ContinuationReady(run, address, opcode, operand, length, cycles))
         return CONTINUATION_STOP;
     ContinuationFetch(run, address, length);
-    Lufia2DecompModifyWram(registers, opcode, low, (low + 1u) & 0xffffffu, wide);
+    Lufia2DecompModifyWram(registers, opcode, low, (low + 1u) & (direct ? 0xffffu : 0xffffffu), wide);
     return ContinuationFinish(run, cycles, (uint16_t)(address + length), CONTINUATION_NEXT);
 }
 
@@ -228,30 +253,39 @@ CONTINUATION_CORE ContinuationResult ContinuationIndirect(Continuation *run, uin
     const bool wide = !registers->mf;
     const uint16_t pointer = (uint16_t)((stack ? registers->sp :
         registers->dp + (index_x ? registers->x : 0u)) + operand);
-    if (pointer > (stack_direct && !wide ? 0x1fffu : far ? 0x1ffdu : 0x1ffeu))
-        return CONTINUATION_STOP;
+    const bool ram_pointer = pointer <= (stack_direct && !wide ? 0x1fffu : far ? 0x1ffdu : 0x1ffeu);
+    if (!ram_pointer) {
+        if (!run->caller_accounts || !ContinuationReady(run, address, opcode, operand, 2u, 0u))
+            return CONTINUATION_STOP;
+        ContinuationFetch(run, address, 2u);
+    }
 
     const uint8_t *ram = run->cpu->ram;
-    const unsigned offset = stack_direct ? pointer : ram[pointer] | ((unsigned)ram[pointer + 1u] << 8);
-    const uint32_t bank = stack_direct ? 0u : far ? ram[pointer + 2u] : registers->db;
+    const unsigned offset = stack_direct ? pointer :
+        ram_pointer ? ram[pointer] | ((unsigned)ram[pointer + 1u] << 8) :
+        Lufia2DecompReadData(registers, pointer, (uint16_t)(pointer + 1u), true);
+    const uint32_t bank = stack_direct ? 0u : !far ? registers->db : ram_pointer ? ram[pointer + 2u] :
+        registers->read(registers->mem, (uint16_t)(pointer + 2u));
     const unsigned index = index_y || stack_indirect ? registers->y : 0u;
     const uint32_t low = ((bank << 16) + offset + index) & 0xffffffu;
-    const uint32_t high = (low + 1u) & 0xffffffu;
+    const uint32_t high = (low + 1u) & (stack_direct ? 0xffffu : 0xffffffu);
     const unsigned cycles = (stack_direct ? 4u : stack_indirect ? 7u :
         far || index_x || (index_y && !load) ? 6u : 5u) + wide +
         (!stack && (registers->dp & 0xffu) != 0u) +
         (index_y && !far && ((offset >> 8) != ((offset + index) >> 8) || (!load && !registers->xf)));
-    if (!ContinuationReady(run, address, opcode, operand, 2u, cycles))
+    if (ram_pointer && !ContinuationReady(run, address, opcode, operand, 2u, cycles))
         return CONTINUATION_STOP;
     const bool plain = load ? ContinuationReadable(run, low, wide) : ContinuationWritable(low, wide);
     if (!plain && run->span.instructions)
         return CONTINUATION_STOP;
 
-    ContinuationFetch(run, address, 2u);
-    if (!stack_direct) {
-        (void)Lufia2DecompReadData(registers, pointer, pointer + 1u, true);
-        if (far)
-            (void)registers->read(registers->mem, pointer + 2u);
+    if (ram_pointer) {
+        ContinuationFetch(run, address, 2u);
+        if (!stack_direct) {
+            (void)Lufia2DecompReadData(registers, pointer, pointer + 1u, true);
+            if (far)
+                (void)registers->read(registers->mem, pointer + 2u);
+        }
     }
     if (load)
         Lufia2DecompApplyOperand(registers, (uint8_t)(operation | 0x09u),
@@ -311,8 +345,9 @@ CONTINUATION_CORE ContinuationResult ContinuationStack(Continuation *run, uint16
     const unsigned bytes = wide ? 2u : 1u;
     const unsigned length = push_address ? 3u : 1u;
     const unsigned cycles = push_address ? 5u : (push ? 3u : 4u) + wide;
-    if (registers->sp < 0x1f00u || registers->sp > 0x1fffu ||
-        (push ? registers->sp < 0x1f00u + bytes : registers->sp > 0x1fffu - bytes) ||
+    const bool stack_quiet = registers->sp >= 0x1f00u && registers->sp <= 0x1fffu &&
+        (push ? registers->sp >= 0x1f00u + bytes : registers->sp <= 0x1fffu - bytes);
+    if ((!stack_quiet && !run->caller_accounts) ||
         !ContinuationReady(run, address, opcode, operand, length, cycles))
         return CONTINUATION_STOP;
     ContinuationFetch(run, address, length);
@@ -333,16 +368,12 @@ CONTINUATION_CORE ContinuationResult ContinuationStack(Continuation *run, uint16
         case 0xdau: value = registers->x; break;
         default: value = registers->a; break;
         }
-        if (wide) {
-            registers->write(registers->mem, registers->sp, (uint8_t)(value >> 8));
-            --registers->sp;
-        }
-        registers->write(registers->mem, registers->sp, (uint8_t)value);
-        --registers->sp;
-    } else {
-        uint16_t value = registers->read(registers->mem, ++registers->sp);
         if (wide)
-            value |= (uint16_t)registers->read(registers->mem, ++registers->sp) << 8;
+            ContinuationPushWord(registers, value);
+        else
+            ContinuationPush(registers, (uint8_t)value);
+    } else {
+        const uint16_t value = wide ? ContinuationPullWord(registers) : ContinuationPull(registers);
         switch (opcode) {
         case 0x28u:
             interp816_setFlags(registers, (uint8_t)value);
@@ -366,6 +397,60 @@ CONTINUATION_CORE ContinuationResult ContinuationStack(Continuation *run, uint16
         opcode == 0x28u ? CONTINUATION_STOP : CONTINUATION_NEXT);
 }
 
+CONTINUATION_CORE void ContinuationMoveByte(Interp816 *registers, uint16_t address,
+    uint8_t opcode, uint8_t destination, uint8_t source) {
+    const unsigned mask = registers->xf ? 0xffu : 0xffffu;
+    const unsigned step = opcode == 0x54u ? 1u : 0xffffu;
+    registers->db = destination;
+    registers->write(registers->mem, (uint32_t)destination << 16 | registers->y,
+        registers->read(registers->mem, (uint32_t)source << 16 | registers->x));
+    registers->x = (uint16_t)((registers->x + step) & mask);
+    registers->y = (uint16_t)((registers->y + step) & mask);
+    if (--registers->a != 0xffffu)
+        registers->pc = address;
+}
+
+/* Covers the stacks and pointers that the span helpers leave to a single step. */
+CONTINUATION_CORE unsigned ContinuationGeneralControl(Continuation *run, uint16_t address,
+    uint8_t opcode, uint32_t operand, unsigned length) {
+    Interp816 *registers = run->registers;
+    ContinuationFetch(run, address, length);
+    registers->pc = (uint16_t)(address + length);
+    switch (opcode) {
+    case 0x20u:
+        ContinuationPushWord(registers, (uint16_t)(registers->pc - 1u));
+        registers->pc = (uint16_t)operand;
+        return 6u;
+    case 0x22u:
+        ContinuationPush(registers, registers->k);
+        ContinuationPushWord(registers, (uint16_t)(registers->pc - 1u));
+        registers->pc = (uint16_t)operand;
+        registers->k = (uint8_t)(operand >> 16);
+        return 8u;
+    case 0x60u: case 0x6bu:
+        registers->pc = (uint16_t)(ContinuationPullWord(registers) + 1u);
+        if (opcode == 0x6bu)
+            registers->k = ContinuationPull(registers);
+        return 6u;
+    case 0x44u: case 0x54u:
+        ContinuationMoveByte(registers, address, opcode, (uint8_t)operand, (uint8_t)(operand >> 8));
+        return 7u;
+    default: {
+        const bool indexed = opcode == 0x7cu || opcode == 0xfcu;
+        const uint32_t bank = indexed ? run->bank : 0u;
+        const unsigned pointer = operand + (indexed ? registers->x : 0u);
+        const uint16_t target = Lufia2DecompReadData(registers,
+            bank | (uint16_t)pointer, bank | (uint16_t)(pointer + 1u), true);
+        if (opcode == 0xfcu)
+            ContinuationPushWord(registers, (uint16_t)(registers->pc - 1u));
+        registers->pc = target;
+        if (opcode == 0xdcu)
+            registers->k = registers->read(registers->mem, (uint16_t)(pointer + 2u));
+        return opcode == 0xfcu ? 8u : opcode == 0x6cu ? 5u : 6u;
+    }
+    }
+}
+
 /* The bridge loop takes its bounce and return decisions from a span's first opcode. */
 CONTINUATION_CORE ContinuationResult ContinuationControl(Continuation *run, uint16_t address,
     uint8_t opcode, uint32_t operand) {
@@ -386,9 +471,73 @@ CONTINUATION_CORE ContinuationResult ContinuationControl(Continuation *run, uint
         cycles = Lufia2DecompRunBlockMove(registers, pc, opcode);
     else
         cycles = Lufia2DecompRunIndirectControlOpcode(registers, pc, opcode);
+    if (!cycles && run->caller_accounts)
+        cycles = (int)ContinuationGeneralControl(run, address, opcode, operand, length);
     if (!cycles)
         return CONTINUATION_STOP;
     return ContinuationFinish(run, (unsigned)cycles, registers->pc, CONTINUATION_STOP);
+}
+
+/* The bridge loop keeps its own handling of these outside single steps. */
+CONTINUATION_CORE ContinuationResult ContinuationSystem(Continuation *run, uint16_t address,
+    uint8_t opcode, uint32_t operand) {
+    Interp816 *registers = run->registers;
+    const unsigned length = opcode == 0x62u ? 3u :
+        opcode == 0x02u || opcode == 0x42u || opcode == 0xd4u ? 2u : 1u;
+    if (!run->caller_accounts || !ContinuationReady(run, address, opcode, operand, length, 0u))
+        return CONTINUATION_STOP;
+    ContinuationFetch(run, address, length);
+    uint16_t next = (uint16_t)(address + length);
+    unsigned cycles;
+    switch (opcode) {
+    case 0x02u:
+        cycles = 8u;
+        ContinuationPush(registers, registers->k);
+        ContinuationPushWord(registers, next);
+        ContinuationPush(registers, interp816_getFlags(registers));
+        registers->i = true;
+        registers->d = false;
+        registers->k = 0u;
+        next = Lufia2DecompReadData(registers, 0xffe4u, 0xffe5u, true);
+        break;
+    case 0x40u:
+        cycles = 7u;
+        interp816_setFlags(registers, ContinuationPull(registers));
+        next = ContinuationPullWord(registers);
+        registers->k = ContinuationPull(registers);
+        break;
+    case 0x62u:
+        cycles = 6u;
+        ContinuationPushWord(registers, (uint16_t)(next + operand));
+        break;
+    case 0xd4u: {
+        const uint16_t pointer = (uint16_t)(registers->dp + operand);
+        cycles = 6u + ((registers->dp & 0xffu) != 0u);
+        ContinuationPushWord(registers,
+            Lufia2DecompReadData(registers, pointer, (uint16_t)(pointer + 1u), true));
+        break;
+    }
+    case 0xfbu: {
+        const bool carry = registers->c;
+        cycles = 2u;
+        registers->c = registers->e;
+        registers->e = carry;
+        interp816_setFlags(registers, interp816_getFlags(registers));
+        break;
+    }
+    case 0xcbu:
+        cycles = 3u;
+        registers->waiting = true;
+        break;
+    case 0xdbu:
+        cycles = 3u;
+        registers->stopped = true;
+        break;
+    default:
+        cycles = 2u;
+        break;
+    }
+    return ContinuationFinish(run, cycles, next, CONTINUATION_STOP);
 }
 
 #define CONTINUATION_STEP(name, core, opcode) \

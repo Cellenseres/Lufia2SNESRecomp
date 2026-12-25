@@ -9,7 +9,8 @@
 
 static int RunSelectCallerOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
     (void)site;
-    return Lufia2RunRecompiledInstruction(registers, opcode);
+    (void)opcode;
+    return Lufia2RunRecompiledInstruction(registers);
 }
 
 static bool ResumeSelectCaller(const MenuSelectionHost *host, CpuState *cpu, uint32_t *pc, long *steps, long cap,

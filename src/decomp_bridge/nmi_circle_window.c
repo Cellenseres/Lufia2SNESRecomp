@@ -44,16 +44,14 @@ int Lufia2RunDirectNmiCircleWindow(CpuState *cpu, uint32_t *pc, long *steps) {
             cpu_dispatch_has_entry(cpu, 0x85b26du) &&
             !Lufia2DecompNeedsTimedCall(site, 0x85b26du, &registers);
         runtime->begin_opcode(cpu, site);
-        int cycles = 0;
-        if (Lufia2DecompIsNmiRomOpcode(opcode) || opcode == 0xf4u)
-            cycles = Lufia2RunNativeContinuation(&registers, cpu, site,
-                *lufia2_frame_return_host.dynamic_progress_epoch, *lufia2_native_span_timing.write_epoch,
-                false, (unsigned)(cap - *steps), steps);
+        int cycles = Lufia2RunNativeContinuation(&registers, cpu, site,
+            *lufia2_frame_return_host.dynamic_progress_epoch, *lufia2_native_span_timing.write_epoch,
+            false, (unsigned)(cap - *steps), steps);
         if (cycles) {
             *host->bus_timing_active = 0;
             lufia2_owner_runner_host.write_registers(&registers, cpu);
         } else {
-            cycles = Lufia2RunRecompiledInstruction(&registers, opcode);
+            cycles = Lufia2RunRecompiledInstruction(&registers);
             runtime->finish_opcode(cpu, &registers, (unsigned)cycles);
         }
         *pc = (uint32_t)registers.k << 16 | registers.pc;

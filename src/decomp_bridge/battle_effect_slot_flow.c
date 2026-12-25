@@ -18,8 +18,7 @@ static void RunBattleSlotOpcode(CpuState *cpu, Interp816 *registers, uint32_t *p
 }
 
 static int RunDirectBattleSlotStartOpcode(Interp816 *registers, uint32_t site, uint8_t opcode) {
-    return opcode == 0xf4u ? Lufia2DecompRunStackOpcode(registers, site, opcode)
-        : Lufia2DecompRunNativeRomControl(registers, site, opcode);
+    return Lufia2DecompRunNativeRomControl(registers, site, opcode);
 }
 
 static bool RunDirectBattleMovingSlotStart(CpuState *cpu, uint32_t *pc, long *steps,

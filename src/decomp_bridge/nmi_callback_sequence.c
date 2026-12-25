@@ -102,7 +102,7 @@ static bool RunDirectNmiTimerInstruction(CpuState *cpu, uint32_t *pc, long *step
     registers.read_word = lufia2_nmi_entry_host.read_word;
     registers.write_word = lufia2_nmi_entry_host.write_word;
     lufia2_direct_nmi_runtime.begin_opcode(cpu, site);
-    const unsigned cycles = Lufia2RunRecompiledInstruction(&registers, opcode);
+    const unsigned cycles = Lufia2RunRecompiledInstruction(&registers);
     lufia2_direct_nmi_runtime.finish_opcode(cpu, &registers, cycles);
     *pc = ((uint32_t)registers.k << 16) | registers.pc;
     ++*steps;
