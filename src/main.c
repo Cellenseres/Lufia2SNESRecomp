@@ -67,6 +67,7 @@
 #include "config.h"
 #include "lufia2_log.h"
 #include "lufia2_wide_range.h"
+#include "lufia2_sprite_visibility.h"
 #include "lufia2_battle.h"
 #include "lufia2_build_identity.h"
 #include "lufia2_battle_widescreen.h"
@@ -3212,6 +3213,7 @@ int main(int argc, char **argv) {
     recompui_keybinds_init(NULL);
 
     Lufia2MapLoadInstallHooks();
+    Lufia2SpriteVisibilityInstall();
     Lufia2EquipNamesInstall();
     Lufia2PlayTimeInstall();
     Lufia2PartyLimitsInstall();
