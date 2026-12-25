@@ -120,6 +120,7 @@ enum {
     PAD_R      = 0x800,
 
     LUFIA2_ROM_SIZE = 2621440,
+    LUFIA2_EUROPEAN_ROM_SIZE = 3145728,
     LUFIA2_COPIER_HEADER = 512,
 
     /* BG1 and BG2 carry the map; BG3 is its parallax backdrop. */
@@ -139,8 +140,14 @@ typedef enum PlayerInputSource {
     PLAYER_INPUT_GAMEPAD,
 } PlayerInputSource;
 
-static const char kLufia2Sha1[] =
-    "a89931c1f29b161b8be717dfab4a4adb54b42b84";
+/* SHA-1 without copier header: USA, Germany, Spain, Netherlands. */
+static const char *const kLufia2Sha1[] = {
+    "a89931c1f29b161b8be717dfab4a4adb54b42b84",
+    "858197f17ac8081bd7d43f4089a75785a2016c6c",
+    "eaf67e123573ca50d7fb8828c59e4f7a1df23fa2",
+    "2cbb1a60656c6571ecb0b0cd8ae8e46609f37514",
+};
+enum { LUFIA2_ROM_COUNT = sizeof(kLufia2Sha1) / sizeof(kLufia2Sha1[0]) };
 
 enum {
     LUFIA2_LAUNCHER_RENDERER_SDL = 0,
@@ -643,23 +650,15 @@ static bool LoadVerifiedRom(const char *path,
     }
     fclose(f);
 
-    size_t payload_offset = 0;
-    size_t payload_size = file_size;
-
     /* Accept legacy 512-byte copier headers. */
-    if (file_size == (size_t)LUFIA2_ROM_SIZE + LUFIA2_COPIER_HEADER) {
-        payload_offset = LUFIA2_COPIER_HEADER;
-        payload_size = LUFIA2_ROM_SIZE;
-    }
+    const size_t payload_offset =
+        file_size % 1024 == LUFIA2_COPIER_HEADER ? LUFIA2_COPIER_HEADER : 0;
+    const size_t payload_size = file_size - payload_offset;
 
-    if (payload_size != LUFIA2_ROM_SIZE) {
-        if (!quiet) {
-            fprintf(stderr,
-                "Wrong Lufia II ROM size: %zu bytes "
-                "(expected %d unheadered, or %d with copier header)\n",
-                file_size, LUFIA2_ROM_SIZE,
-                LUFIA2_ROM_SIZE + LUFIA2_COPIER_HEADER);
-        }
+    if (payload_size != LUFIA2_ROM_SIZE &&
+        payload_size != LUFIA2_EUROPEAN_ROM_SIZE) {
+        if (!quiet)
+            fprintf(stderr, "Wrong Lufia II ROM size: %zu bytes\n", file_size);
         free(file_data);
         return false;
     }
@@ -669,14 +668,12 @@ static bool LoadVerifiedRom(const char *path,
     recompui_sha1_compute(file_data + payload_offset, payload_size, digest);
     recompui_sha1_hex(digest, sha1_hex);
 
-    if (strcmp(sha1_hex, kLufia2Sha1) != 0) {
-        if (!quiet) {
-            fprintf(stderr,
-                "ROM SHA-1 mismatch.\n"
-                "Expected: %s\n"
-                "Actual:   %s\n",
-                kLufia2Sha1, sha1_hex);
-        }
+    bool known = false;
+    for (int i = 0; i < LUFIA2_ROM_COUNT; ++i)
+        known = known || strcmp(sha1_hex, kLufia2Sha1[i]) == 0;
+    if (!known) {
+        if (!quiet)
+            fprintf(stderr, "Unknown ROM, SHA-1: %s\n", sha1_hex);
         free(file_data);
         return false;
     }
@@ -734,6 +731,16 @@ static bool HashFile(const char *path, char hex[41]) {
     return true;
 }
 
+/* A ROM that brings a new language also selects it. Expects the list of
+ * languages from before the import. */
+static void SelectNewLanguage(const char *name) {
+    const bool is_new = !Lufia2LanguageAvailable(name);
+    if (is_new)
+        Lufia2LanguageSelect(name);
+    Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);
+    PersistText("Lufia2Features", "Language", Lufia2LanguageSelected());
+}
+
 /* The ROM is needed once. Later starts read the exported files. */
 static bool LoadGameImage(char *path, size_t capacity,
                           uint8_t **image, uint32_t *size) {
@@ -748,15 +755,31 @@ static bool LoadGameImage(char *path, size_t capacity,
     }
     if (!LoadVerifiedRom(path, image, size, false)) {
         fprintf(stderr,
-            "\nThis build accepts the verified USA Lufia II ROM only.\n"
-            "Expected SHA-1: %s\n", kLufia2Sha1);
+            "\nThe game needs an unchanged US, German, Spanish or Dutch ROM.\n");
         return false;
+    }
+    if (*size == LUFIA2_EUROPEAN_ROM_SIZE) {
+        const char *language = "";
+        Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);
+        const bool ok = Lufia2GameDataImportEuropean(
+            LUFIA2_GAME_DATA_DIRECTORY, *image, *size, &language);
+        free(*image);
+        *image = NULL;
+        if (!ok || !GameDataPath(exported, sizeof(exported)) ||
+            !Lufia2GameDataLoad(LUFIA2_GAME_DATA_DIRECTORY, image, size)) {
+            fprintf(stderr, "[game-data] could not write the data files\n");
+            return false;
+        }
+        SelectNewLanguage(language);
+        snprintf(path, capacity, "%s", exported);
+        return true;
     }
     if (!Lufia2ShrineGraphicsApply(image, size)) {
         fprintf(stderr, "[rom] Could not repair the US shrine graphics.\n");
         free(*image);
         return false;
     }
+    Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);
     if (Lufia2GameDataExport(LUFIA2_GAME_DATA_DIRECTORY, *image, *size) &&
         GameDataPath(exported, sizeof(exported))) {
         uint8_t *data = NULL;
@@ -765,6 +788,7 @@ static bool LoadGameImage(char *path, size_t capacity,
             free(*image);
             *image = data;
             *size = data_size;
+            SelectNewLanguage("");
             snprintf(path, capacity, "%s", exported);
             return true;
         }
@@ -962,15 +986,14 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     launcher_profile_apply("snes", &gi);
 
     gi.name = "Lufia II: Rise of the Sinistrals";
-    gi.region = "(USA)";
-    const char *known_sha1[2] = {kLufia2Sha1, NULL};
+    gi.region = "(USA, Europe)";
+    const char *known_sha1[LUFIA2_ROM_COUNT + 1];
     char data_sha1[41];
+    memcpy(known_sha1, kLufia2Sha1, sizeof(kLufia2Sha1));
     gi.known_sha1_hex = known_sha1;
-    gi.num_known_sha1 = 1;
-    if (IsGameData(cached) && HashFile(cached, data_sha1)) {
-        known_sha1[1] = data_sha1;
-        gi.num_known_sha1 = 2;
-    }
+    gi.num_known_sha1 = LUFIA2_ROM_COUNT;
+    if (IsGameData(cached) && HashFile(cached, data_sha1))
+        known_sha1[gi.num_known_sha1++] = data_sha1;
     gi.sram_path = "saves/save.srm";
     gi.widescreen_supported = 1;
     gi.num_players = 1;
@@ -3129,12 +3152,16 @@ int main(int argc, char **argv) {
     uint32_t rom_size = 0;
     if (!LoadGameImage(rom_path, sizeof(rom_path), &rom_data, &rom_size))
         return 1;
-    if (Lufia2LanguageSelected()[0]) {
+    /* Files of a European ROM are not complete without a language. */
+    if (Lufia2LanguageSelected()[0] ||
+        (IsGameData(rom_path) && !Lufia2LanguageAvailable(""))) {
         char language[128];
         snprintf(language, sizeof(language),
                  LUFIA2_GAME_DATA_DIRECTORY "/text-%s.dat",
                  Lufia2LanguageSelected());
-        Lufia2GameDataApplyLanguage(language, &rom_data, &rom_size);
+        if (!Lufia2GameDataApplyLanguage(language, &rom_data, &rom_size) &&
+            !Lufia2LanguageAvailable(""))
+            return 1;
     }
 
     {

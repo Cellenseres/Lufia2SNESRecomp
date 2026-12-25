@@ -17,7 +17,13 @@ extern "C" {
 /* Writes one file per data type. The image is the repaired US ROM. */
 bool Lufia2GameDataExport(const char *directory, const uint8_t *image, size_t size);
 
-/* Builds the image from the exported files; the caller frees it. */
+/* Does the same for a German, Spanish or Dutch ROM. Files of the US ROM stay,
+ * only the text of the language is added then. Names the language. */
+bool Lufia2GameDataImportEuropean(const char *directory, const uint8_t *rom, size_t size,
+                                  const char **language);
+
+/* Builds the image from the exported files; the caller frees it. Without the
+ * US text the image is only complete after a language file is applied. */
 bool Lufia2GameDataLoad(const char *directory, uint8_t **image, uint32_t *size);
 
 /* Puts a language file over the US text. The image may move and grow. */
@@ -26,8 +32,10 @@ bool Lufia2GameDataApplyLanguage(const char *path, uint8_t **image, uint32_t *si
 /* Reports a read that no data file covers. */
 void Lufia2GameDataCheckRead(const uint8_t *rom, const uint8_t *byte, uint32_t address);
 
-/* Languages are gamedata/text-<name>.dat; index 0 is the built-in English. */
+/* Languages are gamedata/text-<name>.dat; the empty name is the English of the
+ * US ROM. Selects another language if the selected one is not there. */
 int Lufia2LanguageRefresh(const char *directory);
+bool Lufia2LanguageAvailable(const char *name);
 const char *Lufia2LanguageName(int index);
 /* The name to show for a language file; the file name if none is known. */
 const char *Lufia2LanguageLabel(const char *name);

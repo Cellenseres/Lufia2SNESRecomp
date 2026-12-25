@@ -11,6 +11,12 @@ static const uint32_t kGameDataCrc[LUFIA2_GAME_DATA_FILE_COUNT] = {
     0xe509fe74u, 0xa423ad32u, 0x16cf8c71u, 0x0c536ca4u, 0x4a4df81du, 0x985824cau,
 };
 
+/* The files that all European ROMs share: font, graphics, music, maps, tables. */
+enum { LUFIA2_GAME_DATA_EUROPEAN_IMAGE_SIZE = 0x288000 };
+static const uint32_t kEuropeanDataCrc[LUFIA2_GAME_DATA_FILE_COUNT - 1] = {
+    0x6cf6ab65u, 0x23878cdau, 0xfab5b9e1u, 0x373f0586u, 0xe87c0adfu,
+};
+
 /* Consecutive runs: length << 3 | type, 0 for code. */
 static const uint32_t kGameDataRuns[] = {
     4232, 902, 4592, 2934, 8528, 174, 168, 198, 3008, 70, 4072, 1086, 8400, 166, 1096, 30, 14056,

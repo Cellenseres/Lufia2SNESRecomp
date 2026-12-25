@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "common/crc32.h"
+#include "common/ips_patch.h"
 
 #ifdef _WIN32
 #include <direct.h>
@@ -27,6 +28,7 @@ enum {
     REPORT_LIMIT = 32,
 };
 
+#include "lufia2_european_patches.h"
 #include "lufia2_game_data_layout.h"
 
 static const char *const kFileNames[TYPE_COUNT] = {
@@ -51,7 +53,7 @@ static bool s_checks_reads;
 static uint32_t s_image_size;
 
 static char s_languages[LANGUAGE_LIMIT][LANGUAGE_NAME_CAPACITY];
-static int s_language_count = 1;
+static int s_language_count;
 static char s_selected[LANGUAGE_NAME_CAPACITY];
 
 static uint32_t Read32(const uint8_t *p) {
@@ -175,13 +177,9 @@ bool Lufia2GameDataExport(const char *directory, const uint8_t *image, size_t si
     return true;
 }
 
-static bool OpenDataFile(const char *path, DataFile *file) {
-    size_t size = 0, total = 0;
+static bool ParseDataFile(DataFile *file, size_t size) {
+    size_t total = 0;
 
-    memset(file, 0, sizeof *file);
-    file->bytes = ReadWholeFile(path, &size);
-    if (!file->bytes)
-        return false;
     file->type = file->bytes[6] | file->bytes[7] << 8;
     file->image_size = Read32(file->bytes + 8);
     file->range_count = Read32(file->bytes + 12);
@@ -192,7 +190,7 @@ static bool OpenDataFile(const char *path, DataFile *file) {
         file->image_size > IMAGE_LIMIT ||
         file->range_count > (size - HEADER_SIZE) / RANGE_SIZE ||
         recompui_crc32_compute(file->ranges, size - HEADER_SIZE) != file->crc)
-        goto reject;
+        return false;
     file->payload = file->ranges + (size_t)file->range_count * RANGE_SIZE;
     file->payload_size = size - HEADER_SIZE - (size_t)file->range_count * RANGE_SIZE;
     for (uint32_t i = 0; i < file->range_count; ++i) {
@@ -200,12 +198,19 @@ static bool OpenDataFile(const char *path, DataFile *file) {
         const uint32_t length = Read32(file->ranges + i * RANGE_SIZE + 4);
         if (offset > file->image_size || length > file->image_size - offset ||
             length > file->payload_size - total)
-            goto reject;
+            return false;
         total += length;
     }
-    if (total == file->payload_size)
+    return total == file->payload_size;
+}
+
+static bool OpenDataFile(const char *path, DataFile *file) {
+    size_t size = 0;
+
+    memset(file, 0, sizeof *file);
+    file->bytes = ReadWholeFile(path, &size);
+    if (file->bytes && ParseDataFile(file, size))
         return true;
-reject:
     free(file->bytes);
     file->bytes = NULL;
     return false;
@@ -224,36 +229,114 @@ static void PutDataFile(const DataFile *file, uint8_t *image) {
     }
 }
 
+static bool LoadFiles(const char *directory, bool european, uint8_t *image) {
+    const uint32_t *crcs = european ? kEuropeanDataCrc : kGameDataCrc + 1;
+    const uint32_t image_size = european
+        ? LUFIA2_GAME_DATA_EUROPEAN_IMAGE_SIZE : LUFIA2_GAME_DATA_IMAGE_SIZE;
+
+    memset(image, LUFIA2_GAME_DATA_GAP, image_size);
+    memset(s_present, 0, sizeof s_present);
+    for (unsigned type = european ? TYPE_TEXT + 1 : TYPE_TEXT; type < TYPE_COUNT; ++type) {
+        char path[1024];
+        DataFile file;
+        bool ok;
+        if (!FilePath(path, sizeof path, directory, kFileNames[type]) ||
+            !OpenDataFile(path, &file))
+            return false;
+        ok = file.type == type && file.image_size == image_size &&
+             file.crc == (type == TYPE_TEXT ? kGameDataCrc[0] : crcs[type - 2u]);
+        if (ok)
+            PutDataFile(&file, image);
+        free(file.bytes);
+        if (!ok)
+            return false;
+    }
+    s_checks_reads = true;
+    s_image_size = image_size;
+    return true;
+}
+
 bool Lufia2GameDataLoad(const char *directory, uint8_t **image_out, uint32_t *size_out) {
-    uint8_t *image = (uint8_t *)malloc(LUFIA2_GAME_DATA_IMAGE_SIZE);
+    uint8_t *image = (uint8_t *)malloc(LUFIA2_GAME_DATA_EUROPEAN_IMAGE_SIZE);
 
     if (!image)
         return false;
-    memset(image, LUFIA2_GAME_DATA_GAP, LUFIA2_GAME_DATA_IMAGE_SIZE);
-    memset(s_present, 0, sizeof s_present);
-    for (unsigned type = 1; type < TYPE_COUNT; ++type) {
-        char path[1024];
-        DataFile file;
-        if (!FilePath(path, sizeof path, directory, kFileNames[type]) ||
-            !OpenDataFile(path, &file)) {
-            free(image);
-            return false;
-        }
-        if (file.type != type || file.image_size != LUFIA2_GAME_DATA_IMAGE_SIZE ||
-            file.crc != kGameDataCrc[type - 1u]) {
-            fprintf(stderr, "[game-data] %s does not belong to this version\n", path);
-            free(file.bytes);
-            free(image);
-            return false;
-        }
-        PutDataFile(&file, image);
-        free(file.bytes);
+    if (!LoadFiles(directory, false, image) && !LoadFiles(directory, true, image)) {
+        free(image);
+        return false;
     }
-    s_checks_reads = true;
-    s_image_size = LUFIA2_GAME_DATA_IMAGE_SIZE;
     *image_out = image;
-    *size_out = LUFIA2_GAME_DATA_IMAGE_SIZE;
+    *size_out = s_image_size;
     return true;
+}
+
+static size_t DataFileSize(const uint8_t *bytes, size_t limit) {
+    const size_t ranges = limit < HEADER_SIZE ? 0 : Read32(bytes + 12);
+    size_t size = HEADER_SIZE + ranges * RANGE_SIZE;
+
+    if (limit < HEADER_SIZE || ranges > (limit - HEADER_SIZE) / RANGE_SIZE)
+        return 0;
+    for (size_t i = 0; i < ranges; ++i) {
+        const uint32_t length = Read32(bytes + HEADER_SIZE + i * RANGE_SIZE + 4);
+        if (length > limit - size)
+            return 0;
+        size += length;
+    }
+    return size;
+}
+
+/* The patch turns the ROM into the shared files followed by the text file. */
+static bool WriteBundle(const char *directory, const uint8_t *bundle, size_t size,
+                        const char *language, bool shared) {
+    char path[1024], text[LANGUAGE_NAME_CAPACITY + 16];
+
+    for (unsigned type = TYPE_TEXT + 1; type <= TYPE_COUNT; ++type) {
+        const bool is_text = type == TYPE_COUNT;
+        const size_t length = DataFileSize(bundle, size);
+        if (!length)
+            return false;
+        snprintf(text, sizeof text, "text-%s.dat", language);
+        if ((is_text || shared) &&
+            (!FilePath(path, sizeof path, directory, is_text ? text : kFileNames[type]) ||
+             !WriteWholeFile(path, bundle, length)))
+            return false;
+        bundle += length;
+        size -= length;
+    }
+    /* Text of an older US export does not fit the shared files. */
+    if (shared && FilePath(path, sizeof path, directory, kFileNames[TYPE_TEXT]))
+        remove(path);
+    return size == 0;
+}
+
+bool Lufia2GameDataImportEuropean(const char *directory, const uint8_t *rom, size_t size,
+                                  const char **language) {
+    static const struct {
+        const char *language;
+        const uint8_t *patch;
+        size_t size;
+    } kPatches[] = {
+        {"de", kLufia2EuropeDe, sizeof kLufia2EuropeDe},
+        {"es", kLufia2EuropeEs, sizeof kLufia2EuropeEs},
+        {"nl", kLufia2EuropeNl, sizeof kLufia2EuropeNl},
+    };
+
+    for (size_t i = 0; i < sizeof kPatches / sizeof kPatches[0]; ++i) {
+        uint8_t *bundle = NULL, *image = NULL;
+        size_t bundle_size = 0;
+        uint32_t image_size = 0;
+        bool ok;
+        if (!bps_apply(rom, size, kPatches[i].patch, kPatches[i].size, &bundle, &bundle_size))
+            continue;
+        ok = MakeDirectory(directory) &&
+             WriteBundle(directory, bundle, bundle_size, kPatches[i].language,
+                         !Lufia2GameDataLoad(directory, &image, &image_size));
+        free(image);
+        free(bundle);
+        *language = kPatches[i].language;
+        return ok;
+    }
+    return false;
 }
 
 bool Lufia2GameDataApplyLanguage(const char *path, uint8_t **image, uint32_t *size) {
@@ -263,7 +346,7 @@ bool Lufia2GameDataApplyLanguage(const char *path, uint8_t **image, uint32_t *si
         fprintf(stderr, "[game-data] cannot read %s\n", path);
         return false;
     }
-    if (file.type != TYPE_TEXT || file.image_size < *size) {
+    if (file.type != TYPE_TEXT) {
         fprintf(stderr, "[game-data] %s is not a language file\n", path);
         free(file.bytes);
         return false;
@@ -315,7 +398,15 @@ static void AddLanguage(const char *file_name) {
 }
 
 int Lufia2LanguageRefresh(const char *directory) {
-    s_language_count = 1;
+    char path[1024];
+    FILE *english;
+
+    s_language_count = 0;
+    if (FilePath(path, sizeof path, directory, kFileNames[TYPE_TEXT]) &&
+        (english = fopen(path, "rb")) != NULL) {
+        fclose(english);
+        s_languages[s_language_count++][0] = '\0';
+    }
 #ifdef _WIN32
     {
         char pattern[1024];
@@ -340,11 +431,20 @@ int Lufia2LanguageRefresh(const char *directory) {
         }
     }
 #endif
+    if (s_language_count && !Lufia2LanguageAvailable(s_selected))
+        Lufia2LanguageSelect(s_languages[0]);
     return s_language_count;
 }
 
+bool Lufia2LanguageAvailable(const char *name) {
+    for (int i = 0; i < s_language_count; ++i)
+        if (strcmp(s_languages[i], name) == 0)
+            return true;
+    return false;
+}
+
 const char *Lufia2LanguageName(int index) {
-    return index > 0 && index < s_language_count ? s_languages[index] : "";
+    return index >= 0 && index < s_language_count ? s_languages[index] : "";
 }
 
 const char *Lufia2LanguageLabel(const char *name) {

@@ -1,25 +1,21 @@
 # Game text and translations
 
-On the first start the game reads your US ROM and writes six files to `gamedata/`: `text.dat`, `font.dat`, `graphics.dat`, `music.dat`, `maps.dat` and `tables.dat`. Later starts use these files and no longer need the ROM.
+On the first start choose an unchanged US, German, Spanish or Dutch ROM in the launcher. The game writes its data to `gamedata/` and no longer needs the ROM. One ROM of any language is enough.
 
-A language is one extra file, `gamedata/text-<name>.dat`. Choose it in the launcher under **Game text**, or set it in `config.ini`:
+- The ROM brings its own language. English needs the US ROM.
+- To add a language, choose its ROM in the launcher and start the game once.
+- If you have several ROMs, the pictures of the US version are used.
+
+Each further language is one file, `gamedata/text-<name>.dat`. Choose it in the launcher under **Game text**, or set it in `config.ini`:
 
 ```ini
 [Lufia2Features]
 Language = de
 ```
 
-The tool needs Python 3 and runs in the folder that contains `gamedata`.
-
-## German, Spanish and Dutch
-
-```bash
-python3 text_tool.py rom lufia2-de.smc
-```
-
-This reads the text, font, labels and window sizes from a German, Spanish or Dutch ROM and writes `text-de.dat`, `text-es.dat` or `text-nl.dat` to `gamedata`. The tool recognizes the language by itself. Run it again after an update of the game.
-
 ## Your own translation
+
+The tool needs Python 3 and runs in the folder that contains `gamedata`.
 
 ```bash
 python3 text_tool.py export my-text.txt
@@ -32,6 +28,7 @@ Edit the exported file between the two steps.
 - Codes in `{..}` control windows, names and pauses. Keep them and change the words around them.
 - A line break in a text is a line break in the game. The game does not wrap lines by itself.
 - Texts may be longer than the original. The tool names every text that is too long for its place.
-- `export --language de` starts from the German file, including its letters ä, ö, ü and ß. The Spanish and Dutch files bring their own accents. The US font has no such letters.
+- `export --language de` starts from the German file, including its letters ä, ö, ü and ß. Use this without a US ROM. The Spanish and Dutch files bring their own accents. The US font has no such letters.
+- Pick a name other than `de`, `es` or `nl`. Choosing the ROM again replaces those files.
 
 Exported files contain text from your ROM. Do not share them.

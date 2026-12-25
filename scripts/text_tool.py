@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exports the game text, builds language files and converts European ROMs.
+"""Exports the game text and builds language files.
 
 The tool works on the gamedata folder that the game writes on its first start.
 """
@@ -63,6 +63,14 @@ EUROPEAN_LETTERS = {
     0x22: "ë", 0x23: "ï", 0x24: "ò", 0x26: "ó", 0x28: "ö", 0x29: "ù", 0x2A: "ú", 0x3B: "ü",
     0x3C: "ä", 0x3D: "Ä", 0x3E: "í", 0x5B: "(", 0x5C: "ñ", 0x5D: ")", 0x5E: "Ñ", 0x60: "¿",
     0x7B: "“", 0x7C: "ß", 0x7D: "”", 0x7E: "ê", 0x7F: "¡"}
+# The game cannot draw letters below 0x20, so those in use take the place of
+# letters that the language does not need. By checksum of the German, Spanish
+# and Dutch font.
+MOVED_LETTERS = {
+    0x60735747: {0x1B: 0x22, 0x18: 0x23, 0x13: 0x24},
+    0xBB00E02F: {0x11: 0x22, 0x13: 0x23, 0x17: 0x24, 0x1A: 0x28, 0x1D: 0x3C, 0x1F: 0x3D},
+    0x4D582E4B: {0x1E: 0x24, 0x1F: 0x28},
+}
 
 
 class TextError(Exception):
@@ -93,16 +101,23 @@ LAYOUT = (
     0x829BB1, 0x82E4AA, 0x82E4C3, 0x82E4C7, 0x82EE20, 0x82EF53,
     0x82F155, 0x84AEE9, 0x84AEFB, 0x84AF07, 0x84C57D, 0x84C58C,
     0x84C598, 0x84C5A4, 0x85A94F, 0x85A95A, 0x85A95D)
-LAYOUT_BYTES = {offset(start) + byte for start in LAYOUT for byte in (1, 2)}
+# Positions of the messages about locked and used things
+NOTICE_LOADS = (0x8EB741, 0x8EB764)
+LAYOUT_BYTES = {offset(start) + byte for start in LAYOUT + NOTICE_LOADS for byte in (1, 2)}
 
 class Image:
     def __init__(self, folder):
         self.data = bytearray(b"\x42" * IMAGE_LIMIT)
         self.present = bytearray(IMAGE_LIMIT)
+        self.written = bytearray(IMAGE_LIMIT)
+        # Files of a European ROM come without the English text.
+        self.has_english = (folder / "text.dat").exists()
         for kind, name in enumerate(FILES, 1):
+            if kind == 1 and not self.has_english:
+                continue
             size = self.apply(folder / f"{name}.dat", kind)
-            if size != IMAGE_SIZE:
-                raise TextError(f"{name}.dat has an unexpected image size")
+            if size != (IMAGE_SIZE if self.has_english else EXTRA_START):
+                raise TextError(f"{name}.dat does not belong to the other files")
         self.base = bytes(self.data)
         self.base_present = bytes(self.present)
         self.extra = EXTRA_START
@@ -158,6 +173,7 @@ class Image:
     def write(self, position, data):
         self.data[position:position + len(data)] = data
         self.present[position:position + len(data)] = b"\1" * len(data)
+        self.written[position:position + len(data)] = b"\1" * len(data)
 
     def allocate(self, bank, size):
         runs = self.free[bank]
@@ -437,12 +453,11 @@ class Letters:
     def __init__(self, image):
         font = zlib.crc32(image.data[offset(FONT):offset(FONT) + FONT_SIZE])
         self.decode_map = {}
-        for edition in EDITIONS:
-            if edition.font_crc == font:
-                self.decode_map = {code: letter for code, letter in EUROPEAN_LETTERS.items()
-                                   if code >= 0x20}
-                self.decode_map.update(
-                    (new, EUROPEAN_LETTERS[old]) for old, new in edition.moved_letters.items())
+        moved = MOVED_LETTERS.get(font)
+        if moved:
+            self.decode_map = {code: letter for code, letter in EUROPEAN_LETTERS.items()
+                               if code >= 0x20}
+            self.decode_map.update((new, EUROPEAN_LETTERS[old]) for old, new in moved.items())
         self.encode_map = {letter: code for code, letter in self.decode_map.items()}
 
     def show(self, code):
@@ -1106,285 +1121,12 @@ def build_text(image, path):
     return len(changed)
 
 
-# ----------------------------------------------------------- European ROMs
-
-EUROPEAN_SIZE = 0x300000
-SCENE_BANKS = 0x20
-EUROPEAN_RESOURCES = 0xB78000
-EUROPEAN_DESCRIPTIONS = 0xB58000
-MENU_FONT = 0x9F8500
-# The European games draw this message as two strings.
-LEARNS_SPELL = 0x85F1CD
-CARD_HANDS = 0x84B7AB
-CARD_HAND_COUNT = 7
-# Tables with the same size in all games: US address, length
-COPIES = ((0x8ED2DE, 26), (0x8ED558, 36))
-
-
-class Edition:
-    """Where a European ROM keeps its text.
-
-    fixed, tables, copies and layout follow the order of the US lists.
-    moved_letters: the US code cannot draw letters below 0x20, so those in use
-    take the place of letters that the language does not need.
-    save_message: the US game shows it in a narrow and a flat window, so it
-    must be short.
-    labels: pictures with words, US number and number in this ROM.
-    """
-
-    def __init__(self, **values):
-        self.__dict__.update(values)
-
-    def move(self, text):
-        return bytes(self.moved_letters.get(code, code) for code in text)
-
-
-EDITIONS = (
-    Edition(
-        language="de", crc=0x8278693D, font_crc=0x60735747,
-        fixed=(0x9EDED5, 0xB3FA5B, 0xB485C0, 0xB5E394),
-        tables=(0x848F11, 0xA5E100, 0x85EFD7, 0x85F308, 0x8ED038),
-        short_words=0x9EC7E8, font=0xA1B222, card_hands=0x84B79F,
-        copies=(0x8ED2DB, 0x8ED56C),
-        moved_letters={0x1B: 0x22, 0x18: 0x23, 0x13: 0x24},
-        save_message=(b"Spiel ge-\n\nspeichert.\0", b"Gespeichert.\0"),
-        labels=((0x289, 0x28A), (0x25A, 0x25B), (0x18D, 0x18E), (0x18E, 0x18F)),
-        layout=(
-            0x829BB1, 0x82E4A3, 0x82E4BC, 0x82E4C0, 0x82EE19, 0x82EF4C,
-            0x82F151, 0x84AEDD, 0x84AEEF, 0x84AEFB, 0x84C577, 0x84C586,
-            0x84C592, 0x84C59E, 0x85A950, 0x85A95B, 0x85A95E)),
-    Edition(
-        language="es", crc=0xD93C0DD4, font_crc=0xBB00E02F,
-        fixed=(0x9EC7E8, 0xB3FA5B, 0xB485C0, 0xB5E5CB),
-        tables=(0x848F13, 0xA59700, 0x85EFCF, 0x85F2F3, 0x8ED08B),
-        short_words=0x9EDDCC, font=0xA1B022, card_hands=0x84B7D3,
-        copies=(0x8ED30A, 0x8ED59F),
-        moved_letters={0x11: 0x22, 0x13: 0x23, 0x17: 0x24, 0x1A: 0x28, 0x1D: 0x3C, 0x1F: 0x3D},
-        save_message=(b"Juego guardado.\0", b"Guardado.\0"),
-        labels=((0x289, 0x28A), (0x25A, 0x25B)),
-        layout=(
-            0x829BB1, 0x82E4C9, 0x82E4E2, 0x82E4E6, 0x82EE3F, 0x82EF72,
-            0x82F174, 0x84AF11, 0x84AF23, 0x84AF2F, 0x84C5AB, 0x84C5BA,
-            0x84C5C6, 0x84C5D2, 0x85A949, 0x85A954, 0x85A957)),
-    Edition(
-        language="nl", crc=0x380D91FE, font_crc=0x4D582E4B,
-        fixed=(0x9EDED9, 0xB3FA5B, 0xB485C0, 0xB5DFC1),
-        tables=(0x848F20, 0xA5E100, 0x85EFD0, 0x85F2C7, 0x8ED09E),
-        short_words=0x9EC7E8, font=0xA1B222, card_hands=0x84B7B3,
-        copies=(0x8ED31B, 0x8ED5A3),
-        moved_letters={0x1E: 0x24, 0x1F: 0x28},
-        save_message=(b"Spel is\n\nopgeslagen.\0", b"Opgeslagen.\0"),
-        labels=((0x289, 0x28A), (0x25A, 0x16F), (0x18D, 0x16D), (0x18E, 0x16E)),
-        layout=(
-            0x829BB1, 0x82E4C9, 0x82E4E2, 0x82E4E6, 0x82EE3F, 0x82EF72,
-            0x82F177, 0x84AEF1, 0x84AF03, 0x84AF0F, 0x84C585, 0x84C594,
-            0x84C5A0, 0x84C5AC, 0x85A94A, 0x85A955, 0x85A958)),
-)
-
-
-class EuropeanRom:
-    def __init__(self, path):
-        data = path.read_bytes()
-        if len(data) % 1024 == 512:
-            data = data[512:]
-        crc = zlib.crc32(data)
-        found = [index for index, edition in enumerate(EDITIONS) if edition.crc == crc]
-        if len(data) != EUROPEAN_SIZE or not found:
-            raise TextError("this is not a supported German, Spanish or Dutch ROM")
-        self.edition = EDITIONS[found[0]]
-        long, short = self.edition.save_message
-        self.data = data.replace(long, short.ljust(len(long), b"\0"))
-        self.menus = [(row[0], row[2 + found[0]], row[1]) for row in menu_rows()]
-
-    def menu_text(self, start, end):
-        """Menu text with moved letters; other tile pages hold no letters."""
-        data, moved = self.data, self.edition.moved_letters
-        text, page, position = bytearray(data[start:end]), 0x3C, start
-        while position < end:
-            following, _, last = menu_step(data, position)
-            if last:
-                page = 0x3C
-            elif data[position] == 0x09:
-                page = data[position + 1]
-            elif page == 0x3C and data[position] in moved:
-                text[position - start] = moved[data[position]]
-            position = following
-        return bytes(text)
-
-    def resource(self, index):
-        entry = offset(EUROPEAN_RESOURCES) + 3 * index
-        base = offset(EUROPEAN_RESOURCES)
-        first, end = (int.from_bytes(self.data[entry + 3 * i:entry + 3 * i + 3], "little")
-                      for i in range(2))
-        return self.data[base + first:base + end]
-
-
-def convert_fonts(image, rom):
-    font = offset(rom.edition.font) + 0x100
-    image.write(offset(FONT), rom.data[font:font + FONT_SIZE])
-    menu = offset(MENU_FONT)
-    image.write(menu + 0x200, rom.data[menu + 0x200:menu + 0x840])
-    for old, new in rom.edition.moved_letters.items():
-        glyph = font + 16 * (old - 0x20)
-        image.write(offset(FONT) + 16 * (new - 0x20), rom.data[glyph:glyph + 16])
-        image.write(menu + 16 * new, rom.data[menu + 16 * old:menu + 16 * old + 16])
-
-
-def convert_words(image, rom):
-    base = offset(LONG_WORDS)
-    words = bytearray(rom.data[base:base + 2 * LONG_WORD_COUNT])
-    for index in range(LONG_WORD_COUNT):
-        start = base + word(rom.data, base + 2 * index)
-        end = rom.data.index(0, start) + 1
-        words.extend(b"\0" * (end - base - len(words)))
-        words[start - base:end - base] = rom.edition.move(rom.data[start:end])
-    image.write(base, bytes(words))
-
-
-def convert_scenes(image, rom):
-    data, moved = rom.data, rom.edition.moved_letters
-    banks = SCENE_BANKS << 15
-    first, last = offset(SCENE_TABLE), offset(0x8E8000)
-    start = offset(SCENE_BANK << 16)
-    image.write(start, data[start + banks:last + banks])
-    bases = [offset(SCENE_BANK << 16) + (data[entry + banks + 2] << 15) +
-             word(data, entry + banks) for entry in range(first, first + 8 * SCENE_COUNT, 8)]
-    probe = Image.__new__(Image)
-    probe.data = data[banks:]
-    end = max(Scene(probe, index).end for index in range(SCENE_COUNT))
-    contents, limits = {}, {}
-    for index, base in enumerate(bases):
-        limit = min([other for other in bases if other > base], default=end)
-        if limit > last:
-            contents[index] = data[base + banks:limit + banks]
-        else:
-            limits[index] = limit
-    place_scenes(image, contents, limits, [])
-    image.release(0x8E, last, offset(0x8EA89E))
-    for index in range(SCENE_COUNT):
-        for start, unit in Scene(image, index).units.items():
-            code = image.data[start]
-            if unit.text and code in moved and unit.end == start + 1:
-                image.write(start, bytes((moved[code],)))
-    for start, end, _ in map_names(image.data):
-        while start < end:
-            if image.data[start] in moved:
-                image.write(start, rom.edition.move(image.data[start:start + 1]))
-            start += 3 if image.data[start] == 0x0A else 1
-
-
-def convert_menus(image, rom):
-    for bank in (0x84, 0x8E):
-        pairs = [(offset(us), offset(place)) for us, place, _ in rom.menus if us >> 16 == bank]
-        old, _, _ = menu_blocks(image.data, [us for us, _ in pairs])
-        new, pointers, _ = menu_blocks(rom.data, [source for _, source in pairs])
-        kept = set()
-        for us, _ in pairs:
-            kept.update(range(us, us + 4))
-        run = None
-        used = {p for start, (end, _) in old.items() for p in range(start, end)} - kept
-        for position in sorted(used) + [IMAGE_LIMIT]:
-            if run and position != run[1]:
-                image.release(bank, *run)
-                run = None
-            run = [run[0] if run else position, position + 1]
-        moved, block = {}, []
-        for start in sorted(new) + [IMAGE_LIMIT]:
-            if block and new[block[-1]][0] != start:
-                first, end = block[0], new[block[-1]][0]
-                place = image.allocate(bank, end - first)
-                image.write(place, rom.menu_text(first, end))
-                moved.update((position, place + position - first)
-                             for position in range(first, end))
-                block = []
-            block.append(start)
-        for pointer in pointers:
-            target = pointer & ~0x7FFF | word(rom.data, pointer) & 0x7FFF
-            image.write(moved[pointer], struct.pack("<H", moved[target] & 0x7FFF | 0x8000))
-        for us, source in pairs:
-            image.write(us, b"\x03\x03" + struct.pack("<H", moved[source] & 0x7FFF | 0x8000))
-
-
-def convert_battle(image, rom):
-    for us, place, kind in rom.menus:
-        if us >> 16 != 0x85:
-            continue
-        ends = []
-        for data, start in ((image.data, offset(us)), (rom.data, offset(place))):
-            end, last = start, False
-            while not last:
-                end, _, last = menu_step(data, end)
-            ends.append((start, end))
-        text = rom.menu_text(*ends[1])
-        if us == LEARNS_SPELL:
-            tail = ends[1][1]
-            end, last = tail, False
-            while not last:
-                end, _, last = menu_step(rom.data, end)
-            text = text[:-2] + b" " + rom.menu_text(tail, end).lstrip(b" ")
-        if kind == "plain" and len(text) > ends[0][1] - ends[0][0]:
-            text = text.rstrip(b".\0") + b"\0"
-        if text != image.data[ends[0][0]:ends[0][1]]:
-            write_menu_string(image, *ends[0], True, kind, text)
-
-
-def convert_card_hands(image, rom):
-    """Hand names of the card game: two layout words and a text pointer each."""
-    data = rom.data
-    for index in range(CARD_HAND_COUNT):
-        target = offset(CARD_HANDS) + 6 * index
-        pointer = offset(rom.edition.card_hands) + 6 * index + 4
-        start = end = pointer & ~0x7FFF | word(data, pointer) & 0x7FFF
-        last = False
-        while not last:
-            end, _, last = menu_step(data, end)
-        place = image.allocate(0x84, end - start)
-        image.write(place, rom.menu_text(start, end))
-        image.write(target, data[pointer - 4:pointer])
-        image.write(target + 4, struct.pack("<H", place & 0x7FFF | 0x8000))
-
-
-def convert_labels(image, rom):
-    for index, source in rom.edition.labels:
-        picture = rom.resource(source)
-        place = image.allocate_extra(len(picture))
-        image.write(place, picture)
-        image.write(RESOURCES + 3 * index, (place - RESOURCES).to_bytes(3, "little"))
-
-
-def convert_tables(image, rom):
-    data, edition = rom.data, rom.edition
-    for (name, _, count, relative), source in zip(TABLES, edition.tables):
-        head = TABLE_HEADS.get(name, 0)
-        texts = []
-        for place in table_places(data, source, count, relative):
-            end = place + len(table_bytes(data, place, name))
-            texts.append(data[place:place + head] + rom.menu_text(place + head, end))
-        write_table(image, name, texts)
-
-
-def convert_rom(image, rom):
-    data, edition = rom.data, rom.edition
-    convert_fonts(image, rom)
-    convert_words(image, rom)
-    convert_scenes(image, rom)
-    for (name, start, count, width), other in zip(FIXED, edition.fixed):
-        for target, source in zip(fixed_places(image.data, name, start, count),
-                                  fixed_places(data, name, other, count)):
-            image.write(target, edition.move(data[source:source + width]))
-    convert_menus(image, rom)
-    convert_tables(image, rom)
-    convert_battle(image, rom)
-    for (target, length), source in zip(COPIES, edition.copies):
-        image.write(offset(target), data[offset(source):offset(source) + length])
-    for target, source in zip(LAYOUT, edition.layout):
-        image.write(offset(target) + 1, data[offset(source) + 1:offset(source) + 3])
-    convert_card_hands(image, rom)
-    convert_labels(image, rom)
-    texts = read_descriptions(data, offset(EUROPEAN_DESCRIPTIONS), offset(edition.short_words),
-                              offset(LONG_WORDS), True)
-    build_descriptions(image, list(map(edition.move, texts)),
-                       list(map(edition.move, table_words(data, edition.short_words))))
+def load_language(image, folder, name):
+    if name:
+        image.apply_language(folder / f"text-{name}.dat")
+    elif not image.has_english:
+        names = ", ".join(sorted(path.stem[5:] for path in folder.glob("text-*.dat")))
+        raise TextError(f"English needs the US ROM, use export --language with one of: {names}")
 
 
 def main():
@@ -1398,28 +1140,17 @@ def main():
     build = commands.add_parser("build", help="make text-<name>.dat from an edited file")
     build.add_argument("input", type=Path)
     build.add_argument("name")
-    convert = commands.add_parser("rom", aliases=["german"],
-                                  help="make a language file from a German, Spanish or Dutch ROM")
-    convert.add_argument("rom", type=Path)
     arguments = parser.parse_args()
     try:
         image = Image(arguments.data)
         if arguments.command == "export":
-            if arguments.language:
-                image.apply_language(arguments.data / f"text-{arguments.language}.dat")
+            load_language(image, arguments.data, arguments.language)
             export_text(image, arguments.output, arguments.language)
-        elif arguments.command in ("rom", "german"):
-            rom = EuropeanRom(arguments.rom)
-            convert_rom(image, rom)
-            path = arguments.data / f"text-{rom.edition.language}.dat"
-            image.save(path)
-            print(f"{path} written")
         else:
             if not re.fullmatch(r"[\w-]{1,23}", arguments.name):
                 raise TextError("the language name may only use letters, digits, _ and -")
             base, _ = read_text(arguments.input)
-            if base:
-                image.apply_language(arguments.data / f"text-{base}.dat")
+            load_language(image, arguments.data, base)
             count = build_text(image, arguments.input)
             image.save(arguments.data / f"text-{arguments.name}.dat")
             print(f"{count} changed texts")
