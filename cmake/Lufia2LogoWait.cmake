@@ -50,9 +50,8 @@ static bool LogoWaitBlockedByHook(void) {
 #if defined(LUFIA2_HAVE_NATIVE_BOOT_NMI_WAIT)
     return s_lufia2_logo_wait_hooked[0] || s_lufia2_logo_wait_hooked[1];
 #else
-    for (unsigned link = s_pre_opcode_hook_heads[0x80u]; link;
-         link = s_pre_opcode_hook_next[link - 1u]) {
-        const uint32_t pc = s_pre_opcode_hooks[link - 1u].pc24;
+    for (int i = 0; i < s_pre_opcode_hook_count; ++i) {
+        const uint32_t pc = s_pre_opcode_hooks[i].pc24;
         if (pc == 0x008084u || pc == 0x008086u)
             return true;
     }

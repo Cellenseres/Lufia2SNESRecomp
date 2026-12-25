@@ -371,6 +371,16 @@ uint64_t lufia2_frame_wait_ff_site_pairs_count(unsigned site) {
                 continue;]=])
                 _lufia2_replace_native_seam(_text "${_old}" "${_new}")
             endif()
+            if(NOT LUFIA2_ENABLE_DECOMP OR LUFIA2_DECOMP_REFERENCE_ONLY)
+                # The reference fetches its instructions from the cartridge.
+                string(APPEND _text [=[
+
+void Lufia2FetchCode(CpuState *cpu, uint32_t pc, unsigned length) {
+    for (unsigned byte = 0u; byte < length; ++byte)
+        (void)bridge_bus_read(cpu, pc + byte);
+}
+]=])
+            endif()
             set(_out "${CMAKE_BINARY_DIR}/generated/native-patches/interp_bridge.c")
             file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated/native-patches")
             file(WRITE "${_out}"

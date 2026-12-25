@@ -1,6 +1,9 @@
 include_guard(GLOBAL)
 
 function(lufia2_target_sound_menu_patch target)
+    if(LUFIA2_DECOMP_REFERENCE_ONLY)
+        return()
+    endif()
     get_target_property(_sources ${target} SOURCES)
     set(_patched_sources)
     set(_count 0)

@@ -19819,7 +19819,13 @@ bool Lufia2DecompSoundBoundaryHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
 }
 
 bool Lufia2DecompEventTimerStepHookOwned(uint32_t pc, InterpPreOpcodeHook hook) {
+#if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
     return Lufia2EventTimerStepHookOwned(pc, hook);
+#else
+    (void)pc;
+    (void)hook;
+    return false;
+#endif
 }
 
 
