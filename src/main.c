@@ -802,6 +802,7 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     }
 
     ParseConfigFile("config.ini");
+    s_volume_percent = g_config.volume;
     LoadVisualConfig("config.ini");
     Lufia2SoundMenuSetFixEnabled(ReadIniBool(
         "config.ini", "Lufia2Features", "FixSoundMenu", true));
@@ -868,12 +869,12 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     ls.frame_interp_fps = (int)(s_present_rate_millihertz / 1000u);
     ls.enable_audio = g_config.enable_audio ? 1 : 0;
     ls.audio_freq = g_config.audio_freq ? g_config.audio_freq : 32040;
-    ls.volume = 100;
+    ls.volume = g_config.volume;
     ls.player_src[0] = g_config.enable_gamepad[0]
         ? PLAYER_INPUT_GAMEPAD
         : PLAYER_INPUT_KEYBOARD;
     ls.player_src[1] = PLAYER_INPUT_NONE;
-    ls.deadzone[0] = g_config.gamepad_deadzone * 100 / 32767;
+    ls.deadzone[0] = (g_config.gamepad_deadzone * 100 + 32767 / 2) / 32767;
     if (ls.deadzone[0] < 0) ls.deadzone[0] = 0;
     if (ls.deadzone[0] > 100) ls.deadzone[0] = 100;
     ls.deadzone[1] = ls.deadzone[0];
@@ -919,9 +920,6 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
         PersistInt("Lufia2Features", "FixSoundMenu",
             Lufia2SoundMenuFixEnabled() ? 1 : 0);
 
-    if (action == RECOMP_LAUNCHER_RESULT_QUIT)
-        return false;
-
     if (action == RECOMP_LAUNCHER_RESULT_UNAVAILABLE) {
         fprintf(stderr,
             "[launcher] GUI unavailable; trying verified cached ROM.\n");
@@ -932,7 +930,8 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
         return false;
     }
 
-    if (action != RECOMP_LAUNCHER_RESULT_LAUNCH || !rom_path[0])
+    if (action != RECOMP_LAUNCHER_RESULT_LAUNCH &&
+        action != RECOMP_LAUNCHER_RESULT_QUIT)
         return false;
 
     g_config.output_method =
@@ -953,16 +952,18 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
         ? (unsigned)ls.frame_interp_fps * 1000u : 0u;
     g_config.enable_audio = ls.enable_audio != 0;
     g_config.audio_freq = (uint16)ls.audio_freq;
+    g_config.player_src[0] = ls.player_src[0];
     g_config.enable_gamepad[0] =
         ls.player_src[0] == PLAYER_INPUT_GAMEPAD;
     g_config.enable_gamepad[1] = false;
-    g_config.gamepad_deadzone = ls.deadzone[0] * 32767 / 100;
+    g_config.gamepad_deadzone = (ls.deadzone[0] * 32767 + 50) / 100;
     g_config.skip_launcher = ls.skip_launcher != 0;
 
     s_player1_source = PlayerInputSourceFromLauncher(ls.player_src[0]);
     s_volume_percent = ls.volume;
     if (s_volume_percent < 0) s_volume_percent = 0;
     if (s_volume_percent > 100) s_volume_percent = 100;
+    g_config.volume = s_volume_percent;
 
     WriteConfigFile("config.ini");
 
@@ -987,6 +988,9 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
         s_hide_bottom_scanline ? "On" : "Off");
     PersistText("Graphics", "HDMode7",
         Lufia2HdMode7ScaleName(s_hd_mode7_scale));
+
+    if (action != RECOMP_LAUNCHER_RESULT_LAUNCH || !rom_path[0])
+        return false;
 
     ConfigReloadKeyMap("config.ini");
 
