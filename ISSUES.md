@@ -1,5 +1,7 @@
 # Known issues
 
-- H-only IRQ timing has not been validated.
-- Save states are disabled until the hybrid CPU resume context is serialized.
-- Soft reset is disabled while the current reset path assumes an HLE SPC player.
+- Many native functions charge less time than the original code. The game logic
+  is the same, but loading finishes early: after a cold start the intro is
+  about 44 frames ahead.
+- The host reset key does nothing. The game's own reset, L+R+Start+Select,
+  works.
