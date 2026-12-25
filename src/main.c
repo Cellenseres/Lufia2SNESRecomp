@@ -549,7 +549,7 @@ static bool EnsureDefaultConfig(const char *path) {
         "# Slots belong to SaveStateMenu; leaving these empty unbinds them.\n"
         "Load =\n"
         "Save =\n"
-        "Reset =\n"
+        "Reset = Ctrl+r\n"
         "ToggleWidescreen =\n"
         "Fullscreen = Alt+Return\n"
         "Pause = Shift+p\n"
@@ -2347,6 +2347,41 @@ static void ResizeWindow(int delta) {
     WriteConfigFile("config.ini");
 }
 
+/* RtlReset needs an HLE sound player, so a reset loads the state after the
+ * first frame. The game has read neither input nor saves by then. */
+static uint8_t *s_power_on_state;
+static size_t s_power_on_size;
+
+static void KeepPowerOnState(void) {
+    enum { CAPACITY = 1024 * 1024 };
+    uint8_t *state = (uint8_t *)malloc(CAPACITY);
+    if (!state)
+        return;
+    s_power_on_size = RtlSaveSnapshotToMemory(state, CAPACITY);
+    if (s_power_on_size) {
+        s_power_on_state = (uint8_t *)realloc(state, s_power_on_size);
+        if (!s_power_on_state)
+            s_power_on_state = state;
+    } else {
+        free(state);
+    }
+}
+
+static void ResetConsole(void) {
+    const size_t sram_size = g_sram_size > 0 ? (size_t)g_sram_size : 0u;
+    uint8_t *sram = (uint8_t *)malloc(sram_size + 1u);
+    if (!sram || !s_power_on_state) {
+        free(sram);
+        Lufia2OverlayUiPush("Reset unavailable", 1600);
+        return;
+    }
+    memcpy(sram, g_sram, sram_size);
+    if (!RtlLoadSnapshotFromMemory(s_power_on_state, s_power_on_size))
+        fprintf(stderr, "[reset] the power-on state could not be loaded\n");
+    memcpy(g_sram, sram, sram_size);
+    free(sram);
+}
+
 static void HandleHostCommand(int cmd, bool pressed) {
     if (cmd == kKeys_Turbo) {
         if (s_turbo == pressed)
@@ -2380,9 +2415,7 @@ static void HandleHostCommand(int cmd, bool pressed) {
         break;
 
     case kKeys_Reset:
-        /* RtlReset requires an HLE SpcPlayer at this runner revision. */
-        fprintf(stderr,
-            "[reset] not enabled yet for the real-SPC Lufia runtime.\n");
+        ResetConsole();
         break;
 
     case kKeys_Pause:
@@ -3324,6 +3357,8 @@ int main(int argc, char **argv) {
             Lufia2IntroWidescreenObserve(g_ppu);
             ComposeFrame(false);
             snes_rewind_note_frame();
+            if (frame_counter == 0u && RtlStateGeneration() == 0u)
+                KeepPowerOnState();
             Lufia2SavestateMenuNoteFrame(
                 (const uint32_t *)s_present_pixels,
                 s_frame_width, SNES_HEIGHT);
@@ -3388,6 +3423,7 @@ int main(int argc, char **argv) {
 #endif
 
     RtlWriteSram();
+    free(s_power_on_state);
     snes_rewind_shutdown();
     Lufia2SavestateMenuShutdown();
     Lufia2BattleEffectsShutdown();
