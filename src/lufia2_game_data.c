@@ -348,9 +348,14 @@ const char *Lufia2LanguageName(int index) {
 }
 
 const char *Lufia2LanguageLabel(const char *name) {
-    if (!name[0])
-        return "English";
-    return strcmp(name, "de") == 0 ? "Deutsch" : name;
+    static const struct {
+        const char *name, *label;
+    } kLabels[] = {
+        {"", "English"}, {"de", "Deutsch"}, {"es", "Espa\xc3\xb1ol"}, {"nl", "Nederlands"}};
+    for (size_t i = 0; i < sizeof(kLabels) / sizeof(kLabels[0]); ++i)
+        if (strcmp(name, kLabels[i].name) == 0)
+            return kLabels[i].label;
+    return name;
 }
 
 const char *Lufia2LanguageSelected(void) {
