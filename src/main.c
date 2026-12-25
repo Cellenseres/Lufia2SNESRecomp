@@ -48,6 +48,7 @@
 #include "snes/ws_shadow.h"
 #include "widescreen.h"
 #include "desktop/display_aspect.h"
+#include "lufia2_game_data.h"
 #include "lufia2_map_names.h"
 #include "lufia2_overlay_ui.h"
 #include "lufia2_battle_ui.h"
@@ -139,10 +140,6 @@ typedef enum PlayerInputSource {
 
 static const char kLufia2Sha1[] =
     "a89931c1f29b161b8be717dfab4a4adb54b42b84";
-
-static const char *const kLufia2KnownSha1[] = {
-    "a89931c1f29b161b8be717dfab4a4adb54b42b84",
-};
 
 enum {
     LUFIA2_LAUNCHER_RENDERER_SDL = 0,
@@ -702,47 +699,78 @@ static bool LoadVerifiedRom(const char *path,
     return true;
 }
 
+/* One of the exported files stands for the whole set in the launcher. */
+static bool GameDataPath(char *path, size_t capacity) {
+    return snesrecomp_abspath(LUFIA2_GAME_DATA_DIRECTORY "/tables.dat",
+                              path, capacity);
+}
+
+static bool IsGameData(const char *path) {
+    char expected[1024];
+    return GameDataPath(expected, sizeof(expected)) &&
+        strcmp(path, expected) == 0;
+}
+
 static bool CachedRomIsValid(const char *path) {
     uint8_t *data = NULL;
     uint32_t size = 0;
-    if (!LoadVerifiedRom(path, &data, &size, true))
-        return false;
+    const bool valid = IsGameData(path)
+        ? Lufia2GameDataLoad(LUFIA2_GAME_DATA_DIRECTORY, &data, &size)
+        : LoadVerifiedRom(path, &data, &size, true);
     free(data);
+    return valid;
+}
+
+static bool HashFile(const char *path, char hex[41]) {
+    size_t size = 0;
+    uint8_t digest[20];
+    uint8_t *data = (uint8_t *)SDL_LoadFile(path, &size);
+    if (!data)
+        return false;
+    recompui_sha1_compute(data, size, digest);
+    recompui_sha1_hex(digest, hex);
+    SDL_free(data);
     return true;
 }
 
-static bool WriteGameData(const char *path, const uint8_t *data,
-                          uint32_t size) {
-    char temporary[1024 + sizeof(".tmp")];
-    snprintf(temporary, sizeof(temporary), "%s.tmp", path);
+/* The ROM is needed once. Later starts read the exported files. */
+static bool LoadGameImage(char *path, size_t capacity,
+                          uint8_t **image, uint32_t *size) {
+    char exported[1024];
 
-    FILE *f = fopen(temporary, "wb");
-    if (!f)
+    if (IsGameData(path)) {
+        if (Lufia2GameDataLoad(LUFIA2_GAME_DATA_DIRECTORY, image, size))
+            return true;
+        fprintf(stderr, "[game-data] the exported files are incomplete; "
+                        "select the ROM again\n");
         return false;
-    bool ok = fwrite(data, 1, size, f) == size;
-    ok = fclose(f) == 0 && ok;
-    if (ok) {
-        /* Windows does not rename over an existing file. */
-        remove(path);
-        ok = rename(temporary, path) == 0;
     }
-    if (!ok)
-        remove(temporary);
-    return ok;
-}
-
-/* Keeps the verified data beside the program, so the ROM is needed only once. */
-static void ImportGameData(char *rom_path, size_t rom_cap,
-                           const uint8_t *data, uint32_t size) {
-    char path[1024];
-    if (!snesrecomp_abspath("lufia2.dat", path, sizeof(path)))
-        return;
-    if (!CachedRomIsValid(path) && !WriteGameData(path, data, size)) {
-        fprintf(stderr, "[rom] could not write %s; the ROM stays in use\n",
-                path);
-        return;
+    if (!LoadVerifiedRom(path, image, size, false)) {
+        fprintf(stderr,
+            "\nThis build accepts the verified USA Lufia II ROM only.\n"
+            "Expected SHA-1: %s\n", kLufia2Sha1);
+        return false;
     }
-    snprintf(rom_path, rom_cap, "%s", path);
+    if (!Lufia2ShrineGraphicsApply(image, size)) {
+        fprintf(stderr, "[rom] Could not repair the US shrine graphics.\n");
+        free(*image);
+        return false;
+    }
+    if (Lufia2GameDataExport(LUFIA2_GAME_DATA_DIRECTORY, *image, *size) &&
+        GameDataPath(exported, sizeof(exported))) {
+        uint8_t *data = NULL;
+        uint32_t data_size = 0;
+        if (Lufia2GameDataLoad(LUFIA2_GAME_DATA_DIRECTORY, &data, &data_size)) {
+            free(*image);
+            *image = data;
+            *size = data_size;
+            snprintf(path, capacity, "%s", exported);
+            return true;
+        }
+    }
+    fprintf(stderr, "[game-data] could not write the data files; "
+                    "the ROM stays in use\n");
+    return true;
 }
 
 static int LauncherRendererFromOutputMethod(int output_method) {
@@ -841,6 +869,13 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     Lufia2SoundMenuSetFixEnabled(ReadIniBool(
         "config.ini", "Lufia2Features", "FixSoundMenu", true));
     {
+        char language[64];
+        ReadIniText("config.ini", "Lufia2Features", "Language",
+                    language, sizeof(language));
+        Lufia2LanguageSelect(language);
+        Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);
+    }
+    {
         char visibility[32];
         Lufia2MapWidescreenCheckVisibilityConfig(
             ReadIniText("config.ini", "Lufia2Features",
@@ -862,6 +897,12 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     char cached[1024];
     cached[0] = '\0';
     snesrecomp_rom_cache_read(cached, sizeof(cached));
+    {
+        char exported[1024];
+        if (GameDataPath(exported, sizeof(exported)) &&
+            CachedRomIsValid(exported))
+            snprintf(cached, sizeof(cached), "%s", exported);
+    }
 
     const char *no_launcher = getenv("SNESRECOMP_NO_LAUNCHER");
     bool want_launcher = !(no_launcher && *no_launcher);
@@ -921,8 +962,14 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
 
     gi.name = "Lufia II: Rise of the Sinistrals";
     gi.region = "(USA)";
-    gi.known_sha1_hex = kLufia2KnownSha1;
+    const char *known_sha1[2] = {kLufia2Sha1, NULL};
+    char data_sha1[41];
+    gi.known_sha1_hex = known_sha1;
     gi.num_known_sha1 = 1;
+    if (IsGameData(cached) && HashFile(cached, data_sha1)) {
+        known_sha1[1] = data_sha1;
+        gi.num_known_sha1 = 2;
+    }
     gi.sram_path = "saves/save.srm";
     gi.widescreen_supported = 1;
     gi.num_players = 1;
@@ -950,9 +997,12 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     host_report_breadcrumb("launcher: action=%d rom=%s",
         action, rom_path[0] ? rom_path : "(none)");
 
-    if (action != RECOMP_LAUNCHER_RESULT_UNAVAILABLE)
+    if (action != RECOMP_LAUNCHER_RESULT_UNAVAILABLE) {
         PersistInt("Lufia2Features", "FixSoundMenu",
             Lufia2SoundMenuFixEnabled() ? 1 : 0);
+        PersistText("Lufia2Features", "Language",
+            Lufia2LanguageSelected());
+    }
 
     if (action == RECOMP_LAUNCHER_RESULT_UNAVAILABLE) {
         fprintf(stderr,
@@ -3043,18 +3093,14 @@ int main(int argc, char **argv) {
 
     uint8_t *rom_data = NULL;
     uint32_t rom_size = 0;
-    if (!LoadVerifiedRom(
-            rom_path, &rom_data, &rom_size, false)) {
-        fprintf(stderr,
-            "\nThis build accepts the verified USA Lufia II ROM only.\n"
-            "Expected SHA-1: %s\n", kLufia2Sha1);
+    if (!LoadGameImage(rom_path, sizeof(rom_path), &rom_data, &rom_size))
         return 1;
-    }
-    ImportGameData(rom_path, sizeof(rom_path), rom_data, rom_size);
-    if (!Lufia2ShrineGraphicsApply(&rom_data, &rom_size)) {
-        fprintf(stderr, "[rom] Could not repair the US shrine graphics.\n");
-        free(rom_data);
-        return 1;
+    if (Lufia2LanguageSelected()[0]) {
+        char language[128];
+        snprintf(language, sizeof(language),
+                 LUFIA2_GAME_DATA_DIRECTORY "/text-%s.dat",
+                 Lufia2LanguageSelected());
+        Lufia2GameDataApplyLanguage(language, &rom_data, &rom_size);
     }
 
     {

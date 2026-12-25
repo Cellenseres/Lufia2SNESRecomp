@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/Lufia2GameData.cmake")
 
 # Keep fetched UI sources untouched.
 function(lufia2_target_launcher_features target)
@@ -15,6 +16,16 @@ function(lufia2_target_launcher_features target)
         ImGui::TextWrapped(
             "Keeps left/right in CONFIG > MUSIC on Stereo and Mono. "
             "Prevents the original US game's party-data corruption.");
+        const char *language = Lufia2LanguageSelected();
+        if (ImGui::BeginCombo("Game text", language[0] ? language : "English")) {
+            const int count = Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);
+            for (int i = 0; i < count; ++i) {
+                const char *name = Lufia2LanguageName(i);
+                if (ImGui::Selectable(i ? name : "English", strcmp(name, language) == 0))
+                    Lufia2LanguageSelect(name);
+            }
+            ImGui::EndCombo();
+        }
     }
     end_panel();
     ImGui::Spacing();
@@ -31,8 +42,9 @@ function(lufia2_target_launcher_features target)
         message(FATAL_ERROR "The pinned recomp-ui Defaults context changed")
     endif()
     string(REPLACE "${_reset}"
-        "${_reset}\n            Lufia2SoundMenuSetFixEnabled(true);"
+        "${_reset}\n            Lufia2SoundMenuSetFixEnabled(true);\n            Lufia2LanguageSelect(\"\");"
         _source "${_source}")
     file(WRITE "${_overlay}"
-        "#include \"patches/lufia2_sound_menu.h\"\n${_source}")
+        "#include \"patches/lufia2_sound_menu.h\"\n#include \"src/lufia2_game_data.h\"\n${_source}")
+    lufia2_target_game_data(${target})
 endfunction()

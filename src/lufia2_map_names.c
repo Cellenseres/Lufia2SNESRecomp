@@ -70,15 +70,37 @@ static size_t decode_entry(const uint8_t *rom, size_t rom_size, size_t offset,
     return offset;
 }
 
+/* The German font has its letters in place of characters no name uses. */
+static void spell_letters(const char *name, char *out, size_t cap) {
+    static const char codes[] = "\"#(;<=|";
+    static const char *const spelled[] = {
+        "Ue", "Oe", "oe", "ue", "ae", "Ae", "ss",
+    };
+    size_t used = 0;
+
+    for (; *name; name++) {
+        const char *code = strchr(codes, *name);
+        const char plain[2] = {*name, '\0'};
+        const char *text = code ? spelled[code - codes] : plain;
+        const size_t length = strlen(text);
+        if (used + length >= cap) break;
+        memcpy(out + used, text, length);
+        used += length;
+    }
+    out[used] = '\0';
+}
+
 bool Lufia2MapNamesInit(const uint8_t *rom, size_t rom_size) {
     if (s_ready) return true;
     if (!rom || rom_size < LUFIA2_US_ROM_SIZE || NAME_TABLE >= rom_size)
         return false;
 
     size_t offset = NAME_TABLE;
-    for (int i = 0; i < NAME_COUNT; i++)
-        offset = decode_entry(rom, rom_size, offset, s_names[i],
-                              NAME_CAPACITY, 0);
+    for (int i = 0; i < NAME_COUNT; i++) {
+        char name[NAME_CAPACITY];
+        offset = decode_entry(rom, rom_size, offset, name, sizeof(name), 0);
+        spell_letters(name, s_names[i], NAME_CAPACITY);
+    }
 
     s_ready = true;
     return true;
