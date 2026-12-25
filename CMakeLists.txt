@@ -140,7 +140,7 @@ if(NOT DEFINED LUFIA2_RECOMP_UI_REVISION)
     set(LUFIA2_RECOMP_UI_REVISION
         "1b3292f8b93c71843d9503540c6b3dea8404a904")
 endif()
-set(LUFIA2_SDL_VERSION "3.4.14")
+set(LUFIA2_SDL_VERSION "3.4.22")
 
 set(LUFIA2_SNESRECOMP_ROOT "" CACHE PATH
     "Optional local snesrecomp source tree")
@@ -353,7 +353,7 @@ set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
 if(LUFIA2_SDL3_ROOT)
     set(SDL3_SOURCE_DIR "${LUFIA2_SDL3_ROOT}")
 else()
-    set(SDL3_SOURCE_DIR "${_deps_root}/SDL3-src")
+    set(SDL3_SOURCE_DIR "${_deps_root}/SDL3-${LUFIA2_SDL_VERSION}")
     lufia2_download_source(
         "https://github.com/libsdl-org/SDL/releases/download/release-${LUFIA2_SDL_VERSION}/SDL3-${LUFIA2_SDL_VERSION}.tar.gz"
         "SDL3-${LUFIA2_SDL_VERSION}.tar.gz"
