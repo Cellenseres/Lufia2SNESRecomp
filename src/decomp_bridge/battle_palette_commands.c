@@ -1,6 +1,7 @@
 #include "battle_effect_commands.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunPaletteBrightnessFrame(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                                 uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
@@ -15,7 +16,7 @@ int Lufia2DecompRunPaletteBrightnessFrame(Interp816 *registers, CpuState *cpu, u
             return 0;
         unsigned offset;
         const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 2u, &offset);
-        if (!cart || cart->rom[offset + 1u] != (skip_to_finish ? 0x28u : 0x20u))
+        if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, (skip_to_finish ? 0x28u : 0x20u)))
             return 0;
         Lufia2SpanFetch(registers, pc, 2u, false);
         if (!skip_to_finish)
@@ -34,8 +35,8 @@ int Lufia2DecompRunPaletteBrightnessFrame(Interp816 *registers, CpuState *cpu, u
         return 0;
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, finish ? 4u : 17u, &offset);
-    if (!cart || (finish ? memcmp(cart->rom + offset + 1u, "\x80\x85\x73", 3u) :
-        memcmp(cart->rom + offset + 1u,
+    if (!cart || (finish ? Lufia2CodeDiffers(cart, offset + 1u, "\x80\x85\x73", 3u) :
+        Lufia2CodeDiffers(cart, offset + 1u,
             "\xa5\x11\xc2\x20\xeb\x4a\x4a\x4a\xaa\xa9\x0f\x00\x85\x17\xe2\x20", 16u)))
         return 0;
 
@@ -113,7 +114,7 @@ int Lufia2DecompRunPaletteBrightnessLevel(Interp816 *registers, CpuState *cpu, u
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const uint8_t *signature = (const uint8_t *)(brighten ? "\xa9\x40\x38\xe5\x13\x8d\x02\x42" :
         resume ? "\x18\x69\x40\x8d\x02\x42" : "\xa5\x13\x10\x20\x18\x69\x40\x8d\x02\x42");
-    if (!cart || memcmp(cart->rom + offset, signature, length))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, length))
         return 0;
 
     long progress = 0;
@@ -182,7 +183,7 @@ int Lufia2DecompRunBattlePaletteResourceCopy(Interp816 *registers, CpuState *cpu
         return 0;
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 11u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x08\x8d\x80\x21\x91\x0b\xc8\xca\xd0\xf5", 10u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x08\x8d\x80\x21\x91\x0b\xc8\xca\xd0\xf5", 10u))
         return 0;
     const uint32_t source = ((cpu->ram[8u] | ((uint32_t)cpu->ram[9u] << 8) |
         ((uint32_t)cpu->ram[10u] << 16)) + registers->y) & 0xffffffu;
@@ -240,7 +241,7 @@ int Lufia2DecompRunBrightnessCommandRead(Interp816 *registers, CpuState *cpu, ui
         return 0;
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 18u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\xa7\xc3\x85\x11\xc2\x20\xaa\xe6\xc3\xa7\xc3\xe6\xc3\xe2\x20\x85\x13", 17u))
         return 0;
     const uint32_t pointer = cpu->ram[0xc3u] | ((uint32_t)cpu->ram[0xc4u] << 8) |
@@ -317,7 +318,7 @@ int Lufia2DecompRunBrightnessCommandClamp(Interp816 *registers, CpuState *cpu, u
         return 0;
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 24u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x7d\xf1\x1b\xc9\x40\x90\x0e\xc9\xc0\xb0\x0a\xa5\x13\x10\x04\xa9\xc0\x80\x02\xa9\x40\x85\x13", 23u))
         return 0;
 
@@ -394,7 +395,7 @@ int Lufia2DecompRunBrightnessCommandApply(Interp816 *registers, CpuState *cpu, u
         return 0;
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 7u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\xf1\x1b\x5a\x20\x96\xb3", 6u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\xf1\x1b\x5a\x20\x96\xb3", 6u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 3u, false);

@@ -1,6 +1,7 @@
 #include "wram_port_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 int Lufia2RunWramPortFill(Interp816 *registers, CpuState *cpu, uint32_t pc,
                            uint8_t opcode, bool probe_first) {
@@ -14,7 +15,7 @@ int Lufia2RunWramPortFill(Interp816 *registers, CpuState *cpu, uint32_t pc,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 9u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x80\x21\x8d\x80\x21\x88\xd0\xf7", 8u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x80\x21\x8d\x80\x21\x88\xd0\xf7", 8u))
         return 0;
 
     const uint64_t room = BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) / 13u;
@@ -66,7 +67,7 @@ static int RunBattleWramPortCopy(Interp816 *registers, CpuState *cpu, uint32_t p
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 10u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x00\x00\x8d\x80\x21\xc8\xca\xd0\xf6", 9u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x00\x00\x8d\x80\x21\xc8\xca\xd0\xf6", 9u))
         return 0;
 
     const uint32_t bank = (uint32_t)registers->db << 16;
@@ -113,7 +114,7 @@ static int RunBattleWramPortNext(Interp816 *registers, CpuState *cpu, uint32_t p
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 16u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x20\xa5\x15\x18\x69\x00\x02\x8d\x81\x21\xe2\x20\xa2\x00\x01", 15u))
         return 0;
 
@@ -166,7 +167,7 @@ static int RunBattleWramPortReturn(Interp816 *registers, CpuState *cpu, uint32_t
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 2u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x60u)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x60u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 1u, false);
@@ -198,7 +199,7 @@ static int RunBattlePortraitDestination(Interp816 *registers, CpuState *cpu, uin
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 27u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\xa5\x11\x0a\xaa\xbc\x2c\xb5\x8c\x81\x21\x84\x15\x9c\x83\x21"
         "\xa5\x12\x0a\xaa\xbc\x34\xb5\x84\x13\xa5\x11", 26u) ||
         !Lufia2DecompIsLoRomDataByte(cart, bank | 0xb634u))
@@ -296,7 +297,7 @@ static int RunBattlePortraitPointer(Interp816 *registers, CpuState *cpu, uint32_
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 23u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\xbf\x3d\x15\x00\x0a\x18\x7f\x3d\x15\x00\xaa\xc2\x20\xbf\xc2\xe5\x8e\xa8\xe2\x20\xe8\xe8", 22u))
         return 0;
     if (!Lufia2DecompIsLoRomDataByte(cart, 0x8ee5c2u) ||
@@ -384,7 +385,7 @@ static int RunBattleWramPortSetup(Interp816 *registers, CpuState *cpu, uint32_t 
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = load_bank ? "\xc2\xe5\x8e\x8b\x48\xab" :
         "\x20\x98\x18\x65\x13\xa8\xe2\x20\xa2\x00\x01";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     if (load_bank) {
@@ -502,7 +503,7 @@ int Lufia2DecompRunBattleTilemapClear(Interp816 *registers, CpuState *cpu, uint3
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 6u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x80\x21\xca\xd0\xfa", 5u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x80\x21\xca\xd0\xfa", 5u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 3u, false);
@@ -543,7 +544,7 @@ int Lufia2DecompRunBattlePalettePortCopy(Interp816 *registers, CpuState *cpu, ui
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     if (!cart || !Lufia2DecompFrameRangeQuiet(pc, pc + length) ||
-        memcmp(cart->rom + offset + 1u, signature, length - 1u) ||
+        Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u) ||
         (from_rom && !Lufia2DecompIsLoRomDataByte(cart, source)))
         return 0;
 
@@ -608,8 +609,8 @@ int Lufia2DecompRunBattleTilemapClearFrame(Interp816 *registers, CpuState *cpu, 
     }
 
     const bool second = pc == 0x81c30eu;
-    if (cart->rom[offset + 2u] != (second ? 0x38u : 0x30u) || cart->rom[offset + 1u] != 0u ||
-        memcmp(cart->rom + offset + 3u, "\x8e\x81\x21\x9c\x83\x21\xa2\x00\x08", 9u))
+    if (Lufia2CodeByteDiffers(cart, offset + 2u, (second ? 0x38u : 0x30u)) || Lufia2CodeByteDiffers(cart, offset + 1u, 0u) ||
+        Lufia2CodeDiffers(cart, offset + 3u, "\x8e\x81\x21\x9c\x83\x21\xa2\x00\x08", 9u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 3u, false);

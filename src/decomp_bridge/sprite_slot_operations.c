@@ -1,6 +1,7 @@
 #include "sprite_slot_operations.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 typedef struct SpriteSlotSpan {
     uint32_t entry;
@@ -29,7 +30,7 @@ static bool SpriteSlotSpanRomMatches(const Interp816 *registers, const SpriteSlo
     unsigned offset;
     const unsigned length = span->length - first;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
-    return cart && !memcmp(cart->rom + offset + 1u, span->rom + first + 1u, length - 1u);
+    return cart && !Lufia2CodeDiffers(cart, offset + 1u, span->rom + first + 1u, length - 1u);
 }
 
 SpriteSlotScanResult Lufia2DecompRunSpriteSlotScan(Interp816 *registers, CpuState *cpu,
@@ -166,7 +167,7 @@ int Lufia2DecompRunActorMenuClear(Interp816 *registers, CpuState *cpu,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 9u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x9e\x00\x00\xe0\x77\x0b\xd0\xf7", 8u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x9e\x00\x00\xe0\x77\x0b\xd0\xf7", 8u))
         return 0;
 
     const uint64_t budget = BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) / 14u;

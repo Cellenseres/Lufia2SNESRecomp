@@ -1,4 +1,5 @@
 #include "field_map_recovery.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "actor_slot_traversal.h"
@@ -202,7 +203,7 @@ static bool ResumeDirectRecoveryTail(CpuState *cpu, uint32_t *pc, long *steps,
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(tail[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(tail[index].operand >> (8u * (byte - 1u)))))
                 return false;
         const unsigned cycles = tail[index].cycles + (opcode == 0xf0u && registers.z);
         timing->run_boundary(cpu, &registers, site, opcode, cycles,
@@ -246,7 +247,7 @@ static bool ResumeDirectMapRecoveryLoop(const FieldMapRecoveryHost *host, CpuSta
     unsigned offset;
     Interp816 registers = timing->make_registers(cpu, entry);
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature) ||
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature) ||
         !timing->boundary_ready(cpu, entry, 3u, *steps, cap))
         return false;
     timing->run_boundary(cpu, &registers, entry, signature[0], 4u,
@@ -445,7 +446,7 @@ bool Lufia2ResumeRecoveryActorSlotStart(const FieldMapRecoveryHost *host, CpuSta
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(preparation[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(preparation[index].operand >> (8u * (byte - 1u)))))
                 return false;
         const unsigned clocks = preparation[index].cycles + (opcode == 0xf0u && cpu->_flag_Z);
         timing->run_boundary(cpu, &registers, site, opcode, clocks,

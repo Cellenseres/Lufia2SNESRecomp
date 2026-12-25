@@ -1,4 +1,5 @@
 #include "battle_command_hooks.h"
+#include "rom_code_guard.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_COMMAND_INPUT_STEPS) || \
     defined(LUFIA2_HAVE_NATIVE_BATTLE_COMMAND_TILES) || \
@@ -40,7 +41,7 @@ static void ActorBridgeBattleCommandWidth(CpuState *cpu, uint32_t entry) {
     const unsigned offset = (uint16_t)entry;
     const Cart *cart = g_snes->cart;
     if (cart->romSize < offset + 2u ||
-        cart->rom[offset] != (narrow ? 0xe2u : 0xc2u) || cart->rom[offset + 1u] != 0x20u)
+        Lufia2CodeByteDiffers(cart, offset, (narrow ? 0xe2u : 0xc2u)) || Lufia2CodeByteDiffers(cart, offset + 1u, 0x20u))
         return;
 
     const FixedSpanOpcode timing = {(uint16_t)entry, 2u, 3u, 0u};

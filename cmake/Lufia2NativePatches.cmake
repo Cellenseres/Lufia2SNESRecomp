@@ -183,10 +183,6 @@ uint64_t lufia2_frame_wait_ff_site_pairs_count(unsigned site) {
                 (pc_before == 0x848D4Fu ? 3u : 4u)));
             const uint32_t _l2_cmp_pc24 = pc_before;
             const uint32_t _l2_beq_pc24 = pc_before + 2u;
-            const uint32_t _l2_rom_offset = _l2_site == 0u ? 0x1900Eu :
-                (_l2_site == 1u ? 0x30B4Eu :
-                (_l2_site == 2u ? 0x2EC96u :
-                (_l2_site == 3u ? 0x20D4Fu : 0x31752u)));
             int _l2_hooked = 0;
             const uint32_t _l2_cmp_hook_key =
                 _l2_cmp_pc24 & 0x7FFFFFu;
@@ -199,14 +195,7 @@ uint64_t lufia2_frame_wait_ff_site_pairs_count(unsigned site) {
                     break;
                 }
             }
-            const int _l2_bytes_ok =
-                g_snes->cart->rom &&
-                g_snes->cart->romSize >= _l2_rom_offset + 4u &&
-                g_snes->cart->rom[_l2_rom_offset + 0u] == 0xC5u &&
-                g_snes->cart->rom[_l2_rom_offset + 1u] == 0x40u &&
-                g_snes->cart->rom[_l2_rom_offset + 2u] == 0xF0u &&
-                g_snes->cart->rom[_l2_rom_offset + 3u] == 0xFCu;
-            if (!_l2_observer_active && !_l2_hooked && _l2_bytes_ok &&
+            if (!_l2_observer_active && !_l2_hooked &&
                 (uint8_t)in.a == cpu->ram[0x40u]) {
                 const uint64_t _l2_cmp_master =
                     2ull * bridge_region_speed(_l2_cmp_pc24) +

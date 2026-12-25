@@ -1,6 +1,7 @@
 #include "render_transfer_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunForwardBlockMove(Interp816 *registers, CpuState *cpu, uint32_t pc,
     uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch, long room, long *tail_steps) {
@@ -20,7 +21,7 @@ int Lufia2DecompRunForwardBlockMove(Interp816 *registers, CpuState *cpu, uint32_
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 3u, &offset);
-    if (!cart || cart->rom[offset + 1u] != destination_bank || cart->rom[offset + 2u] != source_bank)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, destination_bank) || Lufia2CodeByteDiffers(cart, offset + 2u, source_bank))
         return 0;
 
     const uint64_t time_budget = BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) / 7u;
@@ -68,7 +69,7 @@ int Lufia2DecompRunBackwardByteCopy(Interp816 *registers, CpuState *cpu, uint32_
         return 0;
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 7u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\xb5\x97\xb8\x88\x10\xf9", 6u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\xb5\x97\xb8\x88\x10\xf9", 6u))
         return 0;
     const uint32_t source_pointer = cpu->ram[0xb5u] | ((uint32_t)cpu->ram[0xb6u] << 8) |
         ((uint32_t)cpu->ram[0xb7u] << 16);

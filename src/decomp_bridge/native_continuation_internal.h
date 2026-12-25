@@ -11,7 +11,6 @@ typedef struct Continuation {
     Interp816 *registers;
     CpuState *cpu;
     const Cart *cart;
-    const uint8_t *code;
     uint32_t bank;
     uint64_t dynamic_epoch;
     uint64_t write_epoch;

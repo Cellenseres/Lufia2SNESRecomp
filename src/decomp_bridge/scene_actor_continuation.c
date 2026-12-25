@@ -1,4 +1,5 @@
 #include "scene_actor_continuation.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include <string.h>
@@ -22,7 +23,7 @@ static bool SceneRomMatches(const Interp816 *registers, uint32_t site,
     const uint8_t *signature, unsigned length) {
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, site, signature[0], length, &offset);
-    return cart && !memcmp(cart->rom + offset, signature, length);
+    return cart && !Lufia2CodeDiffers(cart, offset, signature, length);
 }
 
 static bool RunSceneFinePositionAtVideoEdge(CpuState *cpu, uint32_t *pc, long *steps,
@@ -277,8 +278,8 @@ static bool ResumeDirectSceneActorScan(CpuState *cpu, uint32_t *pc, long *steps,
         sizeof scan_signature, &offset);
     const unsigned advance_offset = 0xa973u - 0xa83bu;
     if (!cart || cart->romSize - offset < advance_offset + sizeof advance_signature ||
-        memcmp(cart->rom + offset, scan_signature, sizeof scan_signature) ||
-        memcmp(cart->rom + offset + advance_offset, advance_signature, sizeof advance_signature))
+        Lufia2CodeDiffers(cart, offset, scan_signature, sizeof scan_signature) ||
+        Lufia2CodeDiffers(cart, offset + advance_offset, advance_signature, sizeof advance_signature))
         return false;
     lufia2_direct_continuation_runtime.run_boundary(cpu, &registers, scan, scan_signature[0], 0u,
         steps, write_epoch, dynamic_epoch, RunDirectSceneRebuildOpcode);

@@ -8,6 +8,7 @@
 #include "native_span_bus.h"
 #include "native_span_clock.h"
 #include "snes/snes.h"
+#include "rom_code_guard.h"
 
 extern Snes *g_snes;
 
@@ -29,7 +30,7 @@ static inline const Cart *NativeSpanRom(const Interp816 *registers, uint32_t pc,
     if (!cart || offset < delta)
         return NULL;
     const unsigned first = offset - delta;
-    return cart->romSize >= first + size && !memcmp(cart->rom + first, bytes, size) ? cart : NULL;
+    return cart->romSize >= first + size && !Lufia2CodeDiffers(cart, first, bytes, size) ? cart : NULL;
 }
 
 static inline NativeSpanState BeginNativeSpan(const CpuState *cpu, unsigned step_budget) {

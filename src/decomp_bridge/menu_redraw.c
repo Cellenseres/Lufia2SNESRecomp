@@ -1,4 +1,5 @@
 #include "menu_redraw.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include <assert.h>
@@ -73,7 +74,7 @@ bool Lufia2RunMenuRedraw(const MenuRedrawHost *host, CpuState *cpu, uint32_t *pc
         Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, *pc);
         unsigned offset;
         const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0xb0u, 2u, &offset);
-        if (!cart || cart->rom[offset + 1u] != 0x14u)
+        if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x14u))
             return false;
         lufia2_direct_continuation_runtime.run_boundary(cpu, &registers, *pc, 0xb0u, 2u + registers.c,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunMenuInputBoundary);

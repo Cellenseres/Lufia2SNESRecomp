@@ -1,4 +1,5 @@
 #include "battle_effect_presentation.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "battle_script_steps.h"
@@ -42,11 +43,14 @@ static bool DirectBattleRefreshTurnCall(Interp816 *registers, uint32_t site, uin
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, site, opcode, length, &offset);
     if (!cart)
         return false;
-    const uint32_t target = cart->rom[offset + 1u] | (uint32_t)cart->rom[offset + 2u] << 8 |
-        (length == 3u ? site & 0xff0000u : (uint32_t)cart->rom[offset + 3u] << 16);
-    for (unsigned index = 0u; index < sizeof calls / sizeof calls[0]; ++index)
-        if (calls[index].site == site)
-            return calls[index].target == target;
+    for (unsigned index = 0u; index < sizeof calls / sizeof calls[0]; ++index) {
+        if (calls[index].site != site)
+            continue;
+        for (unsigned byte = 1u; byte < length; ++byte)
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(calls[index].target >> (8u * (byte - 1u)))))
+                return false;
+        return length == 4u || (site & 0xff0000u) == (calls[index].target & 0xff0000u);
+    }
     return false;
 }
 

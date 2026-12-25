@@ -2,6 +2,7 @@
 
 #include "native_span_support.h"
 #include "menu_window_patterns.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunMenuWindowSide(Interp816 *registers, CpuState *cpu,
     uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
@@ -17,7 +18,7 @@ int Lufia2DecompRunMenuWindowSide(Interp816 *registers, CpuState *cpu,
     const unsigned phase = pc - 0x828230u;
     if (!cart || offset < phase) return 0;
     const unsigned first = offset - phase;
-    if (cart->romSize < first + 41u || memcmp(cart->rom + first,
+    if (cart->romSize < first + 41u || Lufia2CodeDiffers(cart, first,
         "\xbe\x7e\x82\x86\x5d\xaa\xa0\x00\x00\xa5\x58\x38\xe9\x04\x00\xf0\x17\x85\x5a"
         "\xb1\x5d\x9f\x00\x20\x7e\x8a\x18\x69\x40\x00\xaa\x98\x49\x02\x00\xa8\xc6\x5a\xd0\xeb\x60", 41u))
         return 0;

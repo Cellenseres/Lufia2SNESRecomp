@@ -1,6 +1,7 @@
 #include "menu_branch_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 static bool MenuBranchCanReadWords(const Cart *cart, const CpuState *cpu, uint16_t index) {
     const uint32_t pointer = cpu->ram[0x5du] |
@@ -32,7 +33,7 @@ static int MenuBranchOperands(Interp816 *registers, CpuState *cpu, uint32_t pc, 
 
     unsigned rom_offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 27u, &rom_offset);
-    if (!cart || memcmp(cart->rom + rom_offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, rom_offset + 1u,
         "\x20\xb7\x5d\x85\x54\xb2\x54\x85\x54\xc8\xc8\xb7\x5d\x85\x56"
         "\xc8\xc8\xe2\x20\xad\x7b\x05\x89\x08\xf0\x24", 26u))
         return 0;
@@ -114,7 +115,7 @@ static int MenuBranchIndex(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 13u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x20\xa5\x54\x18\x65\x56\x85\x54\xb2\x54\x85\x54", 12u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x20\xa5\x54\x18\x65\x56\x85\x54\xb2\x54\x85\x54", 12u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 2u, false);
@@ -169,7 +170,7 @@ static int MenuBranchOffset(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
 
     unsigned rom_offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 23u, &rom_offset);
-    if (!cart || memcmp(cart->rom + rom_offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, rom_offset + 1u,
         "\x5d\x85\x56\xc8\xc8\xb2\x56\x18\x77\x5d\xc8\xc8"
         "\x85\x56\xb2\x56\x85\x56\xe2\x20\x80\x13", 22u))
         return 0;
@@ -268,12 +269,12 @@ static int MenuBranchFinish(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = mask_words ? "\x7b\x05\x89\x80\xd0\x04\x64\x55\x64\x57" :
         "\x7b\x05\x89\x40\xd0\x0c\x89\x20\xf0\x08\xc2\x20\xb2\x56\x85\x56\xe2\x20";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     const bool can_return = mask_words && room >= 6 && registers->sp >= 0x1f00u &&
         registers->sp <= 0x1ffdu && BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) >= 20u &&
-        offset + length < cart->romSize && cart->rom[offset + length] == 0x60u;
+        offset + length < cart->romSize && !Lufia2CodeByteDiffers(cart, offset + length, 0x60u);
 
     Lufia2SpanFetch(registers, pc, 3u, false);
     const uint8_t format = registers->read(registers->mem, 0x7e057bu);
@@ -386,7 +387,7 @@ static int RunMenuComparisonFlow(Interp816 *registers, CpuState *cpu, uint32_t p
     const unsigned length = advance ? 5u : 7u;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = advance ? "\xc8\x82\x6c\xfc" : "\x7b\x05\x89\x10\xd0\x0c";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     if (advance) {
@@ -441,7 +442,7 @@ static int RunMenuCompareWords(Interp816 *registers, CpuState *cpu, uint32_t pc,
         bit_test ? "\x20\xa5\x54\x24\x56\xe2\x20\xd0\x25" :
         less ? "\x20\xa5\x54\xc5\x56\xe2\x20\x90\xee\x82\x10\x00" :
                "\x20\xa5\x54\xc5\x56\xe2\x20\xb0\xde\x82\x00\x00";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 2u, false);
@@ -502,7 +503,7 @@ static int RunMenuBranchNumberSetup(Interp816 *registers, CpuState *cpu, uint32_
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, branch ? 14u : 15u, &offset);
     const char *signature = branch ? "\x20\xb7\x5d\x85\x5d\xe2\x20\xa0\x00\x00\x82\x3e\xfc" :
         "\x70\x05\x9c\x71\x05\x9c\x72\x05\xad\x7b\x05\xa0\x00\x00";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, branch ? 13u : 14u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, branch ? 13u : 14u))
         return 0;
 
     if (!branch) {

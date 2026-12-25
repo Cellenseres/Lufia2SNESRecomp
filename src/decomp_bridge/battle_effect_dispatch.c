@@ -1,4 +1,5 @@
 #include "battle_effect_dispatch.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "native_rom_control.h"
@@ -54,7 +55,7 @@ bool Lufia2RunEffectCommand(int (*command_opcode)(Interp816 *, uint32_t, uint8_t
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0xfcu, 3u, &offset);
     if (!cart || cart->dsp1 || cart->sdd1 ||
-        cart->rom[offset + 1u] != 0x5cu || cart->rom[offset + 2u] != 0x8cu)
+        Lufia2CodeByteDiffers(cart, offset + 1u, 0x5cu) || Lufia2CodeByteDiffers(cart, offset + 2u, 0x8cu))
         return false;
     lufia2_direct_continuation_runtime.run_boundary(cpu, &registers, site, 0xfcu, 8u, steps,
         write_epoch, dynamic_epoch, command_opcode);
@@ -139,7 +140,7 @@ bool Lufia2ResumeBattleEffectDispatch(CpuState *cpu, uint32_t *pc, long *steps,
                 return false;
         }
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(dispatch[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(dispatch[index].operand >> (8u * (byte - 1u)))))
                 return false;
         lufia2_direct_continuation_runtime.run_boundary(cpu, &registers, site, dispatch[index].opcode, dispatch[index].cycles,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);

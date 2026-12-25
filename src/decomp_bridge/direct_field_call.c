@@ -8,6 +8,7 @@
 #include "common_cpu_infra.h"
 #include "field_resume.h"
 #include "frame_returns.h"
+#include "native_continuation.h"
 #include "native_rom_control.h"
 #include "native_span_clock.h"
 #include "native_span_host.h"
@@ -102,9 +103,7 @@ DirectFieldCallFlow Lufia2RunDirectFieldCall(const DirectFieldCallHost *host, Cp
     Interp816 registers = DirectFieldRegisters(cpu, site);
     unsigned rom_offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &rom_offset);
-    if (!cart || cart->rom[rom_offset + 1u] != (uint8_t)target ||
-        cart->rom[rom_offset + 2u] != (uint8_t)(target >> 8) ||
-        (frame_size == 3u && cart->rom[rom_offset + 3u] != (uint8_t)(target >> 16)))
+    if (!cart || !Lufia2NativeCallReaches(site, target))
         return DIRECT_FIELD_CALL_DECLINED;
 
     Interp816 called = registers;

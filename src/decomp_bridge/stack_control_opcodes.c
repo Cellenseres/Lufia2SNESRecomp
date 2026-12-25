@@ -1,3 +1,4 @@
+#include "native_continuation.h"
 #include "native_opcode_fetch.h"
 
 #include "cpu_state.h"
@@ -18,14 +19,8 @@ int Lufia2DecompRunDirectCallWithWidths(
         registers->sp < 0x1f00u || registers->sp > 0x1fffu)
         return 0;
 
-    const Cart *cart = Lufia2PlainLoRomCart();
-    const uint32_t offset = ((pc >> 16) & 0x7fu) * 0x8000u + (pc & 0x7fffu);
     const unsigned length = long_call ? 4u : 3u;
-    if (!cart || cart->romSize < offset + length ||
-        cart->rom[offset] != opcode ||
-        cart->rom[offset + 1u] != (uint8_t)target ||
-        cart->rom[offset + 2u] != (uint8_t)(target >> 8) ||
-        (long_call && cart->rom[offset + 3u] != (uint8_t)(target >> 16)))
+    if (!Lufia2PlainLoRomCart() || !Lufia2NativeCallReaches(pc, target))
         return 0;
 
     BeginNativeOpcode(registers, pc);
@@ -66,8 +61,8 @@ int Lufia2DecompRunReturn(
         return 0;
     const uint16_t address = (uint16_t)pc;
     if (address >= 0x8000u) {
-        const uint32_t offset = ((pc >> 16) & 0x7fu) * 0x8000u + (address & 0x7fffu);
-        if (cart->romSize <= offset || cart->rom[offset] != opcode)
+        uint8_t known_opcode;
+        if (!Lufia2FindNativeOpcode(registers->mem, pc, &known_opcode) || known_opcode != opcode)
             return 0;
     } else {
         const CpuState *cpu = registers->mem;

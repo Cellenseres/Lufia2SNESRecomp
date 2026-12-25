@@ -1,4 +1,5 @@
 #include "battle_frame_render.h"
+#include "rom_code_guard.h"
 #include "battle_frame_upkeep.h"
 #include "battle_result_continuation.h"
 
@@ -59,7 +60,7 @@ bool Lufia2RunBattleSwirlFramePrefix(CpuState *cpu, uint32_t *pc,
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(setup[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(setup[index].operand >> (8u * (byte - 1u)))))
                 return false;
         timing->run_boundary(cpu, &registers, site, opcode, setup[index].cycles,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -79,7 +80,7 @@ bool Lufia2RunBattleSwirlFramePrefix(CpuState *cpu, uint32_t *pc,
     Interp816 registers = timing->make_registers(cpu, row_entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, row_entry, 0xbfu, 4u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\xed\x84\x80", 3u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\xed\x84\x80", 3u))
         return false;
     timing->run_boundary(cpu, &registers, row_entry, 0xbfu, 5u,
         steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -249,7 +250,7 @@ bool Lufia2ResumeBattleSwirlRows(const BattleFrameRenderHost *host, CpuState *cp
             Interp816 registers = timing->make_registers(cpu, *pc);
             unsigned offset;
             const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0xa5u, 2u, &offset);
-            if (!cart || cart->rom[offset + 1u] != 0x40u || BoundarySkipsInstruction(&registers))
+            if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x40u) || BoundarySkipsInstruction(&registers))
                 break;
             timing->run_boundary(cpu, &registers, *pc, 0xa5u, 3u, steps,
                 write_epoch, dynamic_epoch, host->run_wait_boundary);

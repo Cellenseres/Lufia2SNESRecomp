@@ -1,4 +1,5 @@
 #include "menu_presentation.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "native_rom_control.h"
@@ -268,8 +269,8 @@ static bool ResumeMenuSpriteMotion(const MenuPresentationHost *host, CpuState *c
         if (!cart || BoundarySkipsInstruction(&registers))
             return false;
         if (opcode == 0x22u &&
-            (cart->rom[offset + 1u] != 0x4bu || cart->rom[offset + 2u] != 0x8bu ||
-             cart->rom[offset + 3u] != 0x82u))
+            (Lufia2CodeByteDiffers(cart, offset + 1u, 0x4bu) || Lufia2CodeByteDiffers(cart, offset + 2u, 0x8bu) ||
+             Lufia2CodeByteDiffers(cart, offset + 3u, 0x82u)))
             return false;
         timing->run_accounted_span(cpu, &registers, pc, opcode, steps, cap, write_epoch,
             dynamic_epoch, poll ? host->poll_sprite_motion : NULL);

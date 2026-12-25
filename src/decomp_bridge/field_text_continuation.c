@@ -1,4 +1,5 @@
 #include "field_text_continuation.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "field_item_notice_frame.h"
@@ -32,7 +33,7 @@ int Lufia2RunDirectTextOpcode(Interp816 *registers, uint32_t site, uint8_t opcod
     case 0x809dd5u:
         return Lufia2DecompRunDirectCallWithWidths(registers, site, opcode, 0x809ddbu, false, true, false);
     case 0x809d3bu:
-        return Lufia2DecompRunIndirectControlOpcode(registers, site, opcode);
+        return Lufia2DecompRunIndirectControlOpcode(registers, site, opcode, 0xca14u);
     case 0x809e3fu:
     case 0x80b2fbu: case 0x80b326u:
     case 0x80a820u:
@@ -125,7 +126,7 @@ bool Lufia2RunDirectTextStep(CpuState *cpu, const DirectFieldTextStep *step,
             return false;
     }
     for (unsigned byte = 1u; byte < step->length; ++byte)
-        if (cart->rom[offset + byte] != (uint8_t)(step->operand >> (8u * (byte - 1u))))
+        if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(step->operand >> (8u * (byte - 1u)))))
             return false;
     const unsigned cycles = step->cycles +
         ((step->site == 0x809c7eu || step->site == 0x809c83u ||

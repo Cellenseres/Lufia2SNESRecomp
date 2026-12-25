@@ -6,6 +6,7 @@
 #include "native_opcode_fetch.h"
 #include "patches/native_patches.h"
 #include "src/lufia2_logo_wait.h"
+#include "rom_code_guard.h"
 
 static uint64_t s_logo_wait_pairs;
 
@@ -39,8 +40,8 @@ bool Lufia2ApplyLogoWaitBatch(CpuState *cpu, Interp816 *registers, long *steps,
         return false;
     const Cart *cart = g_snes->cart;
     if (!cart->rom || cart->romSize < 0x88u ||
-        cart->rom[0x84] != 0xa5u || cart->rom[0x85] != 0x6au ||
-        cart->rom[0x86] != 0xd0u || cart->rom[0x87] != 0xfcu)
+        Lufia2CodeByteDiffers(cart, 0x84, 0xa5u) || Lufia2CodeByteDiffers(cart, 0x85, 0x6au) ||
+        Lufia2CodeByteDiffers(cart, 0x86, 0xd0u) || Lufia2CodeByteDiffers(cart, 0x87, 0xfcu))
         return false;
     const uint64_t pair_master = 2ull * host->region_speed(0x808084u) +
         host->region_speed(0x6au) + 2ull * host->region_speed(0x808086u) + 6u;

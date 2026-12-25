@@ -6,6 +6,7 @@
 #include "native_rom_control.h"
 #include "native_span_bus.h"
 #include "render_timing_spans.h"
+#include "rom_code_guard.h"
 #include "sprite_render_spans.h"
 #include "sprite_piece_spans.h"
 #include "wram_port_spans.h"
@@ -73,7 +74,7 @@ static bool ResumeDirectBattleSpriteRefreshReturn(CpuState *cpu, uint32_t *pc, l
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte) {
-            if (cart->rom[offset + byte] != (uint8_t)((uint32_t)requests[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)((uint32_t)requests[index].operand >> (8u * (byte - 1u)))))
                 return false;
         }
         AdvanceSpriteBoundary(cpu, &request, pc, site, opcode, requests[index].cycles,

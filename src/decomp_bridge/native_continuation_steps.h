@@ -28,10 +28,11 @@ static inline bool ContinuationHookQuiet(uint32_t pc) {
 
 CONTINUATION_CORE bool ContinuationReady(const Continuation *run, uint16_t address,
     uint8_t opcode, uint32_t operand, unsigned length, unsigned cycles) {
-    const uint8_t *code = run->code + (address & 0x7fffu);
-    if (code[0] != opcode || (length > 1u && code[1] != (uint8_t)operand) ||
-        (length > 2u && code[2] != (uint8_t)(operand >> 8)) ||
-        (length > 3u && code[3] != (uint8_t)(operand >> 16)))
+    const unsigned offset = ((run->bank >> 16) & 0x7fu) * 0x8000u + (address & 0x7fffu);
+    if (Lufia2CodeByteDiffers(run->cart, offset, opcode) ||
+        (length > 1u && Lufia2CodeByteDiffers(run->cart, offset + 1u, (uint8_t)operand)) ||
+        (length > 2u && Lufia2CodeByteDiffers(run->cart, offset + 2u, (uint8_t)(operand >> 8))) ||
+        (length > 3u && Lufia2CodeByteDiffers(run->cart, offset + 3u, (uint8_t)(operand >> 16))))
         return false;
     return NativeSpanStepAllowed(&run->span, run->cpu, cycles, *lufia2_native_span_timing.deadline) &&
         (!run->span.instructions || ContinuationHookQuiet(run->bank | address));
@@ -468,9 +469,9 @@ CONTINUATION_CORE ContinuationResult ContinuationControl(Continuation *run, uint
     else if (opcode == 0x60u || opcode == 0x6bu)
         cycles = Lufia2DecompRunReturn(registers, pc, opcode, far, registers->mf, registers->xf);
     else if (opcode == 0x54u || opcode == 0x44u)
-        cycles = Lufia2DecompRunBlockMove(registers, pc, opcode);
+        cycles = Lufia2DecompRunBlockMove(registers, pc, opcode, operand);
     else
-        cycles = Lufia2DecompRunIndirectControlOpcode(registers, pc, opcode);
+        cycles = Lufia2DecompRunIndirectControlOpcode(registers, pc, opcode, operand);
     if (!cycles && run->caller_accounts)
         cycles = (int)ContinuationGeneralControl(run, address, opcode, operand, length);
     if (!cycles)

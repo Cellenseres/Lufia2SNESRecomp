@@ -2,11 +2,12 @@
 
 #include "native_span_support.h"
 #include "render_timing_spans.h"
+#include "rom_code_guard.h"
 
 static bool BattleOamCanReturn(const Interp816 *registers, const Cart *cart,
                                unsigned opcode_offset, uint64_t budget, unsigned cycles) {
     return budget >= cycles && registers->sp >= 0x1f00u && registers->sp <= 0x1ffdu &&
-        opcode_offset < cart->romSize && cart->rom[opcode_offset] == 0x60u;
+        opcode_offset < cart->romSize && !Lufia2CodeByteDiffers(cart, opcode_offset, 0x60u);
 }
 
 static int BattleOamReturn(Interp816 *registers, CpuState *cpu, uint32_t pc, int cycles,
@@ -30,7 +31,7 @@ static int RunBattleOamAdmit(Interp816 *registers, CpuState *cpu, uint32_t pc, u
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 16u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x5a\x89\xff\xf0\x74\xc9\x04\x90\x71\xa5\x58\x89\x03\xd0\x6b", 15u))
         return 0;
 
@@ -104,7 +105,7 @@ static int RunBattleOamPackShift(Interp816 *registers, CpuState *cpu, uint32_t p
     const unsigned length = shift ? 12u : 4u;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = shift ? "\x5b\x06\x5b\x0a\x0a\x09\x03\xc6\x59\x10\xf4" : "\x59\x10\xf4";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     long progress = 0;
@@ -160,7 +161,7 @@ static int RunBattleOamPackWrite(Interp816 *registers, CpuState *cpu, uint32_t p
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 10u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x00\x03\x05\x5b\x99\x00\x03\xfa\x7a", 9u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x00\x03\x05\x5b\x99\x00\x03\xfa\x7a", 9u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 3u, false);
@@ -211,7 +212,7 @@ static int RunBattleOamNext(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 20u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x20\x98\x18\x69\x04\x00\xa8\xe2\x20\xe6\x58\xa5\x5a\x3a\xf0\x03\x4c\x05\xb7", 19u))
         return 0;
 
@@ -292,7 +293,7 @@ static int RunBattleOamLowCopy(Interp816 *registers, CpuState *cpu, uint32_t pc,
     unsigned offset;
     const unsigned length = 2u + words * 6u;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x20u)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x20u))
         return 0;
 
     for (unsigned word = 0; word < words; ++word) {
@@ -300,7 +301,7 @@ static int RunBattleOamLowCopy(Interp816 *registers, CpuState *cpu, uint32_t pc,
         const uint32_t source = bank + registers->x + source_offset;
         const uint32_t destination = bank + 0x0100u + registers->y + word * 2u;
         const uint8_t signature[] = {0xbdu, (uint8_t)source_offset, 0u, 0x99u, (uint8_t)(word * 2u), 1u};
-        if (memcmp(cart->rom + offset + 2u + word * 6u, signature, sizeof(signature)) ||
+        if (Lufia2CodeDiffers(cart, offset + 2u + word * 6u, signature, sizeof(signature)) ||
             (!Lufia2DecompIsWramByte(source) && !Lufia2DecompIsLoRomDataByte(cart, source)) ||
             (!Lufia2DecompIsWramByte(source + 1u) && !Lufia2DecompIsLoRomDataByte(cart, source + 1u)) ||
             !Lufia2DecompIsWramByte(destination) || !Lufia2DecompIsWramByte(destination + 1u))
@@ -355,7 +356,7 @@ static int RunBattleOamCursors(Interp816 *registers, CpuState *cpu, uint32_t pc,
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = four_sprites ? "\x18\x69\x10\x00\x48\x4a\x4a\x4a\x4a\xa8\x8a\x18\x69\x14\x00\x48\xe2\x20" :
         "\x48\x4a\x4a\x4a\x4a\xa8\x8a\x18\x69\x05\x00\x48\xe2\x20";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 1u, false);
@@ -432,7 +433,7 @@ static int RunBattleOamPackFour(Interp816 *registers, CpuState *cpu, uint32_t pc
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 21u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x13\x00\x0a\x0a\x1d\x0e\x00\x0a\x0a\x1d\x09\x00\x0a\x0a\x1d\x04\x00\x99\xff\x02", 20u))
         return 0;
 
@@ -496,7 +497,7 @@ static int RunBattleOamPackFourTail(Interp816 *registers, CpuState *cpu, uint32_
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 16u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x7a\xa5\x58\x18\x69\x04\x85\x58\xa5\x5a\x38\xe9\x04\xd0\x86", 15u))
         return 0;
 
@@ -573,7 +574,7 @@ static int RunBattleOamAttributeSource(Interp816 *registers, CpuState *cpu, uint
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 17u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x04\x00\x29\x03\x85\x5b\xa5\x58\x29\x03\x85\x59\xa9\xfc\x80\x08", 16u))
         return 0;
 

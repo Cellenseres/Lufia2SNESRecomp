@@ -1,4 +1,5 @@
 #include "battle_queue_transfer.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include <string.h>
@@ -28,7 +29,7 @@ bool Lufia2RunBattleQueueSearch(bool (*owns_hook)(uint32_t, InterpPreOpcodeHook)
     Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
     for (unsigned index = 0u; index < sizeof timing / sizeof timing[0]; ++index) {
         const unsigned position = timing[index].offset;
@@ -86,7 +87,7 @@ bool Lufia2RunBattleFirstUpload(CpuState *cpu, uint32_t *pc, long *steps,
     Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
     for (unsigned position = 0u; position < sizeof signature; position += 3u) {
         const uint32_t site = entry + position;

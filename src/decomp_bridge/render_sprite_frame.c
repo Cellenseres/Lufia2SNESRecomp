@@ -1,6 +1,7 @@
 #include "render_timing_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunBattleSpriteEdges(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                           uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
@@ -13,7 +14,7 @@ int Lufia2DecompRunBattleSpriteEdges(Interp816 *registers, CpuState *cpu, uint32
         return 0;
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, begin ? 2u : 1u, &offset);
-    if (!cart || (begin && cart->rom[offset + 1u] != 0x72u))
+    if (!cart || (begin && Lufia2CodeByteDiffers(cart, offset + 1u, 0x72u)))
         return 0;
 
     Lufia2SpanFetch(registers, pc, begin ? 2u : 1u, false);
@@ -44,7 +45,7 @@ int Lufia2DecompRunBattleSpriteFrameBegin(Interp816 *registers, CpuState *cpu, u
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 10u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\xa9\x7e\x48\xab\x64\x58\xa0\x00\x00", 9u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\xa9\x7e\x48\xab\x64\x58\xa0\x00\x00", 9u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 1u, false);
@@ -128,14 +129,13 @@ int Lufia2DecompRunBattleSpriteGroup(Interp816 *registers, CpuState *cpu, uint32
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 19u, &offset);
     if (!cart)
         return 0;
-    const uint8_t *const body = cart->rom + offset;
     const uint8_t expected[] = {
         (uint8_t)group->enabled, (uint8_t)(group->enabled >> 8), 0xf0, 0x0e,
         0xa5, 0x58, 0x8d, (uint8_t)group->first_sprite, (uint8_t)(group->first_sprite >> 8),
         group->load_source ? 0xae : 0xa2, (uint8_t)group->source, (uint8_t)(group->source >> 8),
         0xad, (uint8_t)group->count, (uint8_t)(group->count >> 8), 0x20, 0x05, 0xb7,
     };
-    if (memcmp(body + 1u, expected, sizeof(expected)))
+    if (Lufia2CodeDiffers(cart, offset + 1u, expected, sizeof(expected)))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 3u, false);
@@ -206,7 +206,7 @@ int Lufia2DecompRunBattleSpriteOverlayGroup(Interp816 *registers, CpuState *cpu,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 17u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\xd3\x15\xf0\x0f\xa5\x58\x85\x5f\xa2\x56\x49\xad\xd6\x15\xf0\x03", 16u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\xd3\x15\xf0\x0f\xa5\x58\x85\x5f\xa2\x56\x49\xad\xd6\x15\xf0\x03", 16u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 3u, false);
@@ -272,7 +272,7 @@ int Lufia2DecompRunBattleSpriteFrameExit(Interp816 *registers, CpuState *cpu, ui
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, record_ready ? 4u : 1u, &offset);
-    if (!cart || (record_ready && memcmp(cart->rom + offset + 1u, "\x40\x85\x72", 3u)))
+    if (!cart || (record_ready && Lufia2CodeDiffers(cart, offset + 1u, "\x40\x85\x72", 3u)))
         return 0;
 
     if (record_ready) {

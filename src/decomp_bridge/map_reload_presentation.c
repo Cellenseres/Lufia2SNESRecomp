@@ -1,4 +1,5 @@
 #include "map_reload_presentation.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "direct_continuation_runtime.h"
@@ -283,11 +284,12 @@ static bool ReloadOamShapeCallMatches(Interp816 *registers, uint32_t site, uint8
     const unsigned table = 0x83a48au - 0x83a461u;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, site, opcode, table + 8u, &offset);
     static const uint16_t targets[] = {0xa4a2u, 0xa4bfu, 0xa501u, 0xa534u};
-    if (!cart || cart->rom[offset + 1u] != 0x8au || cart->rom[offset + 2u] != 0xa4u)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x8au) || Lufia2CodeByteDiffers(cart, offset + 2u, 0xa4u))
         return false;
     const unsigned pointer = offset + table + registers->x;
-    const uint16_t target = cart->rom[pointer] | (uint16_t)cart->rom[pointer + 1u] << 8;
-    return target == targets[registers->x / 2u];
+    const uint16_t target = targets[registers->x / 2u];
+    return !Lufia2CodeByteDiffers(cart, pointer, (uint8_t)target) &&
+        !Lufia2CodeByteDiffers(cart, pointer + 1u, target >> 8);
 }
 
 bool Lufia2ResumeDirectReloadTilemap(CpuState *cpu, uint32_t *pc, long *steps,

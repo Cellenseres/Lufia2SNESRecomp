@@ -1,4 +1,5 @@
 #include "field_screen_continuation.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "field_item_notice_frame.h"
@@ -174,8 +175,8 @@ static DirectFieldCallFlow RunDirectFieldBrightness(const FieldScreenHost *host,
     Interp816 registers = timing->make_registers(cpu, call);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, call, 0x22u, 4u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x00u ||
-        cart->rom[offset + 2u] != 0x80u || cart->rom[offset + 3u] != 0x84u)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x00u) ||
+        Lufia2CodeByteDiffers(cart, offset + 2u, 0x80u) || Lufia2CodeByteDiffers(cart, offset + 3u, 0x84u))
         return DIRECT_FIELD_CALL_DECLINED;
 
     const uint16_t stack = cpu->S;

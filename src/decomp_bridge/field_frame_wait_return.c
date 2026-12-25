@@ -1,4 +1,5 @@
 #include "field_frame_wait_return.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "battle_effect_routes.h"
@@ -27,7 +28,7 @@ static bool RunWorldWaitLoop(const FieldFrameWaitHost *host, CpuState *cpu, uint
     Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, site);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x80u, 2u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0xbbu)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0xbbu))
         return false;
     lufia2_direct_continuation_runtime.run_boundary(cpu, &registers, site, 0x80u, 3u,
         steps, write_epoch, dynamic_epoch, Lufia2DecompRunFrameRegisterBoundary);
@@ -78,7 +79,7 @@ bool Lufia2RunCaveFrameTail(FieldFrameWaitChild swirl, CpuState *cpu, uint32_t *
     unsigned rom_offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry,
         signature[0], sizeof signature, &rom_offset);
-    if (!cart || memcmp(cart->rom + rom_offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, rom_offset, signature, sizeof signature))
         return false;
 
     for (unsigned index = 0; index < sizeof tail / sizeof tail[0]; ++index) {

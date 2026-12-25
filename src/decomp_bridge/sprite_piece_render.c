@@ -1,3 +1,4 @@
+#include "rom_code_guard.h"
 #include "sprite_piece_spans.h"
 
 #include "native_span_support.h"
@@ -19,7 +20,7 @@ int Lufia2DecompRunSpritePieceTile(Interp816 *registers, CpuState *cpu,
 
     unsigned rom_offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 16u, &rom_offset);
-    if (!cart || memcmp(cart->rom + rom_offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, rom_offset + 1u,
         "\x20\xb7\x5d\xc8\xc8\x5a\xa4\x5a\x99\x00\x01\xc8\xc8\x84\x5a", 15u))
         return 0;
 
@@ -100,7 +101,7 @@ int Lufia2DecompRunSpritePieceHighWord(Interp816 *registers, CpuState *cpu,
 
     unsigned rom_offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 20u, &rom_offset);
-    if (!cart || memcmp(cart->rom + rom_offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, rom_offset + 1u,
         "\x20\xa5\x54\x4a\x4a\x4a\x29\xfe\x00\x18\x69\x00\x02\xa8\xb9\x00\x01\x85\x63", 19u))
         return 0;
 
@@ -165,7 +166,7 @@ static int SpritePieceEdge(Interp816 *registers, CpuState *cpu,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 16u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x54\x29\x0f\x00\x1a\x85\x65\xe2\x20\xa5\x59\x29\x80\xd0\x10", 15u))
         return 0;
 
@@ -229,7 +230,7 @@ static int SpritePieceCarry(Interp816 *registers, CpuState *cpu,
     const char *signature = negative_offset ?
         "\x59\x49\xff\x1a\x18\x7d\x88\x13\xbd\xb8\x13\x69\x00\x18\x69\xff" :
         "\x88\x13\x38\xe5\x59\xbd\xb8\x13\xe9\x00\x18\x69\xff\x80\x11";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     const uint64_t initial_epoch = dynamic_epoch;
@@ -331,7 +332,7 @@ static int SpritePiecePack(Interp816 *registers, CpuState *cpu,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 10u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x20\x2a\x29\x01\x00\x05\x56\x18\x6a", 9u))
         return 0;
 
@@ -382,7 +383,7 @@ static int SpritePieceCommit(Interp816 *registers, CpuState *cpu,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 9u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x63\x99\x00\x01\xe6\x54\xe6\x54", 8u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x63\x99\x00\x01\xe6\x54\xe6\x54", 8u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 2u, false);
@@ -423,13 +424,13 @@ static int SpritePieceNext(Interp816 *registers, CpuState *cpu,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 12u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x20\x7a\xb7\x5d\xc9\xff\xf0\x03\x4c\x3b\x8c", 11u))
         return 0;
 
     const bool can_return = room >= 6 && registers->sp <= 0x1ffbu &&
         BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) >= 25u &&
-        offset + 12u < cart->romSize && cart->rom[offset + 12u] == 0x60u;
+        offset + 12u < cart->romSize && !Lufia2CodeByteDiffers(cart, offset + 12u, 0x60u);
 
     const uint32_t pointer = cpu->ram[0x5du] |
         ((uint32_t)cpu->ram[0x5eu] << 8) | ((uint32_t)cpu->ram[0x5fu] << 16);

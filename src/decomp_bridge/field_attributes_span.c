@@ -1,6 +1,7 @@
 #include "field_graphics_spans.h"
 
 #include "field_attribute_spans.h"
+#include "rom_code_guard.h"
 
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -842,10 +843,10 @@ static int Lufia2DecompRunFieldAttributeFrameSpan(Interp816 *registers, CpuState
         return 0;
     const unsigned first = offset - delta;
     if (start_pc == 0x80ed9cu &&
-        (cart->romSize < first + 9u || memcmp(cart->rom + first, "\x48\xda\x5a\x8b\x08\xe2\x20\xc2\x10", 9u)))
+        (cart->romSize < first + 9u || Lufia2CodeDiffers(cart, first, "\x48\xda\x5a\x8b\x08\xe2\x20\xc2\x10", 9u)))
         return 0;
     else if (start_pc == 0x80eee5u &&
-             (cart->romSize < first + 6u || memcmp(cart->rom + first, "\x28\xab\x7a\xfa\x68\x6b", 6u)))
+             (cart->romSize < first + 6u || Lufia2CodeDiffers(cart, first, "\x28\xab\x7a\xfa\x68\x6b", 6u)))
         return 0;
     NativeSpanState span = {BufferSpanCycleBudget(cpu, *deadline), step_budget, 0, 0, 0, 0};
     switch (pc) {

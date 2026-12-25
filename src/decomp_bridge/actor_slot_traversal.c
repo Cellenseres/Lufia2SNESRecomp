@@ -1,4 +1,5 @@
 #include "actor_slot_traversal.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "boundary_opcode.h"
@@ -21,7 +22,7 @@ static void RunDirectActorSlotChildWidths(CpuState *cpu, uint32_t *pc, long *ste
     Interp816 registers = timing->make_registers(cpu, site);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0xe2u, 2u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x30u)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x30u))
         return;
     timing->run_boundary(cpu, &registers, site, 0xe2u, 3u,
         steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -81,7 +82,7 @@ static bool RunDirectActorSlotPhase(CpuState *cpu, uint32_t *pc, long *steps,
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(selection[i].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(selection[i].operand >> (8u * (byte - 1u)))))
                 return false;
 
         const bool taken = (opcode == 0xd0u && !registers.z) || (opcode == 0xf0u && registers.z);
@@ -103,7 +104,7 @@ static bool RunDirectActorSlotBranch(CpuState *cpu, uint32_t *pc, long *steps, l
     Interp816 registers = timing->make_registers(cpu, *pc);
     unsigned rom_offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0x80u, 2u, &rom_offset);
-    if (!cart || cart->rom[rom_offset + 1u] != 0x0eu)
+    if (!cart || Lufia2CodeByteDiffers(cart, rom_offset + 1u, 0x0eu))
         return false;
     timing->run_boundary(cpu, &registers, *pc, 0x80u, 3u,
         steps, write_epoch, dynamic_epoch, Lufia2DecompRunActorSlotCall);

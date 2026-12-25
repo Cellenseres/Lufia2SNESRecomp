@@ -1,6 +1,7 @@
 #include "battle_effect_commands.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 static void Lufia2MessageTickSyncProgress(CpuState *cpu, uint64_t *dynamic_epoch, uint64_t *write_epoch) {
     // Interrupt-owned loops flush only at the bridge threshold or exit.
@@ -50,7 +51,7 @@ int Lufia2DecompRunBattleMessageTick(Interp816 *registers, CpuState *cpu, uint32
     unsigned offset;
     if (keep) {
         const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 7u, &offset);
-        if (!cart || memcmp(cart->rom + offset + 1u, "\x20\xa9\x01\x8d\x28\x1b", 6u))
+        if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x20\xa9\x01\x8d\x28\x1b", 6u))
             return 0;
         Lufia2SpanFetch(registers, pc, 2u, probe_first);
         registers->mf = true;
@@ -69,7 +70,7 @@ int Lufia2DecompRunBattleMessageTick(Interp816 *registers, CpuState *cpu, uint32
     }
     if (expire) {
         const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 30u, &offset);
-        if (!cart || memcmp(cart->rom + offset + 1u,
+        if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
             "\xff\xff\x8d\x58\x12\xa9\xff\xff\x8d\x5a\x12\xa9\xff\xff\x8d\x5c\x12"
             "\xe2\x20\xa9\x04\x14\xdb\x9c\x68\x12\x9c\x27\x1b", 29u))
             return 0;
@@ -117,7 +118,7 @@ int Lufia2DecompRunBattleMessageTick(Interp816 *registers, CpuState *cpu, uint32
     static const uint8_t signature[] = {0xc2,0x20,0xad,0x64,0x12,0xf0,0x24,0xce,0x64,0x12,0xd0,0x1f};
     const unsigned first = begin ? 0u : load ? 2u : 7u;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, sizeof(signature) - first, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature + first, sizeof(signature) - first))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature + first, sizeof(signature) - first))
         return 0;
     unsigned cycles = 0;
     long instructions = 0, progress = 0;

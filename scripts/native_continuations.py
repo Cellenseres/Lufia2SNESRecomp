@@ -340,6 +340,21 @@ class Emitter:
             lines.append("    },")
         return lines + ["};", ""]
 
+    def call_table(self):
+        lines = ["const NativeCall lufia2_native_calls[] = {"]
+        for pc in sorted({address for address, _, _ in self.code.states}):
+            opcode = self.code.rom.byte(pc)
+            if opcode in (0x20, 0x22):
+                operand = self.code.decode(pc, 0, 0)[2]
+                target = (pc & 0xff0000) | operand if opcode == 0x20 else operand
+                lines.append(f"    {{0x{pc:06x}u, 0x{target:06x}u}},")
+        return lines + [
+            "};",
+            "",
+            "const size_t lufia2_native_call_count = sizeof lufia2_native_calls / sizeof lufia2_native_calls[0];",
+            "",
+        ]
+
     def generate(self):
         regions = list(self.regions())
         bodies = [self.region(members) for members in regions]
@@ -361,6 +376,7 @@ class Emitter:
             "",
         ]
         lines += self.dispatch_table()
+        lines += self.call_table()
         return "\n".join(lines)
 
 

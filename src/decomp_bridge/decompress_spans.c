@@ -1,6 +1,7 @@
 #include "field_memory_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 bool Lufia2DecompIsDecompressSourceByte(const Cart *cart, uint32_t address) {
     if (Lufia2DecompIsWramByte(address)) return true;
@@ -31,7 +32,7 @@ static int Lufia2DecompRunDecompressTail(Interp816 *registers, CpuState *cpu,
     const unsigned delta = pc - first_pc;
     if (!cart || offset < delta) return 0;
     const unsigned first = offset - delta;
-    if (cart->romSize < first + 4u || memcmp(cart->rom + first,
+    if (cart->romSize < first + 4u || Lufia2CodeDiffers(cart, first,
         symbol ? "\xb7\x5d\x30\x42" : "\x06\x65\x90\xcc", 4u))
         return 0;
     const bool wide = !registers->mf;
@@ -134,32 +135,32 @@ static int Lufia2DecompRunDecompressLiteral(Interp816 *registers, CpuState *cpu,
         return 0;
     switch (first_pc) {
     case 0x808ef4u:
-        if (memcmp(cart->rom + first, "\x85\x65\xa9\x08\x85\x66", 6u))
+        if (Lufia2CodeDiffers(cart, first, "\x85\x65\xa9\x08\x85\x66", 6u))
             return 0;
         break;
     case 0x808efeu:
-        if (memcmp(cart->rom + first,
+        if (Lufia2CodeDiffers(cart, first,
                    "\x9d\x00\x00\xe8\xe4\x63\xf0\x1b\xc8\xd0\xf1\xa0\x00\x80\xe6\x5f\x80\xea", 18u))
             return 0;
         break;
     case 0x808f10u:
-        if (memcmp(cart->rom + first, "\x9d\x00\x00\xe8", 4u))
+        if (Lufia2CodeDiffers(cart, first, "\x9d\x00\x00\xe8", 4u))
             return 0;
         break;
     case 0x808f14u:
-        if (memcmp(cart->rom + first, "\xe4\x63\xf0\x09\xc8\xf0\x10\xc6\x66\xd0\xdb\x80\xce", 13u))
+        if (Lufia2CodeDiffers(cart, first, "\xe4\x63\xf0\x09\xc8\xf0\x10\xc6\x66\xd0\xdb\x80\xce", 13u))
             return 0;
         break;
     case 0x808f21u:
-        if (memcmp(cart->rom + first, "\xab\x28\x6b", 3u))
+        if (Lufia2CodeDiffers(cart, first, "\xab\x28\x6b", 3u))
             return 0;
         break;
     case 0x808f24u:
-        if (memcmp(cart->rom + first, "\xa0\x00\x80\xe6\x5f\x80\xc9", 7u))
+        if (Lufia2CodeDiffers(cart, first, "\xa0\x00\x80\xe6\x5f\x80\xc9", 7u))
             return 0;
         break;
     case 0x808f2bu:
-        if (memcmp(cart->rom + first, "\xa0\x00\x80\xe6\x5f\x80\xe9", 7u))
+        if (Lufia2CodeDiffers(cart, first, "\xa0\x00\x80\xe6\x5f\x80\xe9", 7u))
             return 0;
         break;
     default: return 0;
@@ -492,12 +493,12 @@ static int Lufia2DecompRunDecompressReference(Interp816 *registers, CpuState *cp
     const unsigned first = offset - delta;
     const uint8_t work_bank = alias ? 0x7fu : 0x7eu;
     if (cart->romSize < first + 79u ||
-        memcmp(cart->rom + first,
+        Lufia2CodeDiffers(cart, first,
                "\xc8\xf0\xeb\xeb\xb7\x5d\x29\x0f\xf0\x21\x1a\x85\x56\xb7\x5d\xc2\x20\x4a\x4a\x4a\x4a\x09\x00"
                "\xf0\x86\x5a\x5a\x9b\x18\x65\x5a\xaa\xa5\x56\x54",
                35u) ||
-        cart->rom[first + 35u] != work_bank || cart->rom[first + 36u] != work_bank ||
-        memcmp(cart->rom + first + 37u,
+        Lufia2CodeByteDiffers(cart, first + 35u, work_bank) || Lufia2CodeByteDiffers(cart, first + 36u, work_bank) ||
+        Lufia2CodeDiffers(cart, first + 37u,
                "\xbb\x7a\xe2\x20\x80\xa5\xb7\x5d\xda\xaa\xc8\xf0\xc3\xb7\x5d\x85\x5b\x29\x3f\x1a\x1a\x85\x56"
                "\xc2\x20\x8a\x4a\x4a\x4a\x4a\x09\x00\xf0\x06\x5a\x2a\x06\x5a\x2a\xfa\x80\xc9",
                42u))

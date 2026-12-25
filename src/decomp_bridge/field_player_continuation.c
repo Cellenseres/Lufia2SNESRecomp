@@ -1,4 +1,5 @@
 #include "field_player_continuation.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "field_item_notice_frame.h"
@@ -52,7 +53,7 @@ static bool RunDirectPlayerCellTail(CpuState *cpu, uint32_t *pc, long *steps,
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(cell[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(cell[index].operand >> (8u * (byte - 1u)))))
                 return false;
         lufia2_direct_continuation_runtime.run_boundary(cpu, &registers, site, cell[index].opcode, cell[index].cycles,
             steps, write_epoch, dynamic_epoch, RunDirectPlayerCellTailOpcode);
@@ -232,7 +233,7 @@ static bool RunDirectPlayerCellDirection(CpuState *cpu, uint32_t *pc, long *step
         unsigned offset;
         const uint8_t opcode = direction[index].opcode;
         const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
-        if (!cart || cart->rom[offset + 1u] != direction[index].operand)
+        if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, direction[index].operand))
             return false;
         const unsigned clocks = direction[index].cycles + (opcode == 0xd0u && !cpu->_flag_Z);
         lufia2_direct_continuation_runtime.run_boundary(cpu, &registers, site, opcode, clocks,
@@ -399,7 +400,7 @@ static bool RunDirectPlayerFacingCellProbe(CpuState *cpu, uint32_t *pc, long *st
     Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, site);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0xadu, 3u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x92u || cart->rom[offset + 2u] != 0x06u)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x92u) || Lufia2CodeByteDiffers(cart, offset + 2u, 0x06u))
         return false;
     lufia2_direct_continuation_runtime.run_boundary(cpu, &registers, site, 0xadu, 4u, steps, write_epoch, dynamic_epoch,
         Lufia2DecompRunNativeRomControl);

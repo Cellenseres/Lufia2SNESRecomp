@@ -6,6 +6,7 @@
 #include "native_rom_control.h"
 #include "native_span_bus.h"
 #include "render_timing_spans.h"
+#include "rom_code_guard.h"
 #include "sprite_render_spans.h"
 #include "sprite_piece_spans.h"
 #include "wram_port_spans.h"
@@ -32,7 +33,7 @@ static bool ResumeDirectBattleSpriteMode(CpuState *cpu, uint32_t *pc, long *step
     Interp816 registers = DirectFieldRegisters(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
     unsigned position = 0u;
     for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
@@ -209,8 +210,8 @@ bool Lufia2ResumeBattleSpriteRecords(CpuState *cpu, uint32_t *pc, long *steps,
     Interp816 registers = DirectFieldRegisters(cpu, site);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x22u, 4u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x4bu ||
-        cart->rom[offset + 2u] != 0x8bu || cart->rom[offset + 3u] != 0x85u)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x4bu) ||
+        Lufia2CodeByteDiffers(cart, offset + 2u, 0x8bu) || Lufia2CodeByteDiffers(cart, offset + 3u, 0x85u))
         return false;
     AdvanceSpriteBoundary(cpu, &registers, pc, site, 0x22u, 8u, steps, write_epoch, dynamic_epoch,
         RunDirectBattleSpriteRecordsCall);
@@ -243,8 +244,8 @@ bool Lufia2ResumeBattleSpriteRecords(CpuState *cpu, uint32_t *pc, long *steps,
         return false;
     unsigned single_offset;
     const Cart *single_cart = Lufia2DecompPlainRomOpcode(&single_registers, single, 0x22u, 4u, &single_offset);
-    if (!single_cart || single_cart->rom[single_offset + 1u] != 0xc0u ||
-        single_cart->rom[single_offset + 2u] != 0x8bu || single_cart->rom[single_offset + 3u] != 0x85u)
+    if (!single_cart || Lufia2CodeByteDiffers(single_cart, single_offset + 1u, 0xc0u) ||
+        Lufia2CodeByteDiffers(single_cart, single_offset + 2u, 0x8bu) || Lufia2CodeByteDiffers(single_cart, single_offset + 3u, 0x85u))
         return false;
     AdvanceSpriteBoundary(cpu, &single_registers, pc, single, 0x22u, 8u, steps, write_epoch, dynamic_epoch,
         RunDirectBattleSpriteSingleCall);
@@ -420,7 +421,7 @@ bool Lufia2ResumeBattleSpriteRebuild(CpuState *cpu, uint32_t *pc, long *steps,
                 return false;
         }
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(rebuild[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(rebuild[index].operand >> (8u * (byte - 1u)))))
                 return false;
         AdvanceSpriteBoundary(cpu, &registers, pc, site, rebuild[index].opcode, rebuild[index].cycles,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -433,8 +434,8 @@ bool Lufia2ResumeBattleSpriteRebuild(CpuState *cpu, uint32_t *pc, long *steps,
     Interp816 registers = DirectFieldRegisters(cpu, call);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, call, 0x22u, 4u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x2fu ||
-        cart->rom[offset + 2u] != 0x8au || cart->rom[offset + 3u] != 0x85u)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x2fu) ||
+        Lufia2CodeByteDiffers(cart, offset + 2u, 0x8au) || Lufia2CodeByteDiffers(cart, offset + 3u, 0x85u))
         return false;
     AdvanceSpriteBoundary(cpu, &registers, pc, call, 0x22u, 8u, steps, write_epoch, dynamic_epoch,
         RunDirectBattleSpriteRebuildCall);

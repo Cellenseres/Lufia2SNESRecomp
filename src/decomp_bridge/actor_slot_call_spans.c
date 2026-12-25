@@ -1,3 +1,4 @@
+#include "rom_code_guard.h"
 #include "session_actor_runtime.h"
 
 #include "lufia2/actor.h"
@@ -57,9 +58,9 @@ int Lufia2DecompRunActorSlotCall(
     const Cart *cart = g_snes->cart;
     const uint32_t offset = 0x18000u + (pc & 0x7fffu);
     if (!cart->rom || cart->romSize < offset + fetched ||
-        cart->rom[offset] != opcode ||
-        (fetched >= 2u && cart->rom[offset + 1u] != (uint8_t)target) ||
-        (fetched == 3u && cart->rom[offset + 2u] != (uint8_t)(target >> 8)) ||
+        Lufia2CodeByteDiffers(cart, offset, opcode) ||
+        (fetched >= 2u && Lufia2CodeByteDiffers(cart, offset + 1u, (uint8_t)target)) ||
+        (fetched == 3u && Lufia2CodeByteDiffers(cart, offset + 2u, (uint8_t)(target >> 8))) ||
         (expected != 0x20u &&
          (cart->superfx || cart->cx4 || cart->dsp1 || cart->sdd1 || cart->sa1)))
         return 0;

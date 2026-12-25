@@ -1,6 +1,7 @@
 #include "menu_control_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 static int MenuDecimalDivisor(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                  uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
@@ -13,7 +14,7 @@ static int MenuDecimalDivisor(Interp816 *registers, CpuState *cpu, uint32_t pc, 
 
     unsigned rom_offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 22u, &rom_offset);
-    if (!cart || memcmp(cart->rom + rom_offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, rom_offset + 1u,
         "\x57\x8a\x80\x85\x60\xbf\x58\x8a\x80\x85\x61"
         "\xbf\x59\x8a\x80\x85\x62\x5a\xa0\x30\x00", 21u) ||
         !Lufia2DecompIsLoRomDataByte(cart, 0x808a59u + registers->x))
@@ -60,7 +61,7 @@ static int MenuDecimalSubtract(Interp816 *registers, CpuState *cpu, uint32_t pc,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 26u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x20\xad\x70\x05\x38\xe5\x60\x8d\x70\x05\xe2\x20\xad\x72\x05"
         "\xe5\x62\x90\x06\x8d\x72\x05\xc8\x80\xe6", 25u))
         return 0;
@@ -153,7 +154,7 @@ static int MenuDecimalPlace(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 27u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x20\xad\x70\x05\x18\x65\x60\x8d\x70\x05\xe2\x20\x98\x7a"
         "\x99\x67\x05\xe8\xe8\xe8\xc8\xc0\x07\x00\xd0\xb5", 26u))
         return 0;
@@ -239,12 +240,12 @@ static int MenuDecimalLast(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 10u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x70\x05\x18\x69\x30\x8d\x6e\x05\x7a", 9u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x70\x05\x18\x69\x30\x8d\x6e\x05\x7a", 9u))
         return 0;
 
     const bool return_now = room >= 6 && registers->sp <= 0x1ffbu &&
         BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) >= 23u &&
-        offset + 10u < cart->romSize && cart->rom[offset + 10u] == 0x60u;
+        offset + 10u < cart->romSize && !Lufia2CodeByteDiffers(cart, offset + 10u, 0x60u);
     const uint32_t bank = (uint32_t)registers->db << 16;
     Lufia2SpanFetch(registers, pc, 3u, false);
     const uint8_t remainder = registers->read(registers->mem, bank | 0x0570u);
@@ -294,7 +295,7 @@ static int RunMenuDigitsSelectFormat(Interp816 *registers, CpuState *cpu, uint32
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 8u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\xad\x7b\x05\x29\x08\xf0\x26", 7u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\xad\x7b\x05\x29\x08\xf0\x26", 7u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 1u, false);
@@ -335,7 +336,7 @@ static int RunMenuDigitsSelectTable(Interp816 *registers, CpuState *cpu, uint32_
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 28u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x00\x00\xa2\x00\x00\xad\x72\x05\xd0\x11"
         "\xa0\x03\x00\xa2\x09\x00\xad\x71\x05\xd0\x06"
         "\xa0\x05\x00\xa2\x0f\x00", 27u))
@@ -394,7 +395,7 @@ static int RunMenuDigitsBufferBoundary(Interp816 *registers, CpuState *cpu, uint
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, opening ? 6u : 1u, &offset);
-    if (!cart || (opening && memcmp(cart->rom + offset + 1u, "\xa0\x07\x00\xa9\x30", 5u)))
+    if (!cart || (opening && Lufia2CodeDiffers(cart, offset + 1u, "\xa0\x07\x00\xa9\x30", 5u)))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 1u, false);
@@ -442,10 +443,8 @@ static int RunMenuNumberCall(Interp816 *registers, CpuState *cpu, uint32_t pc, u
     const uint16_t target = save_index ? 0x8c6cu : pc == 0x808949u ? 0x89aau : 0x8bcau;
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, save_index ? 4u : 3u, &offset);
-    if (!cart)
-        return 0;
-    const uint8_t *call = cart->rom + offset + save_index;
-    if (call[0] != 0x20u || call[1] != (uint8_t)target || call[2] != target >> 8)
+    const uint8_t call[] = {0x20u, (uint8_t)target, (uint8_t)(target >> 8)};
+    if (!cart || Lufia2CodeDiffers(cart, offset + save_index, call, sizeof call))
         return 0;
 
     bool saved_progress = false;
@@ -487,7 +486,7 @@ static int RunMenuNumberFlags(Interp816 *registers, CpuState *cpu, uint32_t pc, 
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = prepare_sign ? "\x55\xad\x7b\x05\x29\x04\xf0\x1a" :
                                            "\x7b\x05\x89\x02\xd0\x15";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     long progress = 0;
@@ -547,7 +546,7 @@ static int RunMenuNumberStream(Interp816 *registers, CpuState *cpu, uint32_t pc,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 21u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x5d\x8d\x7b\x05\xc8\xb7\x5d\x85\x54\xc8\xc2\x20\xb7\x5d\x85\x56\xc8\xc8\xe2\x20", 20u))
         return 0;
 
@@ -623,7 +622,7 @@ static int RunMenuNumberFormatBranch(Interp816 *registers, CpuState *cpu, uint32
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 9u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x7b\x05\x29\x03\xc9\x01\xd0\x16", 8u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x7b\x05\x29\x03\xc9\x01\xd0\x16", 8u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 3u, false);
@@ -659,7 +658,7 @@ static int RunMenuNumberRelative(Interp816 *registers, CpuState *cpu, uint32_t p
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 22u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x20\xb2\x56\x85\x56\xe2\x20\xb7\x5d\x18\x65\x56\x85\x56\xa5\x57\x69\x00\x85\x57\xc8", 21u))
         return 0;
 
@@ -772,7 +771,7 @@ static int RunMenuNumberSigned(Interp816 *registers, CpuState *cpu, uint32_t pc,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 26u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x72\x05\x10\x15\x9c\x72\x05\xc2\x20\xad\x70\x05\x49\xff\xff\x1a\x8d\x70\x05\xe2\x20\xa9\xff\x85\x55", 25u))
         return 0;
 
@@ -856,7 +855,7 @@ static int RunMenuNumberResume(Interp816 *registers, CpuState *cpu, uint32_t pc,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 4u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x82\x03\xff", 3u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x82\x03\xff", 3u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 1u, false);
@@ -940,7 +939,7 @@ int Lufia2DecompRunMenuNumberRead(Interp816 *registers, CpuState *cpu, uint32_t 
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 11u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\xb1\x56\x99\x70\x05\xc8\xeb\x0a\x90\xf5", 10u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\xb1\x56\x99\x70\x05\xc8\xeb\x0a\x90\xf5", 10u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 1u, false);
@@ -995,8 +994,8 @@ int Lufia2DecompRunMenuDecimalTrim(Interp816 *registers, CpuState *cpu, uint32_t
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, initialize ? 21u : 18u, &offset);
-    if (!cart || (initialize && memcmp(cart->rom + offset + 1u, "\x00\x00\xb9", 3u)) ||
-        memcmp(cart->rom + offset + (initialize ? 4u : 1u),
+    if (!cart || (initialize && Lufia2CodeDiffers(cart, offset + 1u, "\x00\x00\xb9", 3u)) ||
+        Lufia2CodeDiffers(cart, offset + (initialize ? 4u : 1u),
         "\x67\x05\xc9\x30\xd0\x0b\xa9\x20\x99\x67\x05\xc8\xc0\x07\x00\xd0\xee", 17u))
         return 0;
 
@@ -1083,13 +1082,13 @@ int Lufia2DecompRunMenuNumberSign(Interp816 *registers, CpuState *cpu, uint32_t 
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = fill ? "\x03\x00\xf0\x08\xa9\xff\x99\x70\x05\xc8\x80\xf3" :
                                    "\x7b\x05\x29\x04\xf0\x10\xeb\x10\x0d";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     const unsigned return_offset = offset + (0x808c9du - pc);
     const bool return_now = room >= 6 && registers->sp >= 0x1f00u && registers->sp <= 0x1ffdu &&
         BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) >= (fill ? 12u : 20u) &&
-        return_offset < cart->romSize && cart->rom[return_offset] == 0x60u;
+        return_offset < cart->romSize && !Lufia2CodeByteDiffers(cart, return_offset, 0x60u);
 
     if (!fill) {
         Lufia2SpanFetch(registers, pc, 3u, false);
@@ -1181,7 +1180,7 @@ static int RunMenuDecimalMinus(Interp816 *registers, CpuState *cpu, uint32_t pc,
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = check_sign ? "\x55\xf0\x12\xa0\x07\x00" :
         search ? "\x67\x05\xc9\x20\xf0\x03\x88\x10\xf6" : "\x2d\x99\x67\x05";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     if (!check_sign && !search) {
@@ -1288,7 +1287,7 @@ static int RunMenuDecimalCursor(Interp816 *registers, CpuState *cpu, uint32_t pc
         skip_blank ? "\x00\xc9\x20\xd0\x11\xe8\x80\xf7" :
         store_cursor ? "\x60\x64\x62" :
         "\x00\xeb\xa5\x54\xc2\x20\x18\x69\x67\x05\xaa\xe2\x20\x86\x60\x64\x62";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     if (store_cursor) {

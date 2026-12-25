@@ -1,6 +1,21 @@
 #include "native_span_bus.h"
 
+#include "native_continuation.h"
 #include "plain_rom_cart.h"
+
+bool Lufia2NativeCallReaches(uint32_t site, uint32_t target) {
+    size_t first = 0u;
+    size_t end = lufia2_native_call_count;
+    while (first < end) {
+        const size_t middle = first + (end - first) / 2u;
+        if (lufia2_native_calls[middle].site < site)
+            first = middle + 1u;
+        else
+            end = middle;
+    }
+    return first < lufia2_native_call_count && lufia2_native_calls[first].site == site &&
+        lufia2_native_calls[first].target == target;
+}
 
 const Cart *Lufia2DecompPlainRomOpcode(const Interp816 *registers, uint32_t pc,
     uint8_t opcode, unsigned length, unsigned *rom_offset) {
@@ -20,7 +35,9 @@ const Cart *Lufia2DecompPlainRomOpcode(const Interp816 *registers, uint32_t pc,
         return NULL;
     const Cart *cart = Lufia2PlainLoRomCart();
     *rom_offset = (bank & 0x7fu) * 0x8000u + (address & 0x7fffu);
-    if (!cart || cart->romSize < *rom_offset + length || cart->rom[*rom_offset] != opcode)
+    uint8_t known_opcode;
+    if (!cart || cart->romSize < *rom_offset + length ||
+        !Lufia2FindNativeOpcode(registers->mem, pc, &known_opcode) || known_opcode != opcode)
         return NULL;
 
     return cart;

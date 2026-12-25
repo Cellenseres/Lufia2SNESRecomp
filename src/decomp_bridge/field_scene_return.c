@@ -1,4 +1,5 @@
 #include "field_scene_return.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "boundary_opcode.h"
@@ -56,7 +57,7 @@ bool Lufia2ResumeFieldSceneFade(const FieldSceneDisplayHost *host, CpuState *cpu
             !timing->find_opcode(cpu, site, &native_opcode) || native_opcode != opcode)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte) {
-            if (cart->rom[offset + byte] != (uint8_t)(tail[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(tail[index].operand >> (8u * (byte - 1u)))))
                 return false;
         }
         registers.write_word = host->write_word;

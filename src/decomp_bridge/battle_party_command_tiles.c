@@ -1,4 +1,5 @@
 #include "battle_party_command_tiles.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "direct_continuation_runtime.h"
@@ -23,7 +24,7 @@ static bool RunPartyTileSetup(const PartyTileSetup *setup, CpuState *cpu, uint32
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, setup->entry, setup->signature[0],
         setup->signature_size, &offset);
-    if (!cart || memcmp(cart->rom + offset, setup->signature, setup->signature_size) ||
+    if (!cart || Lufia2CodeDiffers(cart, offset, setup->signature, setup->signature_size) ||
         !Lufia2DecompIsLoRomDataByte(cart, setup->first_data) ||
         !Lufia2DecompIsLoRomDataByte(cart, setup->last_data))
         return false;
@@ -190,7 +191,7 @@ bool Lufia2RunPartyCommandTileLoop(const PartyCommandTileHost *host, CpuState *c
             return false;
         registers = timing->make_registers(cpu, compare_slot);
         const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, compare_slot, 0xe0u, 3u, &offset);
-        if (!cart || cart->rom[offset + 1u] != 15u || cart->rom[offset + 2u])
+        if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 15u) || Lufia2CodeByteDiffers(cart, offset + 2u, 0u))
             return false;
         timing->run_boundary(cpu, &registers, compare_slot, 0xe0u, 3u,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -203,7 +204,7 @@ bool Lufia2RunPartyCommandTileLoop(const PartyCommandTileHost *host, CpuState *c
             return false;
         registers = timing->make_registers(cpu, next_slot);
         cart = Lufia2DecompPlainRomOpcode(&registers, next_slot, 0xd0u, 2u, &offset);
-        if (!cart || cart->rom[offset + 1u] != 0xe1u)
+        if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0xe1u))
             return false;
         timing->run_boundary(cpu, &registers, next_slot, 0xd0u, cpu->_flag_Z ? 2u : 3u,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);

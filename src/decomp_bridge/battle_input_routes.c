@@ -1,4 +1,5 @@
 #include "battle_input_routes.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "battle_party_command_tiles.h"
@@ -36,7 +37,7 @@ static bool RunBattlePartyInputScalar(CpuState *cpu, uint32_t *pc, long *steps,
         Interp816 registers = timing->make_registers(cpu, site);
         unsigned offset;
         const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, input[index].opcode, 2u, &offset);
-        if (!cart || cart->rom[offset + 1u] != input[index].operand)
+        if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, input[index].operand))
             return false;
         const bool taken = (site == 0x81ccf0u && !cpu->_flag_Z) ||
             (site == 0x81ccf4u && !cpu->_flag_N);

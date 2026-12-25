@@ -1,6 +1,7 @@
 #include "item_record_span.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 static int RunItemRecordSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                               uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
@@ -23,7 +24,7 @@ static int RunItemRecordSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, 
     const char *signature = initial ? "\x8b\xe2\x20\xc2\x10\xa2\xad\x0b" :
         name_call ? "\xa9\xf2\x81" : record_call ? "\x96\x48\xab\x22\x91\xf2\x81" :
         "\x09\x0a\xa2\x00\x00";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     if (initial) {
@@ -129,7 +130,7 @@ static int RunItemRecordHeaderCopy(Interp816 *registers, CpuState *cpu, uint32_t
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 13u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x00\x00\x9d\x84\x0b\xc8\xe8\xe0\x09\x00\xd0\xf3", 12u))
         return 0;
 
@@ -199,7 +200,7 @@ static int RunItemRecordMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, 
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 28u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x00\x00\x8d\xfc\x09\xb9\x01\x00\x8d\xfd\x09\xb9\x02\x00\x8d\xfe\x09"
         "\xb9\x03\x00\x8d\xff\x09\xc8\xc8\xc8\xc8", 27u))
         return 0;
@@ -257,7 +258,7 @@ static int RunItemRecordPayload(Interp816 *registers, CpuState *cpu, uint32_t pc
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 26u, &offset);
     const unsigned mask_byte = 0xfcu + (pc - 0x81f217u) / 31u;
-    if (!cart || cart->rom[offset + 1u] != mask_byte || memcmp(cart->rom + offset + 2u,
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, mask_byte) || Lufia2CodeDiffers(cart, offset + 2u,
         "\x09\x90\x0e\xb9\x00\x00\xc8\x9d\x84\x0b\xb9\x00\x00\xc8\x9d\x85\x0b"
         "\xe8\xe8\xce\x00\x0a\xd0\xe6", 24u))
         return 0;
@@ -340,7 +341,7 @@ static int RunItemRecordCounter(Interp816 *registers, CpuState *cpu, uint32_t pc
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 5u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x08\x8d\x00\x0a", 4u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x08\x8d\x00\x0a", 4u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 2u, false);
@@ -368,7 +369,7 @@ static int RunItemRecordReturn(Interp816 *registers, CpuState *cpu, uint32_t pc,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 3u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x28\x6b", 2u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x28\x6b", 2u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 1u, false);
@@ -410,7 +411,7 @@ static int RunItemNameBank(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 7u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\xa9\x9e\x48\xab\xc2\x20", 6u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\xa9\x9e\x48\xab\xc2\x20", 6u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 1u, false);
@@ -461,7 +462,7 @@ static int RunItemNameIndex(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 18u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x06\x0a\x29\xff\x01\x0a\x0a\x48\x0a\x18\x63\x01\x7a\xa8\xa2\x00\x00", 17u))
         return 0;
 
@@ -542,7 +543,7 @@ static int RunItemNameCopy(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 15u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\xe8\xc7\x9d\x77\x0b\xc8\xc8\xe8\xe8\xe0\x0c\x00\xd0\xf1", 14u))
         return 0;
 
@@ -617,7 +618,7 @@ static int RunItemRecordAddress(Interp816 *registers, CpuState *cpu, uint32_t pc
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 24u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\xc2\x30\xad\x06\x0a\x29\xff\x01\x0a\xaa\xbf\x69\xcf\x96\x18\x69\x69\xcf"
         "\x8d\x09\x0a\x28\x6b", 23u) ||
         !Lufia2DecompIsLoRomDataByte(cart, 0x96cf69u) || !Lufia2DecompIsLoRomDataByte(cart, 0x96d368u))
@@ -711,7 +712,7 @@ static int RunItemNameTerminate(Interp816 *registers, CpuState *cpu, uint32_t pc
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 5u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x20\x9e\x77\x0b", 4u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x20\x9e\x77\x0b", 4u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 2u, false);
@@ -739,7 +740,7 @@ static int RunItemNameTrim(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 15u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x77\x0b\xf0\x07\xc9\x20\xd0\x06\x9e\x77\x0b\xca\x10\xf1", 14u))
         return 0;
 
@@ -819,7 +820,7 @@ static int RunItemNameReturn(Interp816 *registers, CpuState *cpu, uint32_t pc, u
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 2u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x6bu)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x6bu))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 1u, false);

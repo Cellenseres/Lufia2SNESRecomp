@@ -2,6 +2,7 @@
 
 #include "native_rom_control.h"
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 static bool SpellRecordReady(const Interp816 *registers, unsigned step_budget,
     bool byte_accumulator, uint32_t first, uint32_t end) {
@@ -140,8 +141,8 @@ int Lufia2DecompRunSpellRecordFrame(Interp816 *registers, CpuState *cpu,
     if (!cart || offset < delta) return 0;
     const unsigned first = offset - delta;
     if (cart->romSize < first + 0x4au ||
-        memcmp(cart->rom + first, "\x8b\xa9\x95\x48\xab\x20\x46\xf4\xac\x0d\x0a\xa2\x00\x00", 14u) ||
-        memcmp(cart->rom + first + 0x30u,
+        Lufia2CodeDiffers(cart, first, "\x8b\xa9\x95\x48\xab\x20\x46\xf4\xac\x0d\x0a\xa2\x00\x00", 14u) ||
+        Lufia2CodeDiffers(cart, first + 0x30u,
             "\xab\x6b\xc2\x20\xad\x0b\x0a\x29\xff\x00\x0a\xaa\xbf\x5b\xfa\x95"
             "\x18\x69\x5b\xfa\x8d\x0d\x0a\xe2\x20\x60", 26u))
         return 0;

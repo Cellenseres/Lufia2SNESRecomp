@@ -1,4 +1,5 @@
 #include "field_frame_tail.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "direct_continuation_runtime.h"
@@ -74,7 +75,7 @@ bool Lufia2RunFieldFrameEnd(CpuState *cpu, uint32_t *pc, long *steps, long step_
         if (!cart)
             break;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[rom_offset + byte] != (uint8_t)(operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, rom_offset + byte, (uint8_t)(operand >> (8u * (byte - 1u)))))
                 return false;
         const bool taken = (opcode == 0xf0u && registers.z) ||
             (opcode == 0xd0u && !registers.z) || (opcode == 0x10u && !registers.n);

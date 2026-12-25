@@ -1,4 +1,5 @@
 #include "menu_palette_panel.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "boundary_opcode.h"
@@ -113,7 +114,8 @@ bool Lufia2ResumeMenuPalettePanel(const MenuPalettePanelHost *host, CpuState *cp
             const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x20u, 3u, &offset);
             const uint16_t target = site == 0x82bf23u ? 0xa023u : 0x838fu;
             if (!cart || BoundarySkipsInstruction(&registers) ||
-                (cart->rom[offset + 1u] | (uint16_t)cart->rom[offset + 2u] << 8) != target)
+                Lufia2CodeByteDiffers(cart, offset + 1u, (uint8_t)target) ||
+                Lufia2CodeByteDiffers(cart, offset + 2u, target >> 8))
                 return false;
             timing->run_accounted_span(cpu, &registers, pc, 0x20u, steps, cap,
                 write_epoch, dynamic_epoch, NULL);

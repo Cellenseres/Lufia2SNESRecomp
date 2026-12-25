@@ -1,6 +1,7 @@
 #include "field_graphics_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -96,7 +97,7 @@ int Lufia2DecompRunFieldOamParentSpan(Interp816 *registers, CpuState *cpu, uint3
         return 0;
     const unsigned first = offset - delta;
     if (cart->romSize < first + 369u ||
-        memcmp(cart->rom + first,
+        Lufia2CodeDiffers(cart, first,
                "\x84\x60\x4b\xab\xe2\x20\xa5\x60\xd0\x03\x82\x45\x01\x64\xaa\x64\xac\xa9\x10\x85\x5f\xa2\x00"
                "\x86\x5d\xbf\x00\xe3\x7e\x85\xa7\xaa\x0a\x85\xa9\x18\x65\xa7\x85\xab\x64\x97\xe0\x28\x90\x6c"
                "\xad\x32\x07\xc9\x10\xb0\x24\x7b\xbf\x7e\xe3\x7f\xc9\xff\xf0\x18\xda\x18\x69\x28\x85\xa7\x22"
@@ -114,7 +115,7 @@ int Lufia2DecompRunFieldOamParentSpan(Interp816 *registers, CpuState *cpu, uint3
                "\xa4\xe2\x30\xa6\x5d\xe8\xe8\x86\x5d\xe4\x60\xf0\x03\x82\xc7\xfe\xe2\x30\xa5\x5f\x38\xe9\x11"
                "\x8f\xb0\xd0\x7f\xa5\x72\x89\x01\xd0\x04\xa9\x80\x85\x72\xab\x6b",
                361u) ||
-        memcmp(cart->rom + first + 361u, "\xa2\xa4\xbf\xa4\x01\xa5\x34\xa5", 8u))
+        Lufia2CodeDiffers(cart, first + 361u, "\xa2\xa4\xbf\xa4\x01\xa5\x34\xa5", 8u))
         return 0;
     const unsigned direct_penalty = (registers->dp & 0xffu) != 0u;
     NativeSpanState span = {BufferSpanCycleBudget(cpu, *deadline), step_budget, 0, 0, 0, 0};

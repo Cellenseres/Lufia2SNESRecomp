@@ -1,4 +1,5 @@
 #include "menu_input_resume.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "frame_returns.h"
@@ -39,7 +40,7 @@ static bool RunMenuCursorPrefix(CpuState *cpu, uint32_t *pc, long *steps,
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(prefix[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(prefix[index].operand >> (8u * (byte - 1u)))))
                 return false;
         const bool indexed_read = site == 0x828b14u;
         if ((indexed_read || site == 0x828b19u) &&
@@ -89,7 +90,7 @@ bool Lufia2RunMenuButtonsReset(const MenuInputResumeHost *host, CpuState *cpu, u
         Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, site);
         unsigned offset;
         const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x9cu, 3u, &offset);
-        if (!cart || cart->rom[offset + 1u] != 0xabu + byte || cart->rom[offset + 2u] != 0x14u)
+        if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0xabu + byte) || Lufia2CodeByteDiffers(cart, offset + 2u, 0x14u))
             return false;
         lufia2_direct_continuation_runtime.run_boundary(cpu, &registers, site, 0x9cu, 4u,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -114,7 +115,7 @@ bool Lufia2RunMenuInputResume(const MenuInputResumeHost *host, CpuState *cpu, ui
         Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, *pc);
         unsigned offset;
         const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0x80u, 2u, &offset);
-        if (!cart || cart->rom[offset + 1u] != 0xcau)
+        if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0xcau))
             return false;
         lufia2_direct_continuation_runtime.run_boundary(cpu, &registers, *pc, 0x80u, 3u,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunMenuInputBoundary);

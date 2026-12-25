@@ -1,4 +1,5 @@
 #include "field_trigger_continuation.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "frame_register_boundaries.h"
@@ -120,7 +121,7 @@ static DirectFieldCallFlow RunDirectPendingFieldTrigger(const FieldTriggerHost *
         Interp816 registers = timing->make_registers(cpu, site);
         unsigned offset;
         const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, load_index[index], 3u, &offset);
-        if (!cart || cart->rom[offset + 1u] || cart->rom[offset + 2u])
+        if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0u) || Lufia2CodeByteDiffers(cart, offset + 2u, 0u))
             return DIRECT_FIELD_CALL_HANDOFF;
         RunFieldTriggerOpcode(cpu, &registers, pc, site, load_index[index], 3u,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -218,7 +219,7 @@ bool Lufia2RunFieldContactSelection(CpuState *cpu, uint32_t *pc, long *steps,
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte) {
-            if (cart->rom[offset + byte] != (uint8_t)(checks[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(checks[index].operand >> (8u * (byte - 1u)))))
                 return false;
         }
         const unsigned cycles = checks[index].cycles + (opcode == 0xf0u && cpu->_flag_Z);
@@ -342,7 +343,7 @@ bool Lufia2ResumeFieldRegionTrigger(const FieldTriggerHost *host, CpuState *cpu,
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte) {
-            if (cart->rom[offset + byte] != (uint8_t)(region[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(region[index].operand >> (8u * (byte - 1u)))))
                 return false;
         }
         const bool taken = (opcode == 0xf0u && cpu->_flag_Z) ||

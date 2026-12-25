@@ -1,9 +1,11 @@
 #include "field_player_continuation.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "field_item_notice_frame.h"
 #include "boundary_opcode.h"
 #include "direct_rom_tail.h"
+#include "native_continuation.h"
 #include "native_rom_control.h"
 #include "native_span_bus.h"
 
@@ -107,17 +109,15 @@ bool Lufia2ResumeFieldPlayerTerrainActor(CpuState *cpu, uint32_t *pc, long *step
             !lufia2_direct_continuation_runtime.find_opcode(cpu, site, &native_opcode) || native_opcode != opcode)
             return false;
         if (target) {
-            if (cart->rom[offset + 1u] != (uint8_t)target ||
-                cart->rom[offset + 2u] != (uint8_t)(target >> 8) ||
-                (frame_size == 3u && cart->rom[offset + 3u] != (uint8_t)(target >> 16)))
+            if (!Lufia2NativeCallReaches(site, target))
                 return false;
         } else {
             const unsigned index_address = 0xdd18u + cpu->X;
             const unsigned target_offset = (offset & ~0x7fffu) | (index_address & 0x7fffu);
             const uint16_t handler = movement_handlers[cpu->X / 2u];
-            if (cart->rom[offset + 1u] != 0x18u || cart->rom[offset + 2u] != 0xddu ||
+            if (Lufia2CodeByteDiffers(cart, offset + 1u, 0x18u) || Lufia2CodeByteDiffers(cart, offset + 2u, 0xddu) ||
                 target_offset + 1u >= cart->romSize ||
-                cart->rom[target_offset] != (uint8_t)handler || cart->rom[target_offset + 1u] != handler >> 8)
+                Lufia2CodeByteDiffers(cart, target_offset, (uint8_t)handler) || Lufia2CodeByteDiffers(cart, target_offset + 1u, handler >> 8))
                 return false;
         }
         registers.write_word = lufia2_field_player_continuation_host.write_word;

@@ -1,4 +1,5 @@
 #include "direct_rom_tail.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "native_rom_control.h"
@@ -29,7 +30,7 @@ bool Lufia2RunDirectRomTail(CpuState *cpu, uint32_t *pc, long *steps, long cap,
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(tail[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(tail[index].operand >> (8u * (byte - 1u)))))
                 return false;
         lufia2_direct_continuation_runtime.run_boundary(cpu, &registers, site, opcode, tail[index].cycles,
             steps, write_epoch, dynamic_epoch,

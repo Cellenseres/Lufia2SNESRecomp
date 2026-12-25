@@ -1,6 +1,7 @@
 #include "menu_branch_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 int RunMenuButtonMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                 uint64_t dynamic_epoch, uint64_t write_epoch, long room, long *tail_steps, bool probe_first) {
@@ -39,7 +40,7 @@ int RunMenuButtonMasks(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t
         const uint8_t expected[] = {0xa9u, mask, 0x25u, latch, 0xf0u, 13u,
             0xa9u, mask, 0x25u, (uint8_t)(latch - 4u), 0xf0u, 7u,
             0x14u, latch, 0xa9u, mask, 0x0cu, pressed, 0x14u};
-        if (memcmp(cart->rom + offset + 19u * index, expected, sizeof expected))
+        if (Lufia2CodeDiffers(cart, offset + 19u * index, expected, sizeof expected))
             break;
 
         const uint32_t site = pc + 19u * index;
@@ -112,7 +113,7 @@ int RunMenuButtonBoundary(Interp816 *registers, CpuState *cpu, uint32_t pc, uint
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = reset ? "\xab\x14\x9c\xac\x14" :
         "\xab\x14\xd0\x07\xad\xac\x14\xd0\x02\x38\x6b\x18\x6b";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     long progress = 0;

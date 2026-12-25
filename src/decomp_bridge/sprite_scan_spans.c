@@ -1,3 +1,4 @@
+#include "rom_code_guard.h"
 #include "sprite_loading_spans.h"
 
 #include "native_span_support.h"
@@ -20,8 +21,8 @@ int Lufia2DecompRunFieldSpriteScan(Interp816 *registers, CpuState *cpu,
     if (!cart || offset < delta) return 0;
     const unsigned first = offset - delta;
     if (cart->romSize < first + 0x86u ||
-        memcmp(cart->rom + first, "\xbd\x22\x06\x89\x04\xd0\x77", 7u) ||
-        memcmp(cart->rom + first + 0x7eu, "\xe8\xe0\x48\xf0\x03\x82\x7a\xff", 8u))
+        Lufia2CodeDiffers(cart, first, "\xbd\x22\x06\x89\x04\xd0\x77", 7u) ||
+        Lufia2CodeDiffers(cart, first + 0x7eu, "\xe8\xe0\x48\xf0\x03\x82\x7a\xff", 8u))
         return 0;
     const uint32_t bank = (uint32_t)registers->db << 16;
     if (!Lufia2DecompIsWramByte(bank + 0x0622u) ||
@@ -110,8 +111,8 @@ int Lufia2DecompRunSpriteUploadScan(Interp816 *registers, CpuState *cpu,
     if (!cart || offset < delta) return 0;
     const unsigned first = offset - delta;
     if (cart->romSize < first + 0x63u ||
-        memcmp(cart->rom + first, "\xbc\xc2\x05\xf0\x57", 5u) ||
-        memcmp(cart->rom + first + 0x5cu, "\xe8\xe8\xe0\x10\x00\xd0\x9d", 7u))
+        Lufia2CodeDiffers(cart, first, "\xbc\xc2\x05\xf0\x57", 5u) ||
+        Lufia2CodeDiffers(cart, first + 0x5cu, "\xe8\xe8\xe0\x10\x00\xd0\x9d", 7u))
         return 0;
     const uint32_t bank = (uint32_t)registers->db << 16;
     NativeSpanState span = BeginNativeSpan(cpu, step_budget);
@@ -199,8 +200,8 @@ int Lufia2DecompRunFieldPendingScan(Interp816 *registers, CpuState *cpu,
     if (!cart || offset < delta) return 0;
     const unsigned first = offset - delta;
     if (cart->romSize < first + 0x6au ||
-        memcmp(cart->rom + first, "\xda\xbf\x9c\xd6\x7f\xc9\xff\xf0\x5a", 9u) ||
-        memcmp(cart->rom + first + 0x63u, "\xfa\xe8\xe0\x30\x00\xd0\x96", 7u))
+        Lufia2CodeDiffers(cart, first, "\xda\xbf\x9c\xd6\x7f\xc9\xff\xf0\x5a", 9u) ||
+        Lufia2CodeDiffers(cart, first + 0x63u, "\xfa\xe8\xe0\x30\x00\xd0\x96", 7u))
         return 0;
     NativeSpanState span = BeginNativeSpan(cpu, step_budget);
     switch (pc) {
@@ -299,8 +300,8 @@ int Lufia2DecompRunFieldVisibleActorScan(Interp816 *registers, CpuState *cpu,
     if (!cart || offset < delta) return 0;
     const unsigned first = offset - delta;
     if (cart->romSize < first + 0x59u ||
-        memcmp(cart->rom + first, "\xb9\x22\x06\x89\x06\xd0\x4f", 7u) ||
-        memcmp(cart->rom + first + 0x56u, "\x88\x10\xa7", 3u))
+        Lufia2CodeDiffers(cart, first, "\xb9\x22\x06\x89\x06\xd0\x4f", 7u) ||
+        Lufia2CodeDiffers(cart, first + 0x56u, "\x88\x10\xa7", 3u))
         return 0;
     const uint32_t bank = (uint32_t)registers->db << 16;
     NativeSpanState span = BeginNativeSpan(cpu, step_budget);

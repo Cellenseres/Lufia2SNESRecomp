@@ -1,4 +1,5 @@
 #include "field_contact_continuation.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "native_rom_control.h"
@@ -21,7 +22,7 @@ static bool RunDirectFieldContactBranch(const DirectContinuationRuntime *timing,
     Interp816 registers = timing->make_registers(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
     timing->run_boundary(cpu, &registers, entry, signature[0], 3u,
         steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -57,7 +58,7 @@ static bool RunDirectFieldPendingBranch(const DirectContinuationRuntime *timing,
     Interp816 registers = timing->make_registers(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
     for (unsigned index = 0u; index < sizeof instructions / sizeof instructions[0]; ++index) {
         const unsigned position = instructions[index].offset;
@@ -185,7 +186,7 @@ bool Lufia2RunFieldIdleBody(const FieldContactRuntime *runtime, CpuState *cpu, u
     Interp816 registers = timing->make_registers(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
 
     for (unsigned index = 0u; index < 58u && *pc != stop; ++index) {

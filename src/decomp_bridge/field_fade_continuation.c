@@ -1,4 +1,5 @@
 #include "field_fade_continuation.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "field_item_notice_frame.h"
@@ -13,7 +14,7 @@
 static bool RunDirectFieldFadeDecision(CpuState *cpu, uint32_t *pc, long *steps,
     long cap, uint64_t *write_epoch, uint64_t *dynamic_epoch, int *result) {
     const uint32_t entry = *pc;
-    if (cpu->PB != 0x83u || !cpu->m_flag || !cpu->x_flag || cpu->D ||
+    if ((entry != 0x83afe3u && entry != 0x83b000u) || cpu->PB != 0x83u || !cpu->m_flag || !cpu->x_flag || cpu->D ||
         !Lufia2DecompIsWramByte(((uint32_t)cpu->DB << 16) | 0x0581u))
         return false;
     const uint8_t signature[] = {0xadu, 0x81u, 5u, 0xd0u, 0xf5u};
@@ -21,7 +22,7 @@ static bool RunDirectFieldFadeDecision(CpuState *cpu, uint32_t *pc, long *steps,
     Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
 
     unsigned position = 0u;
@@ -61,7 +62,7 @@ static bool RunFieldColourEffectsSpan(CpuState *cpu, uint32_t *pc, long *steps,
             unsigned offset;
             const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, 3u, &offset);
             if (!child || cpu->S != stack - 2u || !cart ||
-                cart->rom[offset + 1u] != (uint8_t)child || cart->rom[offset + 2u] != child >> 8)
+                Lufia2CodeByteDiffers(cart, offset + 1u, (uint8_t)child) || Lufia2CodeByteDiffers(cart, offset + 2u, child >> 8))
                 return false;
             if (pair_children) {
                 const DirectContinuationRuntime *timing = &lufia2_direct_continuation_runtime;

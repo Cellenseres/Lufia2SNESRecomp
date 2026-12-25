@@ -1,4 +1,5 @@
 #include "actor_record_continuation.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "field_item_notice_frame.h"
@@ -54,7 +55,7 @@ bool Lufia2ResumeActorRecord(CpuState *cpu, uint32_t *pc, long *steps,
         const uint8_t opcode = record[i].opcode;
         const Cart *cart = Lufia2DecompPlainRomOpcode(
             &registers, site, opcode, record[i].length, &offset);
-        if (!cart || (record[i].length == 2u && cart->rom[offset + 1u] != record[i].operand))
+        if (!cart || (record[i].length == 2u && Lufia2CodeByteDiffers(cart, offset + 1u, record[i].operand)))
             return false;
 
         timing->run_boundary(cpu, &registers, site, opcode, record[i].cycles, steps,
@@ -104,7 +105,7 @@ void Lufia2RunActorRecordCallerTail(CpuState *cpu, uint32_t *pc, long *steps,
         if (!cart)
             return;
         for (unsigned byte = 1u; byte < tail[i].length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(tail[i].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(tail[i].operand >> (8u * (byte - 1u)))))
                 return;
         timing->run_boundary(cpu, &registers, site, tail[i].opcode, tail[i].cycles,
             steps, write_epoch, dynamic_epoch, tail[i].opcode == 0x60u
@@ -129,8 +130,8 @@ void Lufia2ResumeNestedActorRecord(CpuState *cpu, uint32_t *pc, long *steps,
     Interp816 registers = timing->make_registers(cpu, caller);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, caller, 0x22u, 4u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x4fu ||
-        cart->rom[offset + 2u] != 0xabu || cart->rom[offset + 3u] != 0x83u)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x4fu) ||
+        Lufia2CodeByteDiffers(cart, offset + 2u, 0xabu) || Lufia2CodeByteDiffers(cart, offset + 3u, 0x83u))
         return;
     if (Lufia2ResumeActorRecord(cpu, pc, steps, timing->step_cap(),
             write_epoch, dynamic_epoch, parent_stack, return_pc))
@@ -163,8 +164,8 @@ static void RunDirectActorProbeBody(CpuState *cpu, uint32_t *pc, long *steps,
         Interp816 registers = timing->make_registers(cpu, site);
         unsigned offset;
         const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, probe[i].opcode, length, &offset);
-        if (!cart || cart->rom[offset + 1u] != (uint8_t)probe[i].operand ||
-            (length == 3u && cart->rom[offset + 2u] != (uint8_t)(probe[i].operand >> 8)))
+        if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, (uint8_t)probe[i].operand) ||
+            (length == 3u && Lufia2CodeByteDiffers(cart, offset + 2u, (uint8_t)(probe[i].operand >> 8))))
             return;
         timing->run_boundary(cpu, &registers, site, probe[i].opcode, length + 1u,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -219,7 +220,7 @@ void Lufia2ResumeFieldPlayerProbe(CpuState *cpu, uint32_t *pc, long *steps,
     Interp816 caller_registers = timing->make_registers(cpu, caller);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&caller_registers, caller, 0x20u, 3u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0xefu || cart->rom[offset + 2u] != 0xc0u)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0xefu) || Lufia2CodeByteDiffers(cart, offset + 2u, 0xc0u))
         return;
     const long cap = timing->step_cap();
     RunActorProbeReturnSequence(cpu, pc, steps, cap, write_epoch, dynamic_epoch,

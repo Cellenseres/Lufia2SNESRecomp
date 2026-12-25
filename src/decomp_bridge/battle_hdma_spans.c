@@ -2,6 +2,7 @@
 
 #include "battle_effect_commands.h"
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 static void WaveAdvanceIndex(Interp816 *registers, CpuState *cpu,
                              uint32_t pc, uint16_t *index, bool probe) {
@@ -44,7 +45,7 @@ int Lufia2DecompRunWaveFrame(Interp816 *registers, CpuState *cpu,
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, begin ? 12u : 28u, &offset);
     const char *signature = begin ? "\xa9\x85\x48\xab\xac\x22\x1b\xda\xa2\x00\x00" :
         "\xac\x22\x1b\xc8\xc8\xc0\x40\x00\xd0\x03\xa0\x00\x00\xc2\x20\x98\x8d\x22\x1b\xe2\x20\xa9\x01\x8d\x20\x1b\xab";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, begin ? 11u : 27u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, begin ? 11u : 27u))
         return 0;
     long progress = 0;
     if (begin) {
@@ -223,7 +224,7 @@ static int RunWaveWordContinuation(Interp816 *registers, CpuState *cpu,
     unsigned offset;
     const unsigned length = sizeof s_wave_word_code - 1u - entry;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
-    if (!cart || memcmp(cart->rom + offset, s_wave_word_code + entry, length))
+    if (!cart || Lufia2CodeDiffers(cart, offset, s_wave_word_code + entry, length))
         return 0;
     WaveWordSpan span = {0, 0, 0, (unsigned)BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline), step_budget};
     switch (entry) {
@@ -363,7 +364,7 @@ int Lufia2DecompRunWaveHdmaFill(Interp816 *registers, CpuState *cpu,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 32u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, s_wave_word_code + 1u, sizeof s_wave_word_code - 2u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, s_wave_word_code + 1u, sizeof s_wave_word_code - 2u))
         return 0;
 
     const long initial_steps = *tail_steps;
@@ -432,7 +433,7 @@ int Lufia2DecompRunBattleHdmaCallFrame(Interp816 *registers, CpuState *cpu, uint
     const unsigned length = returning ? 2u : 8u;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = returning ? "\x60" : "\x4b\xf4\xe6\x92\xdc\x9b\x12";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 1u, false);

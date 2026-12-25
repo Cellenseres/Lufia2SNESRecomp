@@ -1,4 +1,5 @@
 #include "field_player_slot.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "field_player_continuation.h"
@@ -19,7 +20,7 @@ static bool RunPlayerSlotEpilogue(CpuState *cpu, uint32_t *pc, long *steps, long
     Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, *pc);
     unsigned rom_offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, opcode, length, &rom_offset);
-    if (!cart || (change_width && cart->rom[rom_offset + 1u] != 0x10u))
+    if (!cart || (change_width && Lufia2CodeByteDiffers(cart, rom_offset + 1u, 0x10u)))
         return false;
     lufia2_direct_continuation_runtime.run_boundary(cpu, &registers, *pc, opcode, change_width ? 3u : 6u,
         steps, write_epoch, dynamic_epoch, Lufia2DecompRunFrameRegisterBoundary);
@@ -36,7 +37,7 @@ static bool RunPlayerSlotSkip(CpuState *cpu, uint32_t *pc, long *steps, long cap
     Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, site);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x80u, 2u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 3u)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 3u))
         return false;
     lufia2_direct_continuation_runtime.run_boundary(cpu, &registers, site, 0x80u, 3u,
         steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);

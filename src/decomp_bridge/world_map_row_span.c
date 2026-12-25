@@ -1,6 +1,7 @@
 #include "field_memory_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 enum {
     WORLD_ROW_CELL_INSTRUCTIONS = 49u,
@@ -228,7 +229,7 @@ int Lufia2DecompRunWorldMapRowSpan(Interp816 *registers, CpuState *cpu, uint32_t
     };
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, sizeof code, &offset);
-    if (!cart || memcmp(cart->rom + offset, code, sizeof code))
+    if (!cart || Lufia2CodeDiffers(cart, offset, code, sizeof code))
         return 0;
 
     const bool repeats = Lufia2DecompFrameRangeQuiet(pc, pc + 1u);

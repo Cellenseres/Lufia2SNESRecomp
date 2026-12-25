@@ -1,6 +1,7 @@
 #include "render_prep.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 static int MenuGlyphRow(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                            uint64_t dynamic_epoch, uint64_t write_epoch, long room, long *tail_steps) {
@@ -14,12 +15,12 @@ static int MenuGlyphRow(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 5u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x66\x05\xd0\x06", 4u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x66\x05\xd0\x06", 4u))
         return 0;
 
     const bool can_return = room >= 4 && budget >= 18u &&
         registers->sp >= 0x1f00u && registers->sp <= 0x1ffdu &&
-        offset + 11u < cart->romSize && cart->rom[offset + 11u] == 0x60u;
+        offset + 11u < cart->romSize && !Lufia2CodeByteDiffers(cart, offset + 11u, 0x60u);
 
     Lufia2SpanFetch(registers, pc, 3u, false);
     Lufia2DecompModifyWram(registers, 0xceu, remaining, remaining + 1u, false);
@@ -44,7 +45,7 @@ static int MenuGlyphRow(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_
     Lufia2SpanSyncProgress(cpu, &dynamic_epoch, &write_epoch);
 
     if (registers->pc != 0x88b7u || offset < 38u ||
-        memcmp(cart->rom + offset - 38u, "\x80\xf4", 2u))
+        Lufia2CodeDiffers(cart, offset - 38u, "\x80\xf4", 2u))
         return 15;
 
     Lufia2SpanFetch(registers, 0x8088b7u, 2u, true);
@@ -72,7 +73,7 @@ static int MenuDecimalDigitFill(Interp816 *registers, CpuState *cpu, uint32_t pc
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 6u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x67\x05\x88\x10\xfa", 5u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x67\x05\x88\x10\xfa", 5u))
         return 0;
 
     const uint32_t buffer = ((uint32_t)registers->db << 16) | 0x0567u;
@@ -107,7 +108,7 @@ static int SpritePieceStart(Interp816 *registers, CpuState *cpu, uint32_t pc, ui
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 28u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x20\xbd\x28\x13\x85\x5d\xbd\x58\x13\x85\x5e\xbd\x38\x12"
         "\x85\x5f\xa0\x01\x00\xb7\x5d\x0a\x85\x56\x64\x57\xc8", 27u))
         return 0;

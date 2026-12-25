@@ -1,4 +1,5 @@
 #include "menu_counter_caller.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "boundary_opcode.h"
@@ -70,7 +71,7 @@ static bool ResumeDirectEquipmentLayerReturn(const MenuCounterHost *host, CpuSta
         return false;
     registers = timing->make_registers(cpu, *pc);
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0x20u, 3u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0xe0u || cart->rom[offset + 2u] != 0x9au ||
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0xe0u) || Lufia2CodeByteDiffers(cart, offset + 2u, 0x9au) ||
         BoundarySkipsInstruction(&registers))
         return false;
     timing->run_accounted_span(cpu, &registers, pc, 0x20u, steps, cap,

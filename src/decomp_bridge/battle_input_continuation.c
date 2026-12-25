@@ -1,4 +1,5 @@
 #include "battle_input_continuation.h"
+#include "rom_code_guard.h"
 #include "battle_result_continuation.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
@@ -25,7 +26,7 @@ static bool RunBattleInputOpcode(CpuState *cpu, uint32_t *pc, long *steps,
     if (!cart)
         return false;
     for (unsigned byte = 1u; byte < length; ++byte) {
-        if (cart->rom[offset + byte] != (uint8_t)(operand >> (8u * (byte - 1u))))
+        if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(operand >> (8u * (byte - 1u)))))
             return false;
     }
     cycles += opcode == 0xf0u && cpu->_flag_Z;

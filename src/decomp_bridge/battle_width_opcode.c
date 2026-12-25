@@ -1,6 +1,7 @@
 #include "menu_command_opcodes.h"
 
 #include "native_opcode_fetch.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunBattleWidthOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -16,7 +17,7 @@ int Lufia2DecompRunBattleWidthOpcode(
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 2u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x20u)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x20u))
         return 0;
 
     BeginNativeOpcode(registers, pc);

@@ -1,6 +1,7 @@
 #include "render_timing_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunOamHide(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                        uint64_t dynamic_epoch, uint64_t write_epoch) {
@@ -28,7 +29,7 @@ int Lufia2DecompRunOamHide(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
     const unsigned length = 5u + decrement;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = upper ? "\x00\x03\xca\xca\x10\xf9" : "\x00\x01\xca\xca\xca\xca\x10\xf7";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     unsigned cycles = 0;
@@ -73,7 +74,7 @@ int Lufia2DecompRunMenuTileClear(Interp816 *registers, CpuState *cpu, uint32_t p
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 13u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x00\x20\x9e\x00\x30\xe8\xe8\xe0\x00\x08\xd0\xf3", 12u))
         return 0;
 
@@ -131,7 +132,7 @@ int Lufia2DecompRunMenuTileBlock(Interp816 *registers, CpuState *cpu, uint32_t p
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 10u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x00\x28\x7e\xe8\xe8\x1a\x88\xd0\xf6", 9u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x00\x28\x7e\xe8\xe8\x1a\x88\xd0\xf6", 9u))
         return 0;
 
     unsigned cycles = 0;
@@ -182,7 +183,7 @@ int Lufia2DecompRunBattleOamHideBoundaries(Interp816 *registers, CpuState *cpu, 
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = begin ? "\x20\xa2\x1e\x00\xa9\x55\x55" :
         finish ? "\x20\x60" : "\xfc\x01\xa9\x01\xe0";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     if (finish) {
@@ -232,9 +233,9 @@ int Lufia2DecompRunFieldOamReset(Interp816 *registers, CpuState *cpu, uint32_t p
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     if (!cart || (lower_table
-        ? memcmp(cart->rom + offset + 1u, "\x00\x01\x9d\x01\x01\x9e\x02\x01\x9e"
+        ? Lufia2CodeDiffers(cart, offset + 1u, "\x00\x01\x9d\x01\x01\x9e\x02\x01\x9e"
                  "\x03\x01\xca\xca\xca\xca\x10\xee", 17u)
-        : memcmp(cart->rom + offset + 1u, "\x00\x03\x9e\x01\x03\xca\xca\x10\xf6", 9u)))
+        : Lufia2CodeDiffers(cart, offset + 1u, "\x00\x03\x9e\x01\x03\xca\xca\x10\xf6", 9u)))
         return 0;
 
     long progress = 0;
@@ -273,7 +274,7 @@ int RunBattleTilePair(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t 
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 23u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x20\x9d\x00\x00\xa8\x1a\x9d\x02\x00\x98\x18"
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x20\x9d\x00\x00\xa8\x1a\x9d\x02\x00\x98\x18"
         "\x69\x10\x00\x9d\x40\x00\x1a\x9d\x42\x00\x98", 22u))
         return 0;
 
@@ -343,7 +344,7 @@ int RunBattleTilePairAdvance(Interp816 *registers, CpuState *cpu, uint32_t pc, u
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 21u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x02\x00\x89\x0f\x00\xd0\x03\x69\x10\x00"
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x02\x00\x89\x0f\x00\xd0\x03\x69\x10\x00"
         "\xe2\x20\xe8\xe8\xe8\xe8\xc6\x13\xd0\xd4", 20u))
         return 0;
 
@@ -401,7 +402,7 @@ int Lufia2DecompRunGlyphBufferFill(Interp816 *registers, CpuState *cpu, uint32_t
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 12u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x00\xd0\x9d\x02\xd0\xca\xca\xca\xca\x10\xf4", 11u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x00\xd0\x9d\x02\xd0\xca\xca\xca\xca\x10\xf4", 11u))
         return 0;
 
     long progress = 0;
@@ -440,7 +441,7 @@ int Lufia2DecompRunBattleBackgroundTileFill(Interp816 *registers, CpuState *cpu,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 18u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\xcc\x40\x88\xd0\x06\xa0\x0c\x18"
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\xcc\x40\x88\xd0\x06\xa0\x0c\x18"
         "\x69\x04\x00\xe8\xe8\xe0\x90\xd0\xee", 17u))
         return 0;
 
@@ -496,7 +497,7 @@ int RunBattleTileBlockRow(Interp816 *registers, CpuState *cpu, uint32_t pc, uint
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 21u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x11\xc6\x14\xf0\x0f\xc2\x20\xa5\x19\x18"
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x11\xc6\x14\xf0\x0f\xc2\x20\xa5\x19\x18"
         "\x69\x80\x00\x85\x19\xaa\xe2\x20\x80\xb6", 20u))
         return 0;
 
@@ -576,7 +577,7 @@ int RunBattleTileBlockColumn(Interp816 *registers, CpuState *cpu, uint32_t pc, u
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 9u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x02\x85\x13\xa5\x04\xeb\xa5\x11", 8u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x02\x85\x13\xa5\x04\xeb\xa5\x11", 8u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 2u, probe_first);
@@ -635,8 +636,8 @@ int RunBattleTileBlockBoundaries(Interp816 *registers, CpuState *cpu, uint32_t p
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, begin ? 24u : 2u, &offset);
-    if (!cart || (begin ? memcmp(cart->rom + offset + 1u, "\xa9\x7e\x48\xab\xa5\x00\x0a\x85\x11\x29"
-        "\xf0\x65\x11\x85\x11\xa6\x08\x86\x19\xa5\x03\x85\x14", 23u) : cart->rom[offset + 1u] != 0x60u))
+    if (!cart || (begin ? Lufia2CodeDiffers(cart, offset + 1u, "\xa9\x7e\x48\xab\xa5\x00\x0a\x85\x11\x29"
+        "\xf0\x65\x11\x85\x11\xa6\x08\x86\x19\xa5\x03\x85\x14", 23u) : Lufia2CodeByteDiffers(cart, offset + 1u, 0x60u)))
         return 0;
 
     if (!begin) {

@@ -4,6 +4,7 @@
 #include "boundary_opcode.h"
 #include "frame_decision_clock.h"
 #include "menu_text_position_spans.h"
+#include "native_continuation.h"
 #include "native_rom_control.h"
 #include "native_span_bus.h"
 #include "native_span_clock.h"
@@ -37,7 +38,7 @@ static bool ResumeWorldDisplayDelay(const WorldFrameTransitionHost *host, CpuSta
     Interp816 registers = timing->make_registers(cpu, caller);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, caller, 0x20u, 3u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x97u || cart->rom[offset + 2u] != 0xd3u)
+    if (!cart || !Lufia2NativeCallReaches(caller, 0x86d397u))
         return false;
 
     while (*pc >= 0x86d397u && *pc < 0x86d3a4u && cpu->S == stack) {

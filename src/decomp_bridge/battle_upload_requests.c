@@ -1,4 +1,5 @@
 #include "battle_upload_requests.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include <string.h>
@@ -51,7 +52,7 @@ static bool ResumeBattleLayerUpload(const BattleUploadRequestsHost *host, CpuSta
         if (layer != 0u || !lufia2_direct_continuation_runtime.run_hook(cpu, pc, steps, write_epoch, dynamic_epoch,
                 host->command_input_owned)) {
             const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, 2u, &offset);
-            if (!cart || cart->rom[offset + 1u] != 0x20u || BoundarySkipsInstruction(&registers))
+            if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x20u) || BoundarySkipsInstruction(&registers))
                 return false;
             RunBattleUploadOpcode(cpu, &registers, pc, site, steps, write_epoch, dynamic_epoch,
                 opcode, 3u, Lufia2DecompRunNativeRomControl);
@@ -134,7 +135,7 @@ bool Lufia2RunBattleUploadRequests(const BattleUploadRequestsHost *host, CpuStat
             Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, entry);
             unsigned offset;
             const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-            if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+            if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
                 return false;
             unsigned position = 0u;
             for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
@@ -177,7 +178,7 @@ bool Lufia2RunBattleSpriteRefreshRequest(const BattleUploadRequestsHost *host, C
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry,
         signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
 
     const uint32_t store = entry + 2u;
@@ -213,7 +214,7 @@ bool Lufia2RunBattleBackgroundFlags(const BattleUploadRequestsHost *host, CpuSta
     Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof upload_signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof upload_signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof upload_signature))
         return false;
 
     unsigned position = 0u;

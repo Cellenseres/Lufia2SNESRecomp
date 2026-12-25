@@ -3,6 +3,7 @@
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "battle_counter_continuation.h"
 #include "boundary_opcode.h"
+#include "native_continuation.h"
 #include "native_rom_control.h"
 #include "native_span_bus.h"
 #include "native_wait.h"
@@ -20,11 +21,9 @@ bool Lufia2RunBattleCommandBoundary(CpuState *cpu, uint32_t *pc, long *steps,
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, opcode, length, &offset);
     if (!cart || BoundarySkipsInstruction(&registers))
         return false;
-    if (opcode == 0x22u && Lufia2DecompStackLongReturn(cart->rom + offset + 1u) != target)
+    if (opcode == 0x20u && (site & 0xff0000u) != (target & 0xff0000u))
         return false;
-    if (opcode == 0x20u &&
-        ((site & 0xff0000u) != (target & 0xff0000u) ||
-         (cart->rom[offset + 1u] | (uint32_t)cart->rom[offset + 2u] << 8) != (uint16_t)target))
+    if ((opcode == 0x20u || opcode == 0x22u) && !Lufia2NativeCallReaches(site, target))
         return false;
     timing->run_accounted_span(cpu, &registers, pc, opcode, steps, cap,
         write_epoch, dynamic_epoch, NULL);

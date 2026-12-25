@@ -16,6 +16,7 @@
 #include "native_frame_poll_idle.h"
 #include "native_wait_runtime.h"
 #include "nmi_resume.h"
+#include "rom_code_guard.h"
 #include "runtime_timing.h"
 #include "snes/interp_bridge.h"
 #include "snes/snes.h"
@@ -219,17 +220,17 @@ static unsigned NativeWaitBulk(CpuState *cpu, uint32_t pc, const NativeWait *wai
     if (counter) {
         const uint32_t offset = ((pc & 0x7f0000u) >> 1) | (pc & 0x7fffu);
         if (!cart->rom || offset >= cart->romSize || cart->romSize - offset < 4u ||
-            cart->rom[offset] != 0xc5u || cart->rom[offset + 1u] != 0x40u ||
-            cart->rom[offset + 2u] != 0xf0u || cart->rom[offset + 3u] != 0xfcu)
+            Lufia2CodeByteDiffers(cart, offset, 0xc5u) || Lufia2CodeByteDiffers(cart, offset + 1u, 0x40u) ||
+            Lufia2CodeByteDiffers(cart, offset + 2u, 0xf0u) || Lufia2CodeByteDiffers(cart, offset + 3u, 0xfcu))
             return 0u;
     }
     if (scene) {
         const uint32_t offset = ((pc & 0x7f0000u) >> 1) | (pc & 0x7fffu);
         if (!cart->rom || offset >= cart->romSize || cart->romSize - offset < 5u ||
-            cart->rom[offset] != 0xadu || cart->rom[offset + 1u] != (uint8_t)wait->address ||
-            cart->rom[offset + 2u] != wait->address >> 8 ||
-            cart->rom[offset + 3u] != (brightness ? 0x10u : 0xd0u) ||
-            cart->rom[offset + 4u] != 0xfbu)
+            Lufia2CodeByteDiffers(cart, offset, 0xadu) || Lufia2CodeByteDiffers(cart, offset + 1u, (uint8_t)wait->address) ||
+            Lufia2CodeByteDiffers(cart, offset + 2u, wait->address >> 8) ||
+            Lufia2CodeByteDiffers(cart, offset + 3u, (brightness ? 0x10u : 0xd0u)) ||
+            Lufia2CodeByteDiffers(cart, offset + 4u, 0xfbu))
             return 0u;
     }
     uint64_t phase, charged;

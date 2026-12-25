@@ -1,3 +1,4 @@
+#include "rom_code_guard.h"
 #include "sprite_render_spans.h"
 
 #include "native_span_support.h"
@@ -77,7 +78,7 @@ int Lufia2DecompRunSpriteOamClearSpan(Interp816 *registers, CpuState *cpu,
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, high ? 8u : 13u, &offset);
     const char *signature = high ? "\x00\x01\xe8\xe8\x88\xd0\xf8" :
         "\x00\x01\xe8\xe8\x9e\x00\x01\xe8\xe8\x88\xd0\xf3";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, high ? 7u : 12u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, high ? 7u : 12u))
         return 0;
 
     unsigned cycles = 0;
@@ -104,7 +105,7 @@ int Lufia2DecompRunSpritePlaneClear(Interp816 *registers, CpuState *cpu, uint32_
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = tilemap ? "\x00\x20\x9e\x00\x28\x9e\x00\x30\x9e\x00\x38\xe8\xe8\xe0\x00\x08\xd0\xed" :
         "\x00\x00\xe8\x88\xd0\xf9";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     const unsigned instructions = tilemap ? 8u : 4u;
@@ -189,7 +190,7 @@ int Lufia2DecompRunSpriteOamClearBoundary(Interp816 *registers, CpuState *cpu, u
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = start ? "\x20\xa0\x80\x00\xa2\x00\x00\xa9\x00\xf0" :
         high_table ? "\x10\x00" : "\x20\x6b";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     if (high_table) {
@@ -249,7 +250,7 @@ int Lufia2DecompRunSpriteOamBuildBoundary(Interp816 *registers, CpuState *cpu, u
     unsigned offset;
     const unsigned length = start ? 10u : return_now ? 1u : 3u;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
-    if (!cart || (!return_now && memcmp(cart->rom + offset + 1u,
+    if (!cart || (!return_now && Lufia2CodeDiffers(cart, offset + 1u,
         start ? "\x00\x00\x86\x54\x86\x5a\xa2\x0c\x00" : "\x00\x00", length - 1u)))
         return 0;
 

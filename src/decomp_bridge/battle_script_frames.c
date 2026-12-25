@@ -1,4 +1,5 @@
 #include "battle_script_frames.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include <string.h>
@@ -85,7 +86,7 @@ bool Lufia2ResumeBattleEffectCommand(const BattleScriptFrameHost *host, CpuState
         Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, site);
         unsigned offset;
         const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x80u, 2u, &offset);
-        if (!cart || cart->rom[offset + 1u] != 0xecu)
+        if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0xecu))
             return false;
         RunBattleScriptOpcode(cpu, &registers, pc, steps, write_epoch, dynamic_epoch,
             0x80u, 3u, host->command_opcode);
@@ -130,7 +131,7 @@ bool Lufia2RunBattleScriptSlotSetup(CpuState *cpu, uint32_t *pc, long *steps,
     Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
 
     unsigned position = 0u;

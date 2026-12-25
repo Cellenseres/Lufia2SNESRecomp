@@ -1,6 +1,7 @@
 #include "field_attribute_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 static int FieldAttributeLookup(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                    uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
@@ -13,7 +14,7 @@ static int FieldAttributeLookup(Interp816 *registers, CpuState *cpu, uint32_t pc
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 21u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\xbf\x01\x00\x7f\x29\x03\xeb\xbf\x00\x00\x7f\xa8\x64\x56\xb7\x60\x89\xf0\xf0\x06", 20u))
         return 0;
 
@@ -96,7 +97,7 @@ static int FieldAttributeClass(Interp816 *registers, CpuState *cpu, uint32_t pc,
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = high_class_bits ? "\x08\x85\x56\x80\x12" :
         "\x08\xf0\x0a\xc9\x09\xf0\x02\x80\x08\xa9\x80\x80\x02\xa9\x02\x85\x56";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     if (high_class_bits) {
@@ -187,7 +188,7 @@ static int FieldAttributeWrite(Interp816 *registers, CpuState *cpu, uint32_t pc,
     const char *signature = restore_cursor ?
         "\xbf\x01\x00\x7f\x29\x0c\x0a\x0a\x05\x56\x99\x00\x40\xc8\xe8\xe8\xc6\x54\xd0\xbe" :
         "\x01\x00\x7f\x29\x0c\x0a\x0a\x05\x56\x99\x00\x40\xc8\xe8\xe8\xc6\x54\xd0\xbe";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     if (restore_cursor) {
@@ -261,7 +262,7 @@ static int FieldAttributeCount(Interp816 *registers, CpuState *cpu, uint32_t pc,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 4u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x55\xd0\xba", 3u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x55\xd0\xba", 3u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 2u, false);

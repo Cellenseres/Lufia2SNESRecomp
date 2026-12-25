@@ -1,3 +1,4 @@
+#include "rom_code_guard.h"
 #include "sprite_piece_spans.h"
 
 #include "native_span_support.h"
@@ -15,7 +16,7 @@ int RunBattleSpriteTileRecord(Interp816 *registers, CpuState *cpu, uint32_t pc, 
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 32u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x17\x9d\x00\x00\xe8\xa5\x16\x9d\x00\x00\xe8"
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x17\x9d\x00\x00\xe8\xa5\x16\x9d\x00\x00\xe8"
         "\xa5\x11\x9d\x00\x00\xe8\xa5\x04\x9d\x00\x00\xe8\xa5\x18\x29\x03\x9d\x00\x00\xe8", 31u))
         return 0;
 
@@ -77,7 +78,7 @@ int RunBattleSpriteTileAdvance(Interp816 *registers, CpuState *cpu, uint32_t pc,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 31u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x15\xc2\x20\xa5\x17\x18\x69\x10\x00\x85\x17"
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x15\xc2\x20\xa5\x17\x18\x69\x10\x00\x85\x17"
         "\xe2\x20\xa5\x11\x18\x69\x02\x89\x0f\xd0\x02\x69\x10\x85\x11\xc6\x13\xd0\xc1", 30u))
         return 0;
 
@@ -182,8 +183,8 @@ int RunBattleSpriteTileFar(Interp816 *registers, CpuState *cpu, uint32_t pc, uin
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, call ? 3u : 1u, &offset);
-    if (!cart || (call && (cart->rom[offset + 1u] != (uint8_t)target ||
-        cart->rom[offset + 2u] != (uint8_t)(target >> 8))))
+    if (!cart || (call && (Lufia2CodeByteDiffers(cart, offset + 1u, (uint8_t)target) ||
+        Lufia2CodeByteDiffers(cart, offset + 2u, (uint8_t)(target >> 8)))))
         return 0;
 
     Lufia2SpanFetch(registers, pc, call ? 3u : 1u, probe_first);
@@ -225,7 +226,7 @@ int RunBattleSpriteTileSetup(Interp816 *registers, CpuState *cpu, uint32_t pc, u
     const char *signature = enter ? "\xa9\x7e\x48\xab\x64\x15\x7b\x38\xe5\x07\xeb\xa5\x06\xa8"
         "\x84\x17\x84\x1c\xa5\x00\x0a\x85\x11\x29\xf0\x65\x11\x85\x11\xa5\x05\x3a"
         "\x85\x16\xa6\x08\xa5\x02\x85\x13" : "\x02\x85\x13";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     long progress = 0;
@@ -407,7 +408,7 @@ int RunBattleSpriteTileFinish(Interp816 *registers, CpuState *cpu, uint32_t pc, 
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = next_row ? "\x16\x18\x69\x10\x85\x16\xa4\x1c\x84\x17\xc6\x03\xd0\xae" :
         "\x08\xa5\x15\xab\x60";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     long progress = 0;

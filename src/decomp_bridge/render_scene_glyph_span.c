@@ -1,6 +1,7 @@
 #include "render_timing_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunSceneGlyphEntry(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                 uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
@@ -14,7 +15,7 @@ int Lufia2DecompRunSceneGlyphEntry(Interp816 *registers, CpuState *cpu, uint32_t
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 15u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x8b\x7b\xad\xad\x09\xaa\xbf\x15\xc8\x80\x85\x57\xc2\x30", 14u) ||
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x8b\x7b\xad\xad\x09\xaa\xbf\x15\xc8\x80\x85\x57\xc2\x30", 14u) ||
         !Lufia2DecompIsLoRomDataByte(cart, 0x80c914u))
         return 0;
 
@@ -80,7 +81,7 @@ int Lufia2DecompRunSceneGlyphSelect(Interp816 *registers, CpuState *cpu, uint32_
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 17u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\xaf\x09\xc9\x10\x00\xd0\x03\xa9\x20\x00\x38\xe9\x20\x00\x90\x30", 16u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\xaf\x09\xc9\x10\x00\xd0\x03\xa9\x20\x00\x38\xe9\x20\x00\x90\x30", 16u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 3u, false);
@@ -130,7 +131,7 @@ int Lufia2DecompRunSceneGlyphSetup(Interp816 *registers, CpuState *cpu, uint32_t
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 22u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x0a\x0a\x0a\x18\xaa\xac\xb1\x09\x8c\xb5\x09"
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x0a\x0a\x0a\x18\xaa\xac\xb1\x09\x8c\xb5\x09"
         "\xe2\x20\xa9\x7e\x48\xab\xa9\x10\x85\x58", 21u))
         return 0;
 
@@ -210,7 +211,7 @@ int Lufia2DecompRunSceneGlyphRow(Interp816 *registers, CpuState *cpu, uint32_t p
     unsigned offset;
     const uint32_t source = 0x9af970u + registers->x;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 19u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x70\xf9\x9a\x99\x00\x00\xa5\x57"
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x70\xf9\x9a\x99\x00\x00\xa5\x57"
         "\x99\x01\x00\xe8\xc8\xc8\xc6\x58\xd0\xed", 18u) ||
         !Lufia2DecompIsLoRomDataByte(cart, source))
         return 0;
@@ -283,8 +284,8 @@ int Lufia2DecompRunSceneGlyphReturn(Interp816 *registers, CpuState *cpu, uint32_
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, write_cursor ? 9u : restore ? 2u : 1u, &offset);
-    if (!cart || (write_cursor && memcmp(cart->rom + offset + 1u, "\x20\x98\x8f\xb1\x09\x00\xab\x28", 8u)) ||
-        (!write_cursor && restore && cart->rom[offset + 1u] != 0x28u))
+    if (!cart || (write_cursor && Lufia2CodeDiffers(cart, offset + 1u, "\x20\x98\x8f\xb1\x09\x00\xab\x28", 8u)) ||
+        (!write_cursor && restore && Lufia2CodeByteDiffers(cart, offset + 1u, 0x28u)))
         return 0;
 
     if (!restore) {
@@ -357,7 +358,7 @@ int Lufia2DecompRunBattleGaugeFill(Interp816 *registers, CpuState *cpu, uint32_t
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 8u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x00\x00\xe8\xe8\x88\xd0\xf8", 7u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x00\x00\xe8\xe8\x88\xd0\xf8", 7u))
         return 0;
     const uint32_t bank = (uint32_t)registers->db << 16;
     for (unsigned word = 0; word < count; ++word) {

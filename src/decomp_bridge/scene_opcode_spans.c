@@ -1,6 +1,7 @@
 #include "scene_opcode_spans.h"
 
 #include "native_opcode_fetch.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunSceneLoopOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode) {
     const bool decrement = pc == 0x83a6c4u;
@@ -13,7 +14,7 @@ int Lufia2DecompRunSceneLoopOpcode(Interp816 *registers, uint32_t pc, uint8_t op
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode,
         decrement ? 1u : 2u, &offset);
-    if (!cart || (!decrement && cart->rom[offset + 1u] != (store_slot ? 0xa7u : 0xc5u)))
+    if (!cart || (!decrement && Lufia2CodeByteDiffers(cart, offset + 1u, (store_slot ? 0xa7u : 0xc5u))))
         return 0;
 
     FetchNativeOpcode(registers, pc);

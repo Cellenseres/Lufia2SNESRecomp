@@ -1,6 +1,7 @@
 #include "menu_command_opcodes.h"
 
 #include "native_opcode_fetch.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunMenuOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -96,7 +97,7 @@ int Lufia2DecompRunMenuOpcode(
         return 0;
     const uint32_t bank = pc & 0xff0000u;
     for (unsigned i = 1; i < length; ++i)
-        if (cart->rom[offset + i] != (uint8_t)(expected_operand >> (8u * (i - 1u))))
+        if (Lufia2CodeByteDiffers(cart, offset + i, (uint8_t)(expected_operand >> (8u * (i - 1u)))))
             return 0;
 
     BeginNativeOpcode(registers, pc);

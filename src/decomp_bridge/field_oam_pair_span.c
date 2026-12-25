@@ -1,6 +1,7 @@
 #include "render_sprite_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -49,7 +50,7 @@ int Lufia2DecompRunFieldOamPairSpan(Interp816 *registers, CpuState *cpu, uint32_
         return 0;
     const unsigned first = offset - delta;
     if (cart->romSize < first + 484u ||
-        memcmp(cart->rom + first,
+        Lufia2CodeDiffers(cart, first,
                "\xbb\xa5\x9d\x9d\x02\x00\xa5\x97\x9d\x03\x00\xa5\x91\x9d\x01\x00\xa5\x8f\x9d\x00\x00\xa5\x90"
                "\xf0\x03\x20\x69\xa6\x60\xbb\xa5\x9d\x9d\x02\x00\x1a\x1a\x9d\x06\x00\xa5\x97\x9d\x03\x00\x9d"
                "\x07\x00\x89\x80\xd0\x0d\xa5\x91\x9d\x01\x00\x18\x69\x10\x9d\x05\x00\x80\x0b\xa5\x91\x9d\x05"
@@ -58,7 +59,7 @@ int Lufia2DecompRunFieldOamPairSpan(Interp816 *registers, CpuState *cpu, uint32_
                "\x97\x9d\x03\x00\x9d\x07\x00\xa5\x8f\x9d\x00\x00\x18\x69\x10\x9d\x04\x00\xb0\x04\xa5\x90\xf0"
                "\x06\x20\x69\xa6\x20\x69\xa6\x60",
                146u) ||
-        memcmp(cart->rom + first + 455u,
+        Lufia2CodeDiffers(cart, first + 455u,
                "\x7b\xa5\x58\x29\x03\xaa\xbd\x10\xac\x85\x55\xa5\x58\xe6\x58\x4a\x4a\x29\x1f\xaa\xbd\x00\x03"
                "\x05\x55\x9d\x00\x03\x60",
                29u))

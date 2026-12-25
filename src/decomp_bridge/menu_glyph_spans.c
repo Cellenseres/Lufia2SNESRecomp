@@ -1,6 +1,7 @@
 #include "glyph_render_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 static void WriteMenuGlyphTile(Interp816 *registers, CpuState *cpu, uint32_t pc,
     uint32_t bank, uint32_t tile, bool probe, uint64_t *read_epoch, uint64_t *write_epoch) {
@@ -38,7 +39,7 @@ int Lufia2DecompRunMenuGlyph(Interp816 *registers, CpuState *cpu, uint32_t pc, u
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 11u, &offset);
     const char *signature = write_tile ? "\x40\x00\xad\x64\x05\x9d\x41\x00\xe8\xe8" :
                                         "\xad\x78\x05\xd0\x11\xeb\xc9\xcc\xb0\x12";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, 10u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, 10u))
         return 0;
 
     const uint32_t bank = (uint32_t)registers->db << 16;
@@ -56,7 +57,7 @@ int Lufia2DecompRunMenuGlyph(Interp816 *registers, CpuState *cpu, uint32_t pc, u
             Lufia2SpanAccountInstruction(cpu, 2u);
         }
 
-        if (can_return && offset + 11u < cart->romSize && cart->rom[offset + 11u] == 0x60u) {
+        if (can_return && offset + 11u < cart->romSize && !Lufia2CodeByteDiffers(cart, offset + 11u, 0x60u)) {
             Lufia2SpanFetch(registers, pc + 11u, 1u, true);
             uint16_t return_address = registers->read(registers->mem, ++registers->sp);
             return_address |= (uint16_t)registers->read(registers->mem, ++registers->sp) << 8;
@@ -128,7 +129,7 @@ int Lufia2DecompRunMenuGlyphVariant(Interp816 *registers, CpuState *cpu, uint32_
     const char *signature = raw ? "\x78\x05\xeb\x80\xee" :
         lookup ? "\xeb\xa9\x00\xeb\x38\xe9\xcd\xaa\xbf\x16\x8e\x80\xeb\xbf\x49\x8e\x80\xeb\xfa" :
                  "\x40\x00\xad\x64\x05\x9d\x41\x00\xeb\x9d\x00\x00\xad\x64\x05\x9d\x01\x00\x80\xce";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     const uint32_t bank = (uint32_t)registers->db << 16;

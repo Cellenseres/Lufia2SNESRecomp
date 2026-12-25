@@ -3,6 +3,7 @@
 #include "native_span_support.h"
 
 #include "field_graphics_span_support.h"
+#include "rom_code_guard.h"
 
 static int RunFieldMetatileSelect(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                     uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
@@ -14,7 +15,7 @@ static int RunFieldMetatileSelect(Interp816 *registers, CpuState *cpu, uint32_t 
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 15u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\xbd\x00\x00\x29\x00\x30\xc9\x00\x30\xd0\x03\xae\x08\xd0", 14u))
         return 0;
 
@@ -78,7 +79,7 @@ static int RunFieldMetatileIndex(Interp816 *registers, CpuState *cpu, uint32_t p
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 12u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x00\x00\x29\xff\x03\x0a\x0a\x0a\x65\x65\xaa", 11u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x00\x00\x29\xff\x03\x0a\x0a\x0a\x65\x65\xaa", 11u))
         return 0;
 
     const uint32_t cell = ((uint32_t)registers->db << 16) + registers->x;
@@ -131,7 +132,7 @@ static int RunFieldMetatileWrite(Interp816 *registers, CpuState *cpu, uint32_t p
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 27u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x00\x00\x97\x5d\xbd\x02\x00\x97\x60\x98\x1a\x1a\x29\x3f\x00\xa8"
         "\xbd\x04\x00\x97\x5d\xbd\x06\x00\x97\x60", 26u))
         return 0;
@@ -239,13 +240,13 @@ static int RunFieldMetatileAdvance(Interp816 *registers, CpuState *cpu, uint32_t
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 23u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x98\x1a\x1a\x29\x3f\x00\xa8\xe8\xe8\xa5\x87\x1a\x85\x87\xf0\x06"
         "\xc5\x83\x90\x05\x64\x87", 22u))
         return 0;
 
     const bool can_call = room >= 16 && BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) >= 48u &&
-        offset + 26u <= cart->romSize && !memcmp(cart->rom + offset + 23u, "\x20\xaa\xf6", 3u);
+        offset + 26u <= cart->romSize && !Lufia2CodeDiffers(cart, offset + 23u, "\x20\xaa\xf6", 3u);
     Lufia2SpanFetch(registers, pc, 1u, false);
     uint16_t index = registers->read(registers->mem, ++registers->sp);
     index |= (uint16_t)registers->read(registers->mem, ++registers->sp) << 8;
@@ -346,7 +347,7 @@ static int RunFieldMetatileCount(Interp816 *registers, CpuState *cpu, uint32_t p
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 5u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x26\xd0\xac\x60", 4u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x26\xd0\xac\x60", 4u))
         return 0;
 
     const bool can_return = registers->sp >= 0x1f00u && registers->sp <= 0x1ffdu &&
@@ -382,7 +383,7 @@ static int RunFieldTileSeedReturn(Interp816 *registers, CpuState *cpu, uint32_t 
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 7u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x9c\x20\x03\xe2\x20\x6b", 6u) ||
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x9c\x20\x03\xe2\x20\x6b", 6u) ||
         !Lufia2DecompIsWramByte(((uint32_t)cpu->ram[registers->sp + 1u] << 16) | 0x0320u))
         return 0;
 

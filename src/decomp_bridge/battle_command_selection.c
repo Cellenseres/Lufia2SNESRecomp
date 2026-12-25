@@ -1,4 +1,5 @@
 #include "battle_command_selection.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include <string.h>
@@ -37,7 +38,7 @@ static bool RunDirectBattleCommandPreview(CpuState *cpu, uint32_t *pc, long *ste
     Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
     unsigned position = 0u;
     for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
@@ -64,7 +65,7 @@ static bool RunDirectBattleCommandRepeatIndex(CpuState *cpu, uint32_t *pc, long 
     Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, site);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0xa2u, 3u, &offset);
-    if (!cart || cart->rom[offset + 1u] || cart->rom[offset + 2u])
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0u) || Lufia2CodeByteDiffers(cart, offset + 2u, 0u))
         return false;
     return RunBattleCommandOpcode(cpu, &registers, pc, steps, cap,
         write_epoch, dynamic_epoch, result, 0xa2u, 3u);
@@ -105,7 +106,7 @@ static bool RunDirectBattleCommandChoice(CpuState *cpu, uint32_t *pc, long *step
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(choice[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(choice[index].operand >> (8u * (byte - 1u)))))
                 return false;
         const unsigned clocks = choice[index].cycles + (opcode == 0xd0u && !cpu->_flag_Z);
         if (RunBattleCommandOpcode(cpu, &registers, pc, steps, cap,
@@ -163,7 +164,7 @@ bool Lufia2ResumeBattleCommandConfirmation(CpuState *cpu, uint32_t *pc, long *st
         Interp816 registers = timing->make_registers(cpu, load);
         unsigned offset;
         const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, load, 0xa5u, 2u, &offset);
-        if (!cart || cart->rom[offset + 1u] != 0x26u)
+        if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x26u))
             return false;
         if (RunBattleCommandOpcode(cpu, &registers, pc, steps, cap, write_epoch, dynamic_epoch, result, 0xa5u, 3u) ||
             timing->run_instructions(cpu, pc, steps, cap, write_epoch, dynamic_epoch, result, 0x81cc1cu, 0x81cc1fu))

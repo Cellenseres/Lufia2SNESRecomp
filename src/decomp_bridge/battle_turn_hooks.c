@@ -1,4 +1,5 @@
 #include "battle_turn_hooks.h"
+#include "rom_code_guard.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
 #include <string.h>
@@ -82,7 +83,7 @@ void Lufia2ResultPhaseHook(CpuState *cpu, uint32_t entry) {
     if (push) {
         if (!Lufia2BridgeOpcodeWindowTimingSupported(cpu, entry, reserve, 0x1ffcu, false) ||
             g_snes->dma->hdmaPendingInit || g_snes->cart->romSize <= 0xde8eu ||
-            g_snes->cart->rom[0xde8eu] != 0x48u)
+            Lufia2CodeByteDiffers(g_snes->cart, 0xde8eu, 0x48u))
             return;
         const unsigned fence = !g_snes->hdmaBeamOff && g_snes->vPos < 225u &&
             g_snes->hPos < 1024u ? 1024u : 1364u;

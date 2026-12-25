@@ -1,3 +1,4 @@
+#include "rom_code_guard.h"
 #include "sprite_render_spans.h"
 
 #include "native_span_support.h"
@@ -19,9 +20,9 @@ int Lufia2DecompRunSpriteFrameCall(Interp816 *registers, CpuState *cpu, uint32_t
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, wait_call ? 7u : 4u, &offset);
     if (!cart)
         return 0;
-    if (wait_call ? memcmp(cart->rom + offset + 1u, "\x80\x85\x72\x20\x48\x8b", 6u) != 0 :
-        (cart->rom[offset + 1u] != (uint8_t)target || cart->rom[offset + 2u] != target >> 8 ||
-         cart->rom[offset + 3u] != 0x86u))
+    if (wait_call ? Lufia2CodeDiffers(cart, offset + 1u, "\x80\x85\x72\x20\x48\x8b", 6u) != 0 :
+        (Lufia2CodeByteDiffers(cart, offset + 1u, (uint8_t)target) || Lufia2CodeByteDiffers(cart, offset + 2u, target >> 8) ||
+         Lufia2CodeByteDiffers(cart, offset + 3u, 0x86u)))
         return 0;
 
     bool flag_progress = false;
@@ -65,7 +66,7 @@ int Lufia2DecompRunSpriteAnimateBoundary(Interp816 *registers, CpuState *cpu, ui
     unsigned offset;
     const unsigned length = entering ? 4u : 3u;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, entering ? "\x10\xa2\x00" : "\x10\x6b", length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, entering ? "\x10\xa2\x00" : "\x10\x6b", length - 1u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 2u, false);
@@ -105,7 +106,7 @@ int Lufia2DecompRunSpriteAnimationFramePointer(Interp816 *registers, CpuState *c
         return 0;
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 15u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x5d\x9d\x28\x13\x85\x60\xc8\xb7"
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x5d\x9d\x28\x13\x85\x60\xc8\xb7"
         "\x5d\x9d\x58\x13\x85\x61", 14u))
         return 0;
 
@@ -165,7 +166,7 @@ int Lufia2DecompRunSpriteAnimationMarker(Interp816 *registers, CpuState *cpu, ui
         return 0;
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 10u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x60\xc9\xfe\xf0\x08\xc9\xff\xf0\x09", 9u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x60\xc9\xfe\xf0\x08\xc9\xff\xf0\x09", 9u))
         return 0;
 
     const uint32_t pointer = cpu->ram[0x60u] | ((uint32_t)cpu->ram[0x61u] << 8) |
@@ -222,7 +223,7 @@ int Lufia2DecompRunSpriteAnimationFinish(Interp816 *registers, CpuState *cpu, ui
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = set_timer ? "\x78\x14\x60" :
         previous_frame ? "\x48\x14\x80\xd9" : "\x48\x14\xa0\x00\x80\xd7";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 3u, false);
@@ -271,7 +272,7 @@ int Lufia2DecompRunSpriteAnimationSlotSeed(Interp816 *registers, CpuState *cpu, 
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = load_script ? "\xc8\x12\x85\x5d\xbd\xf8\x12\x85\x5e\xbd\x38\x12"
         "\x85\x5f\x85\x62\xfe\x48\x14\xbd\x48\x14\x0a\xa8" : "\x48\x14\x0a\xa8";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     unsigned cycles = 0;

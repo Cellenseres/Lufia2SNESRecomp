@@ -1,4 +1,5 @@
 #include "battle_result_continuation.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "battle_counter_continuation.h"
@@ -138,8 +139,8 @@ static bool ResumeDirectBattleAnimationInput(const BattleResultHost *host, CpuSt
             Interp816 registers = timing->make_registers(cpu, site);
             unsigned offset;
             const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x20u, 3u, &offset);
-            if (!cart || cart->rom[offset + 1u] != (repeat_call ? 0x9bu : 0xa6u) ||
-                cart->rom[offset + 2u] != 0xe7u || BoundarySkipsInstruction(&registers))
+            if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, (repeat_call ? 0x9bu : 0xa6u)) ||
+                Lufia2CodeByteDiffers(cart, offset + 2u, 0xe7u) || BoundarySkipsInstruction(&registers))
                 return false;
             timing->run_accounted_span(cpu, &registers, pc, 0x20u, steps, cap, write_epoch, dynamic_epoch, NULL);
         }

@@ -3,6 +3,7 @@
 #include "native_opcode_fetch.h"
 
 #include "lufia2/battle_effect_slot_steps.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunEffectCommandStep(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -44,8 +45,8 @@ int Lufia2DecompRunEffectCommandStep(
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, fetched, &offset);
     if (!cart ||
-        (fetched >= 2u && cart->rom[offset + 1u] != operand) ||
-        (fetched == 3u && cart->rom[offset + 2u] != 0x8cu))
+        (fetched >= 2u && Lufia2CodeByteDiffers(cart, offset + 1u, operand)) ||
+        (fetched == 3u && Lufia2CodeByteDiffers(cart, offset + 2u, 0x8cu)))
         return 0;
 
     (void)registers->read(registers->mem, pc);

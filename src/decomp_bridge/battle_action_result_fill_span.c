@@ -2,6 +2,7 @@
 
 #include "frame_returns.h"
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunBattleActionResultFill(Interp816 *registers, CpuState *cpu,
     uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
@@ -22,7 +23,7 @@ int Lufia2DecompRunBattleActionResultFill(Interp816 *registers, CpuState *cpu,
     if (!cart || offset < delta) return 0;
     const unsigned start = offset - delta;
     if (cart->romSize < start + 7u ||
-        memcmp(cart->rom + start, "\x9f\x0c\xf6\x7f\xca\x10\xf9", 7u))
+        Lufia2CodeDiffers(cart, start, "\x9f\x0c\xf6\x7f\xca\x10\xf9", 7u))
         return 0;
     NativeSpanState span = {BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline), step_budget, 0, 0, 0, 0};
     if (delta == 4u) goto previous_byte;

@@ -1,4 +1,5 @@
 #include "battle_action_hooks.h"
+#include "rom_code_guard.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_ACTION_RECORD_COPY_SPANS) || \
     defined(LUFIA2_HAVE_NATIVE_ACTION_COPY_SPANS) || \
@@ -371,7 +372,7 @@ static void ProbeActionAttribute(CpuState *cpu) {
     const uint8_t expected[] = {0xb7u, 0xb8u, 0xd0u, 0x03u, 0x4cu, 0xedu, 0xd3u};
     const Cart *cart = g_snes->cart;
     if (cart->romSize < rom_offset + sizeof expected ||
-        memcmp(cart->rom + rom_offset, expected, sizeof expected) != 0 ||
+        Lufia2CodeDiffers(cart, rom_offset, expected, sizeof expected) != 0 ||
         !Lufia2DecompFrameRangeAllows(entry, fence, Lufia2BattleActionParameterHookOwned) ||
         Lufia2DecompFrameOwnedSpanBudget(entry, fence, Lufia2BattleActionParameterHook) < 3u)
         return;

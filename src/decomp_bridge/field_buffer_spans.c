@@ -2,6 +2,7 @@
 
 #include "native_span_support.h"
 #include "field_graphics_span_support.h"
+#include "rom_code_guard.h"
 
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -40,8 +41,7 @@ int Lufia2DecompRunFieldFixedGraphicsSpan(Interp816 *registers, CpuState *cpu, u
             return 0;
         const unsigned first = offset - delta;
         if (cart->romSize < first + 91u ||
-            memcmp(
-                cart->rom + first,
+            Lufia2CodeDiffers(cart, first,
                 "\x48\xda\x5a\x8b\x08\xe2\x20\xc2\x10\xa9\x01\x8d\x00\x43\xa2\x00\x85\x8e\x02\x43\xa9\x9f\x8d"
                 "\x04\x43\xa2\x00\x10\x8e\x05\x43\xa9\x18\x8d\x01\x43\xa2\x00\x10\x8e\x16\x21\xa9\x01\x8d\x0b"
                 "\x42\xa9\x01\x8d\x00\x43\xa2\xfc\xe2\x8e\x02\x43\xa9\xa5\x8d\x04\x43\xa2\x00\x03\x8e\x05\x43"
@@ -580,7 +580,7 @@ static int Lufia2DecompRunFieldDivisionDelay(Interp816 *registers, CpuState *cpu
     const unsigned delta = pc - 0x80f81cu;
     if (!cart || offset < delta) return 0;
     const unsigned first = offset - delta;
-    if (cart->romSize < first + 5u || memcmp(cart->rom + first, "\xa5\x00\xc2\x20\x60", 5u))
+    if (cart->romSize < first + 5u || Lufia2CodeDiffers(cart, first, "\xa5\x00\xc2\x20\x60", 5u))
         return 0;
     NativeSpanState span = {BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline), step_budget, 0, 0, 0, 0};
     if (pc == 0x80f820u) goto return_short;
@@ -636,7 +636,7 @@ int Lufia2DecompRunFieldRedrawFrame(Interp816 *registers, CpuState *cpu,
     const unsigned delta = pc - 0x80f4ccu;
     if (!cart || offset < delta) return 0;
     const unsigned first = offset - delta;
-    if (cart->romSize < first + 33u || memcmp(cart->rom + first,
+    if (cart->romSize < first + 33u || Lufia2CodeDiffers(cart, first,
         "\xa5\x13\xa8\x18\x69\x10\x00\x85\x13\xa6\x15\xa5\x11\x20\x34\xf7"
         "\xa6\x30\xa4\x2d\x20\xc6\xf6\xc6\x17\xd0\xe5\x28\xab\x7a\xfa\x68\x6b", 33u))
         return 0;
@@ -822,7 +822,7 @@ int Lufia2DecompRunFieldRowBufferSetup(Interp816 *registers, CpuState *cpu,
     const unsigned delta = pc - 0x80f6c6u;
     if (!cart || offset < delta) return 0;
     const unsigned first = offset - delta;
-    if (cart->romSize < first + 25u || memcmp(cart->rom + first,
+    if (cart->romSize < first + 25u || Lufia2CodeDiffers(cart, first,
         "\xa9\x10\x00\x85\x26\x98\x29\xc0\xff\x18\x65\x2a\x85\x5d\x18"
         "\x69\x40\x00\x85\x60\x98\x29\x3f\x00\xa8", 25u))
         return 0;

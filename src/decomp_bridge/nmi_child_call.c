@@ -6,6 +6,7 @@
 #include "direct_nmi_runtime.h"
 #include "frame_paired_calls.h"
 #include "frame_returns.h"
+#include "native_continuation.h"
 #include "native_rom_control.h"
 #include "native_span_bus.h"
 
@@ -46,8 +47,7 @@ int Lufia2BridgeRunDirectNmiCall(CpuState *cpu, uint32_t *pc, long *steps, uint3
     if (!far) {
         unsigned rom_offset;
         const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0x20u, 3u, &rom_offset);
-        if (!cart || cart->rom[rom_offset + 1u] != (uint8_t)target ||
-            cart->rom[rom_offset + 2u] != (uint8_t)(target >> 8))
+        if (!cart || !Lufia2NativeCallReaches(site, 0x800000u | (uint16_t)target))
             return 0;
     }
 

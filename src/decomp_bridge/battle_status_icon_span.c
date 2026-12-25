@@ -4,6 +4,7 @@
 #include "render_timing_spans.h"
 #include "frame_returns.h"
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunBattleStatusIcon(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                          uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
@@ -28,7 +29,7 @@ int Lufia2DecompRunBattleStatusIcon(Interp816 *registers, CpuState *cpu, uint32_
     const char *signature = select ? "\x79\x14\xd0\x03\x4c\xf3\x88" : advance ?
         "\x20\xad\x91\x14\x18\x69\x0d\x00\x8d\x91\x14\xe2\x20\xe8\xe8\xc8\xc8\xc8\xc8\xc0\x14\x00\xf0\x03\x4c\x5a\x88" :
         "\xac\x91\x14\x99\x38\x14\xb9\x35\x14\x29\x7f\x99\x35\x14\x7a\x80\xcf";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     if (select) {

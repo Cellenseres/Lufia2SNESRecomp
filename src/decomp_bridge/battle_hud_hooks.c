@@ -1,4 +1,5 @@
 #include "battle_hud_hooks.h"
+#include "rom_code_guard.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
 #include <string.h>
@@ -573,7 +574,7 @@ static void ActorBridgeBattleWindowEnd(CpuState *cpu, uint32_t entry) {
     const unsigned offset = (uint16_t)entry;
     const Cart *cart = g_snes->cart;
     if (cart->romSize < offset + end - entry ||
-        memcmp(cart->rom + offset, finish ? restore_bank : increments, end - entry))
+        Lufia2CodeDiffers(cart, offset, finish ? restore_bank : increments, end - entry))
         return;
 
     const FixedSpanOpcode *timing = finish ? battle_window_finish : battle_window_bottom_call;

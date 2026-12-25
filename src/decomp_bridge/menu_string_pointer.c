@@ -1,6 +1,7 @@
 #include "glyph_render_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunMenuStringPointer(Interp816 *registers, CpuState *cpu,
     uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
@@ -17,7 +18,7 @@ int Lufia2DecompRunMenuStringPointer(Interp816 *registers, CpuState *cpu,
     const unsigned delta = pc - 0x808a99u;
     if (!cart || offset < delta) return 0;
     const unsigned first = offset - delta;
-    if (cart->romSize < first + 20u || memcmp(cart->rom + first,
+    if (cart->romSize < first + 20u || Lufia2CodeDiffers(cart, first,
         "\xc2\x20\xb7\x5d\x85\x60\xc8\xc8\xe2\x20\xa5\x5f\x85\x62\x20\xca\x8b\x82\x00\xfe", 20u))
         return 0;
     const uint16_t source_low = (uint16_t)(registers->dp + 0x5du);

@@ -1,3 +1,4 @@
+#include "rom_code_guard.h"
 #include "sprite_piece_spans.h"
 
 #include "native_span_support.h"
@@ -12,7 +13,7 @@ int Lufia2DecompRunSpritePieceOffsets(Interp816 *registers, CpuState *cpu,
 
     unsigned rom_offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 10u, &rom_offset);
-    if (!cart || memcmp(cart->rom + rom_offset + 1u, "\x20\xb7\x5d\x85\x58\xc8\xc8\xe2\x20", 9u))
+    if (!cart || Lufia2CodeDiffers(cart, rom_offset + 1u, "\x20\xb7\x5d\x85\x58\xc8\xc8\xe2\x20", 9u))
         return 0;
 
     const uint32_t pointer = cpu->ram[0x5du] |
@@ -75,7 +76,7 @@ int Lufia2DecompRunSpritePiecePosition(Interp816 *registers, CpuState *cpu,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 27u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\xa4\x5a\xbd\x88\x13\x38\xe5\x59\x99\x00\x01\xc8\xea"
         "\xbd\xe8\x13\x38\xe5\x58\x99\x00\x01\xc8\x84\x5a\x7a", 26u))
         return 0;

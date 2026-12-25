@@ -1,4 +1,5 @@
 #include "menu_window_request.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include <assert.h>
@@ -94,7 +95,7 @@ bool Lufia2RunMenuWindowRequest(const MenuWindowRequestHost *host, CpuState *cpu
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(request[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(request[index].operand >> (8u * (byte - 1u)))))
                 return false;
         const unsigned cycles = request[index].cycles +
             (site == 0x829316u && cpu->_flag_Z) +

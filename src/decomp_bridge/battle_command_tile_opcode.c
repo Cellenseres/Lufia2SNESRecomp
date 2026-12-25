@@ -3,6 +3,7 @@
 #include "native_opcode_fetch.h"
 
 #include "lufia2/battle_command_steps.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunCommandTileCall(Interp816 *registers, uint8_t opcode) {
     const uint32_t pc = 0x81cbafu;
@@ -11,7 +12,7 @@ int Lufia2DecompRunCommandTileCall(Interp816 *registers, uint8_t opcode) {
         return 0;
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 3u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x58u || cart->rom[offset + 2u] != 0xbeu)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x58u) || Lufia2CodeByteDiffers(cart, offset + 2u, 0xbeu))
         return 0;
 
     FetchNativeOpcode(registers, pc);

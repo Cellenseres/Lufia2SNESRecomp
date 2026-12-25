@@ -2,6 +2,7 @@
 
 #include "native_span_support.h"
 #include "field_graphics_span_support.h"
+#include "rom_code_guard.h"
 
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -85,8 +86,7 @@ int Lufia2DecompRunFieldRestoreSpan(Interp816 *registers, CpuState *cpu, uint32_
             return 0;
         const unsigned first = offset - delta;
         if (cart->romSize < first + 252u ||
-            memcmp(
-                cart->rom + first,
+            Lufia2CodeDiffers(cart, first,
                 "\x48\xda\x5a\x8b\x08\xe2\x30\x4b\xab\x8b\xc2\x30\xa2\x00\xbf\xa0\x20\x04\xa9\xff\x00\x54\x00"
                 "\xa6\xa2\x0d\xfb\xa0\x20\x03\xa9\x1f\x00\x54\x00\xa6\xe2\x20\xab\xc2\x20\xa9\x00\x00\x8f\xf8"
                 "\xd4\x7f\x8f\x9a\xd5\x7f\x8d\x46\x12\x8d\x48\x12\x8d\x4a\x12\x8d\x4c\x12\x8d\x3e\x12\x8d\x40"
@@ -106,7 +106,7 @@ int Lufia2DecompRunFieldRestoreSpan(Interp816 *registers, CpuState *cpu, uint32_
             return 0;
         const unsigned first = offset - delta;
         if (cart->romSize < first + 102u ||
-            memcmp(cart->rom + first,
+            Lufia2CodeDiffers(cart, first,
                    "\x08\xe2\x20\xc2\x10\x9c\x34\x07\x9c\x35\x07\x7b\x8f\x81\xd0\x7f\x8f\x82\xd0\x7f\x8f\x83"
                    "\xd0\x7f\x8f\x84\xd0\x7f\xa2\x07\x00\x9f\x4f\xd0\x7f\x9f\x57\xd0\x7f\xca\x10\xf5\xa2\x07"
                    "\x00\x9f\x8c\xd1\x7f\xca\x10\xf9\x8f\xb3\x09\x00\x8f\xae\xd0\x7f\xa9\xff\x8d\x69\x12\x9c"

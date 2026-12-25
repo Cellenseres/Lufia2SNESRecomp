@@ -1,6 +1,7 @@
 #include "glyph_render_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -76,7 +77,7 @@ int Lufia2DecompRunBattleGlyphSpan(Interp816 *registers, CpuState *cpu, uint32_t
         return 0;
     const unsigned first = offset - delta;
     if (cart->romSize < first + 61u ||
-        memcmp(cart->rom + first,
+        Lufia2CodeDiffers(cart, first,
                "\xc9\xcd\xb0\x0f\xc9\x10\xb0\x07\xc9\x00\xf0\x03\x18\x69\xdf\xeb\xa9\x00\x60\xda\x38\xe9\xcd"
                "\xc2\x20\x29\xff\x00\xaa\xe2\x20\x48\xbf\xc9\xb2\x97\xeb\x68\xfa\xc9\x14\x90\x0f\xc9\x19\x90"
                "\x08\xc9\x2d\x90\x07\xc9\x32\xf0\x03\xa9\xce\x60\xa9\xcd\x60",

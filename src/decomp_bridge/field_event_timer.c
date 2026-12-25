@@ -1,4 +1,5 @@
 #include "field_event_timer.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "field_event_script_continuation.h"
@@ -51,7 +52,7 @@ static void RunDirectEventTimerPrefix(CpuState *cpu, uint32_t *pc, long *steps,
         if (!cart)
             return;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(prefix[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(prefix[index].operand >> (8u * (byte - 1u)))))
                 return;
         RunEventTimerOpcode(cpu, &registers, pc, site, prefix[index].opcode, prefix[index].cycles,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -67,8 +68,8 @@ static bool RunDirectEventTimerLoad(CpuState *cpu, uint32_t *pc, long *steps,
     Interp816 registers = timing->make_registers(cpu, *pc);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0xbfu, 4u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x8cu ||
-        cart->rom[offset + 2u] != 0xd1u || cart->rom[offset + 3u] != 0x7fu)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x8cu) ||
+        Lufia2CodeByteDiffers(cart, offset + 2u, 0xd1u) || Lufia2CodeByteDiffers(cart, offset + 3u, 0x7fu))
         return false;
     RunEventTimerOpcode(cpu, &registers, pc, *pc, 0xbfu, 5u,
         steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -78,7 +79,7 @@ static bool RunDirectEventTimerLoad(CpuState *cpu, uint32_t *pc, long *steps,
         return false;
     registers = timing->make_registers(cpu, *pc);
     cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0x10u, 2u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x2du)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x2du))
         return false;
     RunEventTimerOpcode(cpu, &registers, pc, *pc, 0x10u, 2u + !cpu->_flag_N,
         steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -98,7 +99,7 @@ static bool RunDirectActiveEventTimerSlot(CpuState *cpu, uint32_t *pc, long *ste
     Interp816 registers = timing->make_registers(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
     unsigned position = 0u;
     for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
@@ -129,7 +130,7 @@ static bool RunDirectEventTimerLoopTail(CpuState *cpu, uint32_t *pc, long *steps
     Interp816 registers = timing->make_registers(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
     unsigned position = 0u;
     for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
@@ -185,7 +186,7 @@ static bool RunDirectEventTimerScan(CpuState *cpu, uint32_t *pc, long *steps,
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(scan[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(scan[index].operand >> (8u * (byte - 1u)))))
                 return false;
         const unsigned cycles = scan[index].cycles + (opcode == 0x10u && !cpu->_flag_N);
         RunEventTimerOpcode(cpu, &registers, pc, site, opcode, cycles,
@@ -303,7 +304,7 @@ static bool RunDirectDueEventActorResume(const FieldEventTimerHost *host, CpuSta
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(restore[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(restore[index].operand >> (8u * (byte - 1u)))))
                 return false;
         RunEventTimerOpcode(cpu, &registers, pc, site, opcode, restore[index].cycles,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -356,7 +357,7 @@ bool Lufia2RunDueFieldEventTimerSlot(const FieldEventTimerHost *host, CpuState *
     Interp816 registers = timing->make_registers(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
     unsigned position = 0u;
     for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {
@@ -423,7 +424,7 @@ static void RunDirectEventTimerRestore(CpuState *cpu, uint32_t *pc, long *steps,
         if (!cart)
             return;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(restore[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(restore[index].operand >> (8u * (byte - 1u)))))
                 return;
         const unsigned cycles = restore[index].cycles + (opcode == 0xf0u && cpu->_flag_Z);
         RunEventTimerOpcode(cpu, &registers, pc, site, opcode, cycles,

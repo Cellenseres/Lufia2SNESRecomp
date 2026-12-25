@@ -2,6 +2,7 @@
 
 #include "native_rom_control.h"
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 static int RunMenuMultiplyStep(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
     uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
@@ -14,7 +15,7 @@ static int RunMenuMultiplyStep(Interp816 *registers, CpuState *cpu, uint32_t pc,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 24u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x72\x15\x90\x0a\xad\x76\x15\x18\x6d\x70\x15\x8d\x76\x15"
         "\x6e\x76\x15\x6e\x74\x15\xca\xd0\xe8", 23u))
         return 0;
@@ -94,7 +95,7 @@ static int RunMenuMultiplyFrame(Interp816 *registers, CpuState *cpu, uint32_t pc
     const unsigned length = entering ? 13u : 3u;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = entering ? "\x08\xc2\x30\x9c\x74\x15\x9c\x76\x15\xa2\x10\x00" : "\xfa\x6b";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     long progress = 0;
@@ -214,9 +215,9 @@ int Lufia2DecompRunMenuSlotClear(Interp816 *registers, CpuState *cpu,
     if (!cart || offset < phase) return 0;
     const unsigned first = offset - phase;
     if (cart->romSize < first + 25u ||
-        memcmp(cart->rom + first, "\x08\xc2\x30\x8a\xa2\x00\x00\x4a\x90\x07\xe2\x20\x9e", 13u) ||
-        cart->rom[first + 13u] != (uint8_t)table ||
-        memcmp(cart->rom + first + 14u, "\x11\xc2\x20\xe8\xe0\x10\x00\xd0\xf0\x28\x6b", 11u))
+        Lufia2CodeDiffers(cart, first, "\x08\xc2\x30\x8a\xa2\x00\x00\x4a\x90\x07\xe2\x20\x9e", 13u) ||
+        Lufia2CodeByteDiffers(cart, first + 13u, (uint8_t)table) ||
+        Lufia2CodeDiffers(cart, first + 14u, "\x11\xc2\x20\xe8\xe0\x10\x00\xd0\xf0\x28\x6b", 11u))
         return 0;
     const uint32_t bank = (uint32_t)registers->db << 16;
     NativeSpanState span = BeginNativeSpan(cpu, step_budget);

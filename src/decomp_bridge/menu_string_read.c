@@ -1,6 +1,7 @@
 #include "menu_branch_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunMenuStringRead(Interp816 *registers, CpuState *cpu,
                               uint32_t pc, uint8_t opcode,
@@ -18,7 +19,7 @@ int Lufia2DecompRunMenuStringRead(Interp816 *registers, CpuState *cpu,
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = reload_cursor ? "\x75\x05\xb7\x5d\xc8\xc9\x10\x90\x05" :
                                            "\x5d\xc8\xc9\x10\x90\x05";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     const uint32_t pointer = cpu->ram[0x5du] |

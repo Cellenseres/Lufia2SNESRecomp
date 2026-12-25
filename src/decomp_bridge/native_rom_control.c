@@ -202,33 +202,19 @@ bool Lufia2DecompIsRamBlockMove(uint32_t pc) {
     return pc == 0x83057du || pc == 0x86057du;
 }
 
-LUFIA2_ROM_NOINLINE int Lufia2DecompRunBlockMove(Interp816 *registers, uint32_t pc, uint8_t opcode) {
+LUFIA2_ROM_NOINLINE int Lufia2DecompRunBlockMove(Interp816 *registers, uint32_t pc, uint8_t opcode, unsigned operand) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \
     (defined(SNESRECOMP_REVERSE_DEBUG) && SNESRECOMP_REVERSE_DEBUG)
     return 0;
 #endif
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 3u, &offset);
-    const uint8_t *operands;
-    if (cart) {
-        operands = cart->rom + offset + 1u;
-    } else {
-        const CpuState *cpu = registers->mem;
-        if (!Lufia2DecompIsRamBlockMove(pc) || opcode != 0x54u ||
-            registers->k != (pc >> 16) || registers->pc != (uint16_t)pc ||
-            registers->e || registers->waiting || registers->stopped ||
-            registers->nmiWanted || registers->irqWanted ||
-            !cpu || !cpu->ram || cpu->ram[(uint16_t)pc] != opcode ||
-            !g_snes || !g_snes->cart)
-            return 0;
-        cart = g_snes->cart;
-        if (cart->type != CART_LOROM || cart->superfx || cart->cx4 ||
-            cart->dsp1 || cart->sdd1 || cart->sa1)
-            return 0;
-        operands = cpu->ram + (uint16_t)pc + 1u;
-    }
-    const uint32_t destination = ((uint32_t)operands[0] << 16) | registers->y;
-    const uint32_t source = ((uint32_t)operands[1] << 16) | registers->x;
+    if (!cart)
+        return 0;
+    const uint8_t destination_bank = (uint8_t)operand;
+    const uint8_t source_bank = (uint8_t)(operand >> 8);
+    const uint32_t destination = ((uint32_t)destination_bank << 16) | registers->y;
+    const uint32_t source = ((uint32_t)source_bank << 16) | registers->x;
     if (!Lufia2DecompIsWramByte(destination) ||
         (!Lufia2DecompIsWramByte(source) && !Lufia2DecompIsLoRomDataByte(cart, source)))
         return 0;
@@ -238,8 +224,8 @@ LUFIA2_ROM_NOINLINE int Lufia2DecompRunBlockMove(Interp816 *registers, uint32_t 
     (void)registers->read(registers->mem, program_bank | registers->pc++);
     g_interp816_cur_pc = pc;
     registers->cyclesUsed = 7u;
-    const uint8_t destination_bank = registers->read(registers->mem, program_bank | registers->pc++);
-    const uint8_t source_bank = registers->read(registers->mem, program_bank | registers->pc++);
+    (void)registers->read(registers->mem, program_bank | registers->pc++);
+    (void)registers->read(registers->mem, program_bank | registers->pc++);
     registers->db = destination_bank;
     const uint8_t value = registers->read(registers->mem, ((uint32_t)source_bank << 16) | registers->x);
     registers->write(registers->mem, ((uint32_t)destination_bank << 16) | registers->y, value);
@@ -321,7 +307,8 @@ static bool Lufia2DecompCanReadControlPointer(const Cart *cart, uint32_t address
         Lufia2DecompIsLoRomDataByte(cart, address | 0x800000u);
 }
 
-LUFIA2_ROM_NOINLINE int Lufia2DecompRunIndirectControlOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode) {
+LUFIA2_ROM_NOINLINE int Lufia2DecompRunIndirectControlOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode,
+    unsigned operand) {
     const bool far = opcode == 0xdcu;
     const bool call = opcode == 0xfcu;
     const bool indexed = opcode == 0x7cu || call;
@@ -333,19 +320,17 @@ LUFIA2_ROM_NOINLINE int Lufia2DecompRunIndirectControlOpcode(Interp816 *register
     if (!cart || (call && (registers->sp < 0x1f02u || registers->sp > 0x1fffu)))
         return 0;
 
-    const unsigned expected_operand = cart->rom[offset + 1u] | ((unsigned)cart->rom[offset + 2u] << 8);
-    const unsigned expected_pointer = expected_operand + index;
+    const unsigned pointer = operand + index;
     for (unsigned byte = 0u; byte < (far ? 3u : 2u); ++byte)
-        if (!Lufia2DecompCanReadControlPointer(cart, pointer_bank | (uint16_t)(expected_pointer + byte)))
+        if (!Lufia2DecompCanReadControlPointer(cart, pointer_bank | (uint16_t)(pointer + byte)))
             return 0;
 
     registers->cyclesUsed = 0u;
     (void)registers->read(registers->mem, program_bank | registers->pc++);
     g_interp816_cur_pc = pc;
     registers->cyclesUsed = call ? 8u : opcode == 0x6cu ? 5u : 6u;
-    unsigned pointer = registers->read(registers->mem, program_bank | registers->pc++);
-    pointer |= (unsigned)registers->read(registers->mem, program_bank | registers->pc++) << 8;
-    pointer += index;
+    (void)registers->read(registers->mem, program_bank | registers->pc++);
+    (void)registers->read(registers->mem, program_bank | registers->pc++);
     const uint16_t destination = Lufia2DecompReadData(registers, pointer_bank | (uint16_t)pointer,
         pointer_bank | (uint16_t)(pointer + 1u), true);
     if (call) {

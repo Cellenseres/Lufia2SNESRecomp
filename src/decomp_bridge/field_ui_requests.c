@@ -1,4 +1,5 @@
 #include "field_ui_requests.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "field_item_notice_frame.h"
@@ -140,7 +141,7 @@ static bool ResumeStatusItemRequestReturn(FieldUiResumeFrame resume_frame, CpuSt
     Interp816 registers = lufia2_direct_continuation_runtime.make_registers(cpu, site);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0xe2u, 2u, &offset);
-    if (!cart || cart->rom[offset + 1u] != 0x10u)
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x10u))
         return false;
     RunFieldStatusOpcode(cpu, &registers, pc, steps, write_epoch, dynamic_epoch,
         0xe2u, 3u, Lufia2DecompRunNativeRomControl);

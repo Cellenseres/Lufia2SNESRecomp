@@ -1,4 +1,5 @@
 #include "map_fade_recovery.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "direct_continuation_runtime.h"
@@ -164,7 +165,7 @@ bool Lufia2ResumeMapFadeComplete(const MapFadeRecoveryHost *host, CpuState *cpu,
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(setup[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(setup[index].operand >> (8u * (byte - 1u)))))
                 return false;
         timing->run_boundary(cpu, &registers, site, opcode, setup[index].cycles,
             steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);

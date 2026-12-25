@@ -2,6 +2,7 @@
 
 #include "native_span_support.h"
 #include "menu_window_patterns.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunMenuWindowCorner(Interp816 *registers, CpuState *cpu,
     uint32_t pc, uint8_t opcode, uint64_t dynamic_epoch, uint64_t write_epoch,
@@ -22,7 +23,7 @@ int Lufia2DecompRunMenuWindowCorner(Interp816 *registers, CpuState *cpu,
     const char *signature = three_rows
         ? "\xbe\x7e\x82\x86\x5d\xaa\xa0\x00\x00\xb1\x5d\x9f\x00\x20\x7e\xc8\xc8\xb1\x5d\x9f\x02\x20\x7e\xc8\xc8\x8a\x18\x69\x40\x00\xaa\xc0\x0c\x00\xd0\xe5\x60"
         : "\xbe\x7e\x82\x86\x5d\xaa\xa0\x00\x00\xb1\x5d\x9f\x00\x20\x7e\xc8\xc8\xb1\x5d\x9f\x02\x20\x7e\xc8\xc8\x8a\x18\x69\x40\x00\xaa\xc0\x08\x00\xd0\xe5\x60";
-    if (cart->romSize < first + 37u || memcmp(cart->rom + first, signature, 37u)) return 0;
+    if (cart->romSize < first + 37u || Lufia2CodeDiffers(cart, first, signature, 37u)) return 0;
     const uint16_t pointer_low = (uint16_t)(registers->dp + 0x5du);
     const uint16_t pointer_high = (uint16_t)(registers->dp + 0x5eu);
     const unsigned direct_penalty = (registers->dp & 0xffu) != 0u;

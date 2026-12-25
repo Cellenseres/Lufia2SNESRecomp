@@ -1,6 +1,7 @@
 #include "menu_text_position_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 static int FinishWorldMenuIdle(Interp816 *registers, CpuState *cpu, unsigned cycles, bool can_return,
     uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps) {
@@ -27,13 +28,13 @@ int Lufia2DecompRunWorldMenuIdle(Interp816 *registers, CpuState *cpu, uint32_t p
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 16u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x46\x89\x40\xf0\x4e\xad\xe1\x09\xf0\x05\xad\xe0\x09\xd0\x44", 15u))
         return 0;
 
     const bool can_return = registers->sp >= 0x1f00u && registers->sp <= 0x1ffdu &&
         BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline) >= 26u &&
-        offset + 0x54u < cart->romSize && cart->rom[offset + 0x54u] == 0x60u;
+        offset + 0x54u < cart->romSize && !Lufia2CodeByteDiffers(cart, offset + 0x54u, 0x60u);
 
     Lufia2SpanFetch(registers, pc, 2u, false);
     const uint8_t input = registers->read(registers->mem, 0x46u);

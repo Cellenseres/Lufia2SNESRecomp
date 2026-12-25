@@ -1,4 +1,5 @@
 #include "nmi_call_boundaries.h"
+#include "rom_code_guard.h"
 
 #include <assert.h>
 
@@ -21,14 +22,14 @@ int Lufia2DecompRunNmiTilemapReadback(
     (defined(SNESRECOMP_REVERSE_DEBUG) && SNESRECOMP_REVERSE_DEBUG)
     return 0;
 #endif
-    if (opcode != 0xa5u || !registers->mf || registers->xf || !g_snes->cart)
+    if ((pc != 0x80880bu && pc != 0x80881au) || opcode != 0xa5u || !registers->mf || registers->xf || !g_snes->cart)
         return 0;
 
     const Cart *cart = g_snes->cart;
     const uint32_t offset = pc & 0x7fffu;
     if (cart->type != CART_LOROM || !cart->rom || cart->romSize <= offset + 1u ||
         cart->superfx || cart->cx4 || cart->dsp1 || cart->sdd1 || cart->sa1 ||
-        cart->rom[offset] != opcode)
+        Lufia2CodeByteDiffers(cart, offset, opcode))
         return 0;
 
     registers->cyclesUsed = 0;
@@ -208,7 +209,7 @@ bool Lufia2RunDirectNmiUploadRegister(CpuState *cpu, uint32_t *pc, long *steps) 
     if (!cart)
         return false;
     for (unsigned byte = 1u; byte < length; ++byte)
-        if (cart->rom[rom_offset + byte] != (uint8_t)(controls[index].operand >> (8u * (byte - 1u))))
+        if (Lufia2CodeByteDiffers(cart, rom_offset + byte, (uint8_t)(controls[index].operand >> (8u * (byte - 1u)))))
             return false;
 
     const uint8_t fetched_opcode = lufia2_direct_nmi_runtime.begin_opcode(cpu, site);
@@ -233,7 +234,7 @@ bool Lufia2RunDirectNmiTilemapReadback(CpuState *cpu, uint32_t *pc, long *steps)
     Interp816 registers = lufia2_direct_nmi_runtime.make_registers(cpu, site, false);
     unsigned rom_offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, site, 0xa5u, 2u, &rom_offset);
-    if (!cart || cart->rom[rom_offset + 1u] != 0x74u)
+    if (!cart || Lufia2CodeByteDiffers(cart, rom_offset + 1u, 0x74u))
         return false;
 
     const uint8_t opcode = lufia2_direct_nmi_runtime.begin_opcode(cpu, site);

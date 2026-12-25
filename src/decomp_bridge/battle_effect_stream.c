@@ -1,6 +1,7 @@
 #include "battle_effect_commands.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 int RunBattleEffectYield(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8_t opcode,
                                  uint64_t dynamic_epoch, uint64_t write_epoch, long *tail_steps, bool probe_first) {
@@ -16,9 +17,9 @@ int RunBattleEffectYield(Interp816 *registers, CpuState *cpu, uint32_t pc, uint8
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
-    if (!cart || (finish ? memcmp(cart->rom + offset + 1u,
+    if (!cart || (finish ? Lufia2CodeDiffers(cart, offset + 1u,
         "\x7e\x48\xab\x7b\x99\x00\x00\xce\xec\x1b\x4c\x58\x8c", 13u) :
-        memcmp(cart->rom + offset + 1u, "\x7e\x48\xab\xc2\x20\xa5\xc3\x99\x03\x00"
+        Lufia2CodeDiffers(cart, offset + 1u, "\x7e\x48\xab\xc2\x20\xa5\xc3\x99\x03\x00"
         "\xe2\x20\xb9\x02\x00\x99\x01\x00\x4c\x58\x8c", 21u)))
         return 0;
 
@@ -187,7 +188,7 @@ int RunBattleEffectRepeat(Interp816 *registers, CpuState *cpu, uint32_t pc, uint
         0x7e, 0x48, 0xab, 0xbb, 0xde, counter, 0x00, 0xf0, 0x09, 0xc2,
         0x20, 0xb9, counter + 1u, 0x00, 0x85, 0xc3, 0xe2, 0x20, 0x60,
     };
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, sizeof(signature)))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, sizeof(signature)))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 2u, probe_first);
@@ -274,7 +275,7 @@ int Lufia2DecompRunBattleEffectStreamWord(Interp816 *registers, CpuState *cpu, u
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 16u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x7e\x48\xab\xc2\x20\xa7\xc3\xe6\xc3\xe6\xc3\xe2\x20\x85\x00", 15u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x7e\x48\xab\xc2\x20\xa7\xc3\xe6\xc3\xe6\xc3\xe2\x20\x85\x00", 15u))
         return 0;
     const uint32_t pointer = cpu->ram[0xc3u] | ((uint32_t)cpu->ram[0xc4u] << 8) |
         ((uint32_t)cpu->ram[0xc5u] << 16);
@@ -351,10 +352,10 @@ int Lufia2DecompRunBattleEffectPosition(Interp816 *registers, CpuState *cpu, uin
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, apply_displacement ? 24u : 22u, &offset);
-    if (!cart || (apply_displacement ? memcmp(cart->rom + offset + 1u, subtract_velocity ?
+    if (!cart || (apply_displacement ? Lufia2CodeDiffers(cart, offset + 1u, subtract_velocity ?
         "\x20\xe6\xc3\xb9\x1b\x00\x38\xe5\x56\x99\x1b\x00\xb9\x1d\x00\x38\xe5\x58\x99\x1d\x00\xe2\x20" :
         "\x20\xe6\xc3\xb9\x1b\x00\x18\x65\x56\x99\x1b\x00\xb9\x1d\x00\x18\x65\x58\x99\x1d\x00\xe2\x20", 23u) :
-        memcmp(cart->rom + offset + 1u,
+        Lufia2CodeDiffers(cart, offset + 1u,
         "\x20\xb9\x1b\x00\x38\xe5\x56\x99\x1b\x00\xb9\x1d\x00\x38\xe5\x58\x99\x1d\x00\xe2\x20", 21u)))
         return 0;
 
@@ -430,7 +431,7 @@ int Lufia2DecompRunBattleEffectStreamParameter(Interp816 *registers, CpuState *c
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 14u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x20\xe6\xc3\xa7\xc3\x85\x5a\xe6\xc3\xe6\xc3\xe2\x20", 13u))
         return 0;
 
@@ -497,7 +498,7 @@ int Lufia2DecompRunBattleEffectPackedFields(Interp816 *registers, CpuState *cpu,
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 39u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\xc0\x99\x2b\x00\xa5\x00\x29\x01\x99\x2a\x00\xa5\x00\x29\x0e\x99\x28\x00"
         "\xa5\x00\x4a\x4a\x4a\x4a\x29\x03\x99\x29\x00\xeb\x99\x27\x00\xa9\x01\x99\x26\x00", 38u))
         return 0;
@@ -603,10 +604,10 @@ int RunBattleEffectDisplacementSetup(Interp816 *registers, CpuState *cpu,
     const char *angle_signature = pc == 0x81a03au ?
         "\x7e\x48\xab\xa7\xc3\x18\x79\x24\x00\x99\x23\x00\xc2\x20\xe6\xc3\xe2\x20" :
         "\x7e\x48\xab\xa7\xc3\x18\x79\x23\x00\x99\x23\x00\xc2\x20\xe6\xc3\xe2\x20";
-    if (!cart || (angle_offset ? memcmp(cart->rom + offset + 1u, angle_signature, 18u) :
-        add_direction ? memcmp(cart->rom + offset + 1u,
+    if (!cart || (angle_offset ? Lufia2CodeDiffers(cart, offset + 1u, angle_signature, 18u) :
+        add_direction ? Lufia2CodeDiffers(cart, offset + 1u,
         "\x7e\x48\xab\xa7\xc3\x18\x79\x23\x00\x85\x54", 11u) :
-        memcmp(cart->rom + offset + 1u,
+        Lufia2CodeDiffers(cart, offset + 1u,
         "\x7e\x48\xab\xa7\xc3\x85\x5a\x64\x5b\xb9\x23\x00\x85\x54", 14u)))
         return 0;
 
@@ -741,7 +742,7 @@ int Lufia2DecompRunBattleEffectSetMode(Interp816 *registers, CpuState *cpu, uint
     const uint8_t signature[] = {0x7eu, 0x48u, 0xabu, 0xa9u, mode, 0x99u, 0x02u, 0x00u, 0x60u};
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 10u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, sizeof(signature)))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, sizeof(signature)))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 2u, false);
@@ -807,7 +808,7 @@ int Lufia2DecompRunBattleRecordSearch(Interp816 *registers, CpuState *cpu, uint3
     };
     const unsigned first = advance ? 5u : 0u;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, sizeof(signature) - first, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature + first, sizeof(signature) - first))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature + first, sizeof(signature) - first))
         return 0;
 
     unsigned cycles = 0;
@@ -883,7 +884,7 @@ int Lufia2DecompRunBattleEffectLoopStart(Interp816 *registers, CpuState *cpu, ui
         0x7e, 0x48, 0xab, 0xa7, 0xc3, 0x99, counter, 0x00, 0xc2, 0x20,
         0xe6, 0xc3, 0xa5, 0xc3, 0x99, counter + 1u, 0x00, 0xe2, 0x20,
     };
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, sizeof(signature)))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, sizeof(signature)))
         return 0;
     const uint32_t source_pointer = cpu->ram[0xc3u] | ((uint32_t)cpu->ram[0xc4u] << 8) |
         ((uint32_t)cpu->ram[0xc5u] << 16);

@@ -1,6 +1,7 @@
 #include "battle_color_hdma_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 static void ShiftColorRight(Interp816 *registers, CpuState *cpu, uint32_t pc,
     unsigned count, bool byte_accumulator) {
@@ -24,7 +25,7 @@ static int RunBattleColorMultiply(Interp816 *registers, CpuState *cpu, uint32_t 
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 28u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x20\xa5\x15\x29\x1f\x8d\x03\x42\xc2\x20\xa5\x15\x4a\x4a"
         "\x4a\x4a\x4a\xe2\x20\x29\x1f\xac\x16\x42\x8d\x03\x42", 27u))
         return 0;
@@ -103,7 +104,7 @@ static int RunBattleColorMiddle(Interp816 *registers, CpuState *cpu, uint32_t pc
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 25u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x20\x98\x4a\x4a\x4a\x4a\x4a\xa4\x16\x85\x15\x98\xe2\x20"
         "\x4a\x4a\x29\x1f\xac\x16\x42\x8d\x03\x42", 24u))
         return 0;
@@ -177,7 +178,7 @@ static int RunBattleColorFinish(Interp816 *registers, CpuState *cpu, uint32_t pc
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 23u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u,
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u,
         "\x20\x98\x29\xc0\x07\x04\x15\xad\x16\x42\x29\xc0\x07\x0a\x0a\x0a\x0a\x46\x15\x04\x15\x60", 22u))
         return 0;
 
@@ -254,7 +255,7 @@ static int RunBattleFadeLoad(Interp816 *registers, CpuState *cpu, uint32_t pc, u
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = lighten ? "\xe8\xa9\xff\x7f\x38\xff\xdb\xf1\x7f\x85\x15\x20\xf8\xb3" :
         "\xe8\xc2\x20\xbf\xdb\xf1\x7f\x85\x15\x20\xf8\xb3";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u) || (lighten && registers->mf))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u) || (lighten && registers->mf))
         return 0;
 
     for (unsigned step = 0; step < 2u; ++step) {
@@ -320,7 +321,7 @@ static int RunBattleFadeStore(Interp816 *registers, CpuState *cpu, uint32_t pc, 
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset);
     const char *signature = lighten ? "\xff\x7f\x38\xe5\x15\x9d\x20\x03\xc6\x17\xd0\xe4" :
         "\x15\x9d\x20\x03\xe2\x20\xc6\x17\xd0\xe8";
-    if (!cart || memcmp(cart->rom + offset + 1u, signature, length - 1u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, signature, length - 1u))
         return 0;
 
     if (lighten) {
@@ -410,7 +411,7 @@ int Lufia2DecompRunBattlePaletteCopy(Interp816 *registers, CpuState *cpu, uint32
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 10u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\xdb\xf1\x7f\x9d\x20\x03\xca\x10\xf6", 9u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\xdb\xf1\x7f\x9d\x20\x03\xca\x10\xf6", 9u))
         return 0;
 
     Lufia2SpanFetch(registers, pc, 4u, false);

@@ -2,11 +2,23 @@
 #define LUFIA2_NATIVE_CONTINUATION_H
 
 #include "cpu_state.h"
+#include "rom_code_guard.h"
 #include "snes/interp816.h"
 #include "snes/snes.h"
 
 extern Snes *g_snes;
 extern const uint16_t lufia2_native_dispatch_opcodes[][0x8000u];
+
+typedef struct NativeCall {
+    uint32_t site;
+    uint32_t target;
+} NativeCall;
+
+extern const NativeCall lufia2_native_calls[];
+extern const size_t lufia2_native_call_count;
+
+/* Reports whether the JSR or JSL at site calls target. */
+bool Lufia2NativeCallReaches(uint32_t site, uint32_t target);
 
 int Lufia2RunNativeContinuation(Interp816 *registers, CpuState *cpu, uint32_t pc,
     uint64_t dynamic_epoch, uint64_t write_epoch, bool batched, unsigned step_budget, long *step_count);
@@ -47,7 +59,7 @@ static inline bool Lufia2FindNativeOpcode(const CpuState *cpu, uint32_t pc, uint
     const unsigned address = pc & 0x7fffu;
     const unsigned offset = bank * 0x8000u + address;
     const unsigned code = lufia2_native_dispatch_opcodes[bank == 0xeu ? 7u : bank][address];
-    if (!code || offset >= cart->romSize || cart->rom[offset] != code - 1u)
+    if (!code || offset >= cart->romSize || Lufia2CodeByteDiffers(cart, offset, code - 1u))
         return false;
     *opcode = (uint8_t)(code - 1u);
     return true;

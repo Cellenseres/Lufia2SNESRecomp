@@ -1,4 +1,5 @@
 #include "battle_actor_effects.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "battle_effect_commands.h"
@@ -83,7 +84,7 @@ bool Lufia2ResumeBattleActorMotion(const BattleActorEffectsHost *host, CpuState 
     Interp816 registers = timing->make_registers(cpu, *pc);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0x22u, 4u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\x63\xdd\x85", 3u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\x63\xdd\x85", 3u))
         return false;
     timing->run_boundary(cpu, &registers, *pc, 0x22u, 8u, steps, write_epoch, dynamic_epoch,
         host->run_vector_call);
@@ -238,7 +239,7 @@ bool Lufia2ResumeBattleActorCommands(const BattleActorEffectsHost *host, CpuStat
                 return false;
             registers = timing->make_registers(cpu, *pc);
             const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0x80u, 2u, &offset);
-            if (!cart || cart->rom[offset + 1u] != 0xeeu)
+            if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0xeeu))
                 return false;
             timing->run_boundary(cpu, &registers, *pc, 0x80u, 3u,
                 steps, write_epoch, dynamic_epoch, host->run_effect_step);

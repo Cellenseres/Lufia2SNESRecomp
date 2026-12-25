@@ -1,4 +1,5 @@
 #include "battle_effect_slot_flow.h"
+#include "rom_code_guard.h"
 
 #if !defined(SNES_COSIM) && !defined(SNESRECOMP_INTERP_PROFILE) && !SNESRECOMP_REVERSE_DEBUG
 #include "frame_returns.h"
@@ -77,7 +78,7 @@ static bool RunDirectActorSlotMotion(CpuState *cpu, uint32_t *pc, long *steps,
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(motion[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(motion[index].operand >> (8u * (byte - 1u)))))
                 return false;
         const unsigned cycles = motion[index].cycles + (site == 0x818ad3u && cpu->_flag_N);
         RunBattleSlotOpcode(cpu, &registers, pc, site, motion[index].opcode, cycles,
@@ -112,7 +113,7 @@ static bool RunDirectBattleEffectSlotCursor(CpuState *cpu, uint32_t *pc, long *s
     unsigned offset;
     Interp816 registers = timing->make_registers(cpu, entry);
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
     unsigned position = 0u;
     for (unsigned i = 0u; i < sizeof lengths / sizeof lengths[0]; ++i) {
@@ -148,7 +149,7 @@ bool Lufia2RunBattleEffectSlotHead(CpuState *cpu, uint32_t *pc, long *steps,
     Interp816 registers = timing->make_registers(cpu, *pc);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0xb9u, 3u, &offset);
-    if (!cart || cart->rom[offset + 1u] || cart->rom[offset + 2u])
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0u) || Lufia2CodeByteDiffers(cart, offset + 2u, 0u))
         return false;
     RunBattleSlotOpcode(cpu, &registers, pc, *pc, 0xb9u, 5u,
         steps, write_epoch, dynamic_epoch, Lufia2DecompRunNativeRomControl);
@@ -159,7 +160,7 @@ bool Lufia2RunBattleEffectSlotHead(CpuState *cpu, uint32_t *pc, long *steps,
         return false;
     registers = timing->make_registers(cpu, *pc);
     cart = Lufia2DecompPlainRomOpcode(&registers, *pc, 0xf0u, 2u, &offset);
-    if (!cart || cart->rom[offset + 1u] != (actor ? 0x55u : 0x27u))
+    if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, (actor ? 0x55u : 0x27u)))
         return false;
     const unsigned cycles = 2u + cpu->_flag_Z;
     RunBattleSlotOpcode(cpu, &registers, pc, *pc, 0xf0u, cycles,
@@ -213,7 +214,7 @@ static bool RunDirectBattleEffectSlotCounter(const BattleEffectSlotsHost *host, 
         if (!cart)
             return false;
         for (unsigned byte = 1u; byte < length; ++byte)
-            if (cart->rom[offset + byte] != (uint8_t)(counter[index].operand >> (8u * (byte - 1u))))
+            if (Lufia2CodeByteDiffers(cart, offset + byte, (uint8_t)(counter[index].operand >> (8u * (byte - 1u)))))
                 return false;
         const unsigned cycles = counter[index].cycles + (counter[index].opcode == 0xd0u && !cpu->_flag_Z);
         RunBattleSlotOpcode(cpu, &registers, pc, site, counter[index].opcode, cycles,
@@ -239,7 +240,7 @@ static bool RunDirectBattleActiveSlotTimer(CpuState *cpu, uint32_t *pc, long *st
     Interp816 registers = timing->make_registers(cpu, entry);
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-    if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
         return false;
 
     unsigned position = 0u;
@@ -324,7 +325,7 @@ bool Lufia2RunBattleSlotStart(const BattleEffectSlotsHost *host, CpuState *cpu,
         Interp816 registers = timing->make_registers(cpu, entry);
         unsigned offset;
         const Cart *cart = Lufia2DecompPlainRomOpcode(&registers, entry, signature[0], sizeof signature, &offset);
-        if (!cart || memcmp(cart->rom + offset, signature, sizeof signature))
+        if (!cart || Lufia2CodeDiffers(cart, offset, signature, sizeof signature))
             return false;
         unsigned position = 0u;
         for (unsigned index = 0u; index < sizeof lengths / sizeof lengths[0]; ++index) {

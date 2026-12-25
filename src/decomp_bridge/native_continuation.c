@@ -9,9 +9,8 @@
 #include "plain_rom_cart.h"
 
 #include <stdio.h>
-#include <string.h>
 
-static const ContinuationRange *FindContinuation(const CpuState *cpu, uint32_t pc, const uint8_t **code) {
+static const ContinuationRange *FindContinuation(const CpuState *cpu, uint32_t pc) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \
     (defined(SNESRECOMP_REVERSE_DEBUG) && SNESRECOMP_REVERSE_DEBUG)
     return NULL;
@@ -36,7 +35,6 @@ static const ContinuationRange *FindContinuation(const CpuState *cpu, uint32_t p
     if (cart->type != CART_LOROM || !cart->rom || cart->romSize < rom_bank + 0x8000u ||
         cart->superfx || cart->cx4 || cart->dsp1 || cart->sdd1 || cart->sa1)
         return NULL;
-    *code = cart->rom + rom_bank;
     return &lufia2_native_continuation_ranges[first];
 }
 
@@ -46,13 +44,12 @@ int Lufia2RunNativeContinuation(Interp816 *registers, CpuState *cpu, uint32_t pc
         registers->nmiWanted || registers->irqWanted ||
         (registers->xf && (registers->x > 0xffu || registers->y > 0xffu)))
         return 0;
-    const uint8_t *code;
-    const ContinuationRange *range = FindContinuation(cpu, pc, &code);
+    const ContinuationRange *range = FindContinuation(cpu, pc);
     if (!range)
         return 0;
     Continuation run = {
         {BufferSpanCycleBudget(cpu, *lufia2_native_span_timing.deadline), batched ? step_budget : 1u, 0u, 0u, 0u, 0u},
-        registers, cpu, g_snes->cart, code, pc & 0xff0000u, dynamic_epoch, write_epoch,
+        registers, cpu, g_snes->cart, pc & 0xff0000u, dynamic_epoch, write_epoch,
         batched, false};
     range->run(&run, (uint16_t)pc);
     if (!run.span.instructions)
@@ -148,8 +145,9 @@ static int RunRomBoundary(Interp816 *registers, uint32_t pc) {
         return 0;
     if (pc == 0x00ffaau)
         return cart->romSize - offset >= sizeof reset_jump &&
-            !memcmp(cart->rom + offset, reset_jump, sizeof reset_jump) ? RunResetJump(registers, pc) : 0;
-    return cart->rom[offset] == 0x00u ? RunRomBreak(registers, pc) : 0;
+            !Lufia2CodeDiffers(cart, offset, reset_jump, sizeof reset_jump) ? RunResetJump(registers, pc) : 0;
+    uint8_t opcode;
+    return Lufia2FindNativeOpcode(registers->mem, pc, &opcode) && opcode == 0x00u ? RunRomBreak(registers, pc) : 0;
 }
 
 int Lufia2RunRecompiledStep(Interp816 *registers, uint32_t pc) {
@@ -162,13 +160,12 @@ int Lufia2RunRecompiledStep(Interp816 *registers, uint32_t pc) {
         uint8_t opcode;
         return Lufia2FindNativeOpcode(cpu, pc, &opcode) ? RunRamThunk(registers, pc, opcode) : 0;
     }
-    const uint8_t *code;
     const uint32_t mirrored = pc >> 16 < 0x40u ? pc | 0x800000u : pc;
-    const ContinuationRange *range = FindContinuation(cpu, mirrored, &code);
+    const ContinuationRange *range = FindContinuation(cpu, mirrored);
     if (range) {
         Continuation run = {
             .span = {.steps = 1u}, .registers = registers, .cpu = cpu, .cart = g_snes->cart,
-            .code = code, .bank = pc & 0xff0000u, .caller_accounts = true};
+            .bank = pc & 0xff0000u, .caller_accounts = true};
         range->run(&run, (uint16_t)pc);
         if (run.span.instructions)
             return (int)run.span.cycles;

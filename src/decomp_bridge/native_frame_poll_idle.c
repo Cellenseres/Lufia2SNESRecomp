@@ -4,6 +4,7 @@
 #include "common_rtl.h"
 #include "frame_returns.h"
 #include "nmi_resume.h"
+#include "rom_code_guard.h"
 #include "runtime_timing.h"
 #include "snes/interp_bridge.h"
 #include "snes/snes.h"
@@ -115,8 +116,8 @@ static bool FramePollCartReady(const Cart *cart, const Dma *dma) {
 static bool FramePollCounterMatches(const Cart *cart, const CpuState *cpu, uint32_t entry) {
     const uint32_t offset = (((entry >> 16) & 0x7fu) << 15) | (entry & 0x7fffu);
     return !(!cart->rom || offset >= cart->romSize || cart->romSize - offset < 4u ||
-        cart->rom[offset] != 0xc5u || cart->rom[offset + 1u] != 0x40u ||
-        cart->rom[offset + 2u] != 0xf0u || cart->rom[offset + 3u] != 0xfcu ||
+        Lufia2CodeByteDiffers(cart, offset, 0xc5u) || Lufia2CodeByteDiffers(cart, offset + 1u, 0x40u) ||
+        Lufia2CodeByteDiffers(cart, offset + 2u, 0xf0u) || Lufia2CodeByteDiffers(cart, offset + 3u, 0xfcu) ||
         (uint8_t)cpu->A != cpu->ram[0x40u]);
 }
 

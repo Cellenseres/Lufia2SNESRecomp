@@ -1,6 +1,7 @@
 #include "render_sprite_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -495,7 +496,7 @@ static int Lufia2DecompRunBattleSpriteStripCallSpan(Interp816 *registers, CpuSta
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 4u, &offset);
     const uint32_t target = pc == 0x858c18u ? 0x81bd47u : 0x81bdc8u;
     const char *signature = pc == 0x858c18u ? "\x22\x47\xbd\x81" : "\x22\xc8\xbd\x81";
-    if (!cart || memcmp(cart->rom + offset, signature, 4u))
+    if (!cart || Lufia2CodeDiffers(cart, offset, signature, 4u))
         return 0;
     NativeSpanState span = {BufferSpanCycleBudget(cpu, *deadline), step_budget, 0, 0, 0, 0};
     if (!NativeSpanStepAllowed(&span, cpu, 8u, *deadline))

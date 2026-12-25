@@ -1,6 +1,7 @@
 #include "render_transfer_spans.h"
 
 #include "native_span_support.h"
+#include "rom_code_guard.h"
 
 int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *registers, CpuState *cpu, uint32_t pc,
     uint8_t opcode, bool auto_quiescent) {
@@ -17,7 +18,7 @@ int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *registers, CpuState *cpu, uint
 
     unsigned offset;
     const Cart *cart = Lufia2DecompPlainRomOpcode(registers, pc, opcode, 5u, &offset);
-    if (!cart || memcmp(cart->rom + offset + 1u, "\xc6\x65\xd0\xfb", 4u))
+    if (!cart || Lufia2CodeDiffers(cart, offset + 1u, "\xc6\x65\xd0\xfb", 4u))
         return 0;
 
     unsigned cycles = 0;
