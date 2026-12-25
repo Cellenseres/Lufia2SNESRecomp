@@ -25,8 +25,7 @@ int Lufia2DecompRunDirectCallWithWidths(
 
     BeginNativeOpcode(registers, pc);
     registers->cyclesUsed = long_call ? 8u : 6u;
-    for (unsigned i = 1u; i < length; ++i)
-        (void)registers->read(registers->mem, (pc & 0xff0000u) | registers->pc++);
+    FetchNativeOperands(registers, length - 1u);
 
     const uint16_t pushed_pc = (uint16_t)(registers->pc - 1u);
     if (long_call) {

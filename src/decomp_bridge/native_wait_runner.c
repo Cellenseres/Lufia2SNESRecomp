@@ -8,6 +8,7 @@
 #include "lufia2/field.h"
 #endif
 #include "native_wait.h"
+#include "code_fetch.h"
 
 #include <string.h>
 #include "common_rtl.h"
@@ -165,14 +166,12 @@ static uint8_t NativeWaitRead(void *context, uint32_t address) {
 /* Bus order, cycles and post-opcode clock work match one interpreter step. */
 static uint32_t NativeWaitOpcode(CpuState *cpu, uint32_t pc, const NativeWait *wait) {
     const bool branch = pc == wait->poll_pc + wait->read_bytes;
-    const uint32_t bank = pc & 0xff0000u;
     /* The scheduler's opcode probe performs this extra untimed fetch. */
     if (wait->kind == NATIVE_WAIT_BATTLE_RETURN_FADE)
-        (void)Lufia2DecompNmiReadByte(cpu, pc);
+        Lufia2FetchCode(cpu, pc, 1u);
     NativeWaitBusTiming bus;
     lufia2_native_wait_runtime.begin_opcode(cpu, &bus);
-    for (unsigned byte = 0u; byte < (branch ? 2u : wait->read_bytes); ++byte)
-        (void)Lufia2DecompNmiReadByte(cpu, bank | (uint16_t)(pc + byte));
+    Lufia2FetchCode(cpu, pc, branch ? 2u : wait->read_bytes);
     const Lufia2Memory memory = {NativeWaitRead, NULL, cpu, NULL, NULL};
     Lufia2CpuState state = {0};
     Lufia2BridgeLoadCpuState(cpu, &state);

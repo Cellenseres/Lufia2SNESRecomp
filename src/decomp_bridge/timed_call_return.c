@@ -1,4 +1,5 @@
 #include "bridge_call_frame.h"
+#include "code_fetch.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
 #include <stddef.h>
@@ -18,7 +19,7 @@ static RecompReturn ReturnTimedCall(CpuState *cpu, const ActorBridgeFrame *frame
     uint32_t source, bool long_return, bool *return_progress) {
     const uint16_t stack = cpu->S;
     bool progress = false;
-    (void)ReadTimedReturnByte(cpu, source, &progress);
+    Lufia2FetchCode(cpu, source, 1u);
     const uint16_t low = ReadTimedReturnByte(cpu, ++cpu->S, &progress);
     const uint16_t high = ReadTimedReturnByte(cpu, ++cpu->S, &progress);
     const uint8_t bank = long_return ? ReadTimedReturnByte(cpu, ++cpu->S, &progress) : 0u;

@@ -1,4 +1,5 @@
 #include "interrupt_entry_clock.h"
+#include "code_fetch.h"
 
 #include "lufia2/nmi_calls.h"
 #include "lufia2/system.h"
@@ -21,11 +22,9 @@ static void FinishInterruptOpcode(FixedSpanClock *clock) {
 static void BeginInterruptOpcode(FixedSpanClock *clock) {
     while (!clock->remaining && clock->index < clock->count) {
         const FixedSpanOpcode *timing = clock->timing + clock->index;
-        for (unsigned byte = 0u; byte < timing->fetched; ++byte) {
-            const uint32_t address = clock->bank | (uint16_t)(timing->pc + byte);
-            (void)Lufia2DecompNmiReadByte(clock->cpu, address);
-            clock->fetch_master += cpu_region_speed(address);
-        }
+        const uint32_t pc = clock->bank | timing->pc;
+        Lufia2FetchCode(clock->cpu, pc, timing->fetched);
+        clock->fetch_master += (uint64_t)timing->fetched * cpu_region_speed(pc);
         clock->remaining = timing->data_bytes;
         if (!clock->remaining)
             FinishInterruptOpcode(clock);

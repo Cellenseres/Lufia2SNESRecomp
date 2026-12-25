@@ -1,4 +1,5 @@
 #include "certified_frame_clock.h"
+#include "code_fetch.h"
 
 #include <string.h>
 
@@ -94,7 +95,7 @@ bool Lufia2DecompPrepareRomOpcodeSpan(CpuState *cpu, uint32_t base, unsigned cou
     if (!span)
         return false;
     span->count = 0;
-    if (!cpu || !count || count > sizeof span->bytes || (base & 0xff000000u) ||
+    if (!cpu || !count || count > LUFIA2_ROM_OPCODE_SPAN_LIMIT || (base & 0xff000000u) ||
         !Lufia2FrameClockBatchAllowed(false) || !g_snes || !g_snes->cart ||
         g_snes->cart->type != CART_LOROM || (base & 0xffffu) < 0x8000u ||
         (base & 0xffffu) > 0x10000u - count || ((base >> 16) & 0x7fu) >= 0x40u)
@@ -105,7 +106,6 @@ bool Lufia2DecompPrepareRomOpcodeSpan(CpuState *cpu, uint32_t base, unsigned cou
     const uint32_t offset = (((base >> 16) & 0x7fu) << 15) | (base & 0x7fffu);
     if (!cart->rom || offset >= cart->romSize || cart->romSize - offset < count)
         return false;
-    memcpy(span->bytes, cart->rom + offset, count);
     span->cpu = cpu;
     span->cart = cart;
     span->base = base;
@@ -118,7 +118,5 @@ bool Lufia2DecompFetchRomOpcodeSpan(CpuState *cpu, const Lufia2DecompRomOpcodeSp
     if (!span || !span->count || span->cpu != cpu || !span->cart || !fetched || fetched > 4u ||
         fetched > span->count || pc < span->base || pc - span->base > span->count - fetched)
         return false;
-    cpu->open_bus = span->bytes[pc - span->base + fetched - 1u];
-    ((Cart *)span->cart)->cpuBusAddress = pc + fetched - 1u;
-    return true;
+    return Lufia2LatchCode(cpu, pc, fetched);
 }

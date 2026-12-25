@@ -1,4 +1,5 @@
 #include "nmi_hooks.h"
+#include "code_fetch.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) || defined(LUFIA2_HAVE_NATIVE_NMI_CONTINUATIONS)
 #include <string.h>
@@ -168,8 +169,7 @@ void Lufia2NmiPrepareFrameRestoreHook(CpuState *cpu, uint32_t pc) {
     const Lufia2ExecutionResult result = Lufia2NmiPrepareFrameRestore(&state);
     if (result.flow != LUFIA2_EXECUTION_BOUNDARY || result.pc != 0x80869bu)
         return;
-    (void)Lufia2DecompNmiReadByte(cpu, 0x808699u);
-    (void)Lufia2DecompNmiReadByte(cpu, 0x80869au);
+    Lufia2FetchCode(cpu, 0x808699u, 2u);
     Lufia2BridgeStoreCpuState(cpu, &state);
     Lufia2DecompNmiAccountCycles(cpu, 3u,
                                  2u * cpu_region_speed(0x808699u) + 6u);
@@ -393,11 +393,7 @@ void Lufia2NmiClockBeginOpcode(FixedSpanClock *clock) {
     while (!clock->remaining && clock->index < clock->count) {
         const FixedSpanOpcode *timing = clock->timing + clock->index;
         const uint32_t pc = clock->bank | timing->pc;
-        Cart *cart = g_snes->cart;
-        const uint32_t last = pc + timing->fetched - 1u;
-        /* Immutable ROM; the admitted window excludes observers. */
-        clock->cpu->open_bus = cart->rom[last & 0x7fffu];
-        cart->cpuBusAddress = last;
+        (void)Lufia2LatchCode(clock->cpu, pc, timing->fetched);
         clock->fetch_master += timing->fetched * cpu_region_speed(pc);
         clock->remaining = timing->data_bytes;
         if (!clock->remaining)

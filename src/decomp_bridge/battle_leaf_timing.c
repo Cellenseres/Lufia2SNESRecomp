@@ -1,4 +1,5 @@
 #include "battle_oam_tile_timing.h"
+#include "code_fetch.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_MENU_LEAVES) && defined(LUFIA2_HAVE_NATIVE_BATTLE_STATUS)
 #include "bridge_call_frame.h"
@@ -168,12 +169,8 @@ static bool BattleLeafClockSupported(const CpuState *cpu, uint32_t entry,
 }
 
 static void BattleLeafFetch(CpuState *cpu, uint32_t pc, unsigned bytes) {
-    if (Lufia2DecompPollFetchOpcode(cpu, pc, bytes))
-        return;
-    for (unsigned i = 0u; i < bytes; ++i) {
-        bool progress = false;
-        (void)Lufia2DecompFrameReturnReadByte(cpu, pc + i, &progress);
-    }
+    if (!Lufia2DecompPollFetchOpcode(cpu, pc, bytes))
+        Lufia2FetchCode(cpu, pc, bytes);
 }
 
 RecompReturn Lufia2TimedBattleLeaf(CpuState *cpu, uint32_t entry) {

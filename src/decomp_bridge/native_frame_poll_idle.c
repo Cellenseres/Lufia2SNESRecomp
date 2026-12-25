@@ -1,4 +1,5 @@
 #include "native_frame_poll_idle.h"
+#include "code_fetch.h"
 
 #include <string.h>
 #include "common_rtl.h"
@@ -301,11 +302,9 @@ bool Lufia2DecompFramePollTryIdle(CpuState *cpu, uint32_t entry) {
     }
     /* One original pair supplies the exact final bus latches. Further reads
      * are the same immutable byte; preserve their continuous-read epochs. */
-    (void)Lufia2DecompNmiReadByte(cpu, entry);
-    (void)Lufia2DecompNmiReadByte(cpu, entry + 1u);
+    Lufia2FetchCode(cpu, entry, 2u);
     (void)Lufia2DecompNmiReadByte(cpu, 0x40u);
-    (void)Lufia2DecompNmiReadByte(cpu, entry + 2u);
-    (void)Lufia2DecompNmiReadByte(cpu, entry + 3u);
+    Lufia2FetchCode(cpu, entry + 2u, 2u);
     *lufia2_frame_poll_idle_runtime.continuous_read_epoch += pairs - 1u;
     cpu->_flag_C = cpu->_flag_Z = 1u;
     cpu->_flag_N = 0u;

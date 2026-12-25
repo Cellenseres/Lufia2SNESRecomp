@@ -1,4 +1,6 @@
 #include "field_scene_boundaries.h"
+#include "code_fetch.h"
+#include "native_continuation.h"
 
 #include "buffer_span_bus.h"
 #include "lufia2/field_phase.h"
@@ -69,12 +71,9 @@ static const FieldBoundary *FindFieldBoundary(const FieldBoundary *boundaries, u
 }
 
 static void FetchFieldBoundary(Interp816 *registers, const FieldBoundary *boundary,
-    uint32_t pc, bool step_fetches_operand) {
-    (void)registers->read(registers->mem, pc);
+    uint32_t pc) {
+    Lufia2FetchCode(registers->mem, pc, boundary->length);
     g_interp816_cur_pc = pc;
-    if (!step_fetches_operand)
-        for (unsigned offset = 1u; offset < boundary->length; ++offset)
-            (void)registers->read(registers->mem, pc + offset);
 }
 
 static int StoreFieldBoundary(Interp816 *registers, Lufia2CpuState *state,
@@ -182,7 +181,7 @@ int Lufia2DecompRunFieldFrameBoundary(
     }
     const Lufia2Memory memory = {
         FieldBoundaryRead, FieldBoundaryWrite, &bus, NULL, NULL};
-    FetchFieldBoundary(registers, boundary, pc, false);
+    FetchFieldBoundary(registers, boundary, pc);
     unsigned cycles = boundary->cycles;
     if (opcode == 0x24u)
         cycles += (registers->dp & 0xffu) != 0u;
@@ -276,22 +275,22 @@ int Lufia2DecompRunFieldActorBoundary(
     if (!boundary)
         return 0;
 
+    if (opcode == 0xa2u)
+        return Lufia2RunRecompiledStep(registers, pc);
+
     Lufia2CpuState state = BufferSpanLoadState(registers);
     FieldBoundaryBus bus = {registers, UINT32_MAX, UINT32_MAX, 0u, false};
-    if (opcode == 0xa2u) {
-        bus.word_low = pc + 1u;
-        bus.word_high = pc + 2u;
-    } else if ((opcode == 0xa4u || opcode == 0xa6u) && !registers->xf) {
+    if ((opcode == 0xa4u || opcode == 0xa6u) && !registers->xf) {
         bus.word_low = (uint16_t)(registers->dp + 0xa7u);
         bus.word_high = (uint16_t)(bus.word_low + 1u);
     }
     const Lufia2Memory memory = {
         FieldBoundaryRead, FieldBoundaryWrite, &bus, NULL, NULL};
-    FetchFieldBoundary(registers, boundary, pc, opcode == 0xa2u);
+    FetchFieldBoundary(registers, boundary, pc);
     unsigned cycles = boundary->cycles;
     if (opcode == 0xa4u || opcode == 0xa6u || opcode == 0xe6u)
         cycles += (registers->dp & 0xffu) != 0u;
-    if (opcode == 0xa2u || opcode == 0xa4u || opcode == 0xa6u ||
+    if (opcode == 0xa4u || opcode == 0xa6u ||
         opcode == 0xdau || opcode == 0xfau)
         cycles += !registers->xf;
     if (opcode == 0xbdu || opcode == 0x99u || opcode == 0x9du) {

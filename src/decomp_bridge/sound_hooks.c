@@ -1,4 +1,5 @@
 #include "sound_hooks.h"
+#include "code_fetch.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
 #include "cpu_state_adapter.h"
@@ -308,9 +309,7 @@ void Lufia2SoundBranchHook(CpuState *cpu, uint32_t entry) {
     const unsigned budget = 2u * cpu_region_speed(entry) + 6u + LUFIA2_WRAM_REFRESH_CLOCKS;
     if (next == entry || !SoundSingleOpcodeSupported(cpu, entry, budget))
         return;
-    bool progress = false;
-    (void)Lufia2DecompFrameReturnReadByte(cpu, entry, &progress);
-    (void)Lufia2DecompFrameReturnReadByte(cpu, entry + 1u, &progress);
+    Lufia2FetchCode(cpu, entry, 2u);
     const unsigned taken = next != entry + 2u;
     Lufia2DecompFrameReturnAccountOpcode(cpu, 2u + taken, 2u * cpu_region_speed(entry) + taken * 6u,
                                          false);
@@ -390,8 +389,7 @@ static void ActorBridgeSoundPollStep(CpuState *cpu, uint32_t entry, unsigned fet
     bus.opcode = &opcode;
     bus.cycles = opcode.cycles;
     bus.word_start = cpu->m_flag ? 0u : fetched;
-    for (unsigned byte = 0u; byte < fetched; ++byte)
-        (void)Lufia2TimedBusRead(&bus, entry + byte);
+    Lufia2TimedBusFetch(&bus, entry, fetched, false);
     const Lufia2Memory memory = {Lufia2TimedBusRead, NULL, &bus, NULL, NULL};
     Lufia2CpuState state;
     Lufia2BridgeLoadCpuState(cpu, &state);
@@ -647,8 +645,6 @@ typedef struct SoundPayloadClock {
     FixedSpanClock *span;
 #if defined(LUFIA2_HAVE_SOUND_CLOCK_BARRIERS)
     Lufia2SoundClockBarrier barrier;
-    Cart *cart;
-    const uint8_t *rom;
     unsigned fetch_speed;
 #endif
     bool enabled;
@@ -658,8 +654,6 @@ static bool SoundPayloadClockPrepare(SoundPayloadClock *clock, unsigned budget) 
 #if defined(LUFIA2_HAVE_SOUND_CLOCK_BARRIERS)
     clock->enabled = Lufia2DecompSoundClockBegin(clock->span->cpu, budget, &clock->barrier);
     if (clock->enabled) {
-        clock->cart = g_snes->cart;
-        clock->rom = clock->cart->rom;
         clock->fetch_speed = cpu_region_speed(0x809969u);
     }
 #else
@@ -688,9 +682,7 @@ static inline void SoundPayloadClockFetch(SoundPayloadClock *clock) {
     /* The admitted group fixes bank 80, ROM bounds and observers. Its only
      * device accesses are APU ports, so mapping and ROM speed remain fixed. */
     const FixedSpanOpcode *timing = span->timing + span->index;
-    const uint32_t last = timing->pc + timing->fetched - 1u;
-    span->cpu->open_bus = clock->rom[last & 0x7fffu];
-    clock->cart->cpuBusAddress = 0x800000u | last;
+    (void)Lufia2LatchCode(span->cpu, 0x800000u | timing->pc, timing->fetched);
     span->fetch_master += (uint64_t)timing->fetched * clock->fetch_speed;
     span->remaining = timing->data_bytes;
 }

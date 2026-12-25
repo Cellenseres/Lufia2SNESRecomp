@@ -1,6 +1,7 @@
 #include "frame_register_boundaries.h"
 
 #include "buffer_span_bus.h"
+#include "code_fetch.h"
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_NAME_SETUP)
 #include "lufia2/battle_target_name_setup.h"
 #endif
@@ -42,6 +43,16 @@ static bool FrameBoundaryReady(const Interp816 *registers, uint32_t pc) {
 }
 
 #if defined(LUFIA2_FRAME_REGISTER_BOUNDARIES)
+static unsigned FrameRegisterOpcodeLength(uint8_t opcode, bool index_8_bit) {
+    switch (opcode) {
+    case 0x80u: case 0xa9u: case 0xc2u: case 0xe2u: return 2u;
+    case 0x20u: case 0x8du: case 0xa2u: return 3u;
+    case 0x22u: return 4u;
+    case 0xa0u: return index_8_bit ? 2u : 3u;
+    default: return 1u;
+    }
+}
+
 int Lufia2DecompRunFrameRegisterBoundary(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
     if (!FrameBoundaryReady(registers, pc))
@@ -236,52 +247,8 @@ int Lufia2DecompRunFrameRegisterBoundary(
     Lufia2CpuState state = BufferSpanLoadState(registers);
     const Lufia2Memory memory = {
         registers->read, registers->write, registers->mem, NULL, NULL};
-    (void)registers->read(registers->mem, pc);
+    Lufia2FetchCode(registers->mem, pc, FrameRegisterOpcodeLength(opcode, registers->xf));
     g_interp816_cur_pc = pc;
-    const bool width_change = opcode == 0xe2u || opcode == 0xc2u;
-    if (width_change)
-        (void)registers->read(registers->mem, pc + 1u);
-#if defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_CONTROL_STEPS)
-    else if (opcode == 0x20u) {
-        (void)registers->read(registers->mem, pc + 1u);
-        (void)registers->read(registers->mem, pc + 2u);
-    } else if (opcode == 0x80u)
-        (void)registers->read(registers->mem, pc + 1u);
-#endif
-#if (defined(LUFIA2_HAVE_NATIVE_NMI_CONTROL_STEPS) || defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS) || defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS)) && !defined(LUFIA2_HAVE_NATIVE_WORLD_FRAME_CONTROL_STEPS)
-    else if (opcode == 0x20u) {
-        (void)registers->read(registers->mem, pc + 1u);
-        (void)registers->read(registers->mem, pc + 2u);
-    }
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_CONTROL_STEPS)
-    if (opcode == 0xa2u) {
-        (void)registers->read(registers->mem, pc + 1u);
-        (void)registers->read(registers->mem, pc + 2u);
-    }
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_FIELD_CONTROL_STEPS) || defined(LUFIA2_HAVE_NATIVE_BATTLE_CONTROL_STEPS) || defined(LUFIA2_HAVE_NATIVE_NMI_UPLOAD_CONTROL_STEPS) || defined(LUFIA2_HAVE_NATIVE_FIELD_REGION_CONTROL_STEPS) || defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_CONTROL_STEPS)
-    if (opcode == 0x22u) {
-        (void)registers->read(registers->mem, pc + 1u);
-        (void)registers->read(registers->mem, pc + 2u);
-        (void)registers->read(registers->mem, pc + 3u);
-    }
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_NMI_UPLOAD_CONTROL_STEPS)
-    if (opcode == 0xa9u)
-        (void)registers->read(registers->mem, pc + 1u);
-    else if (opcode == 0x8du) {
-        (void)registers->read(registers->mem, pc + 1u);
-        (void)registers->read(registers->mem, pc + 2u);
-    }
-#endif
-#if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_NAME_SETUP)
-    if (opcode == 0xa0u) {
-        (void)registers->read(registers->mem, pc + 1u);
-        if (!registers->xf)
-            (void)registers->read(registers->mem, pc + 2u);
-    }
-#endif
     unsigned cycles;
     switch (opcode) {
 #if defined(LUFIA2_HAVE_NATIVE_BATTLE_TARGET_NAME_SETUP)
@@ -455,10 +422,8 @@ int Lufia2DecompRunFrameWaitBoundary(
         bus.word_high = (uint16_t)(bus.word_low + 1u);
     }
     const Lufia2Memory memory = {FrameWaitBoundaryRead, NULL, &bus, NULL, NULL};
-    (void)registers->read(registers->mem, pc);
+    Lufia2FetchCode(registers->mem, pc, returning ? 1u : 2u);
     g_interp816_cur_pc = pc;
-    if (!returning)
-        (void)registers->read(registers->mem, pc + 1u);
     unsigned cycles;
     Lufia2ExecutionResult result;
     if (returning) {

@@ -1,6 +1,7 @@
 #include "display_opcode_spans.h"
 
-#include "native_opcode_fetch.h"
+#include "native_continuation.h"
+#include "native_span_bus.h"
 
 int Lufia2DecompRunBattleDisplayOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -41,25 +42,5 @@ int Lufia2DecompRunBattleDisplayOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, 3u, &offset))
         return 0;
 
-    BeginNativeOpcode(registers, pc);
-    if (load) {
-        const uint32_t low_address = 0x850000u | registers->pc++;
-        const uint32_t high_address = 0x850000u | registers->pc++;
-        registers->cyclesUsed = 3;
-        const uint16_t value = Lufia2DecompReadData(registers, low_address, high_address, true);
-        registers->a = value;
-        registers->n = (value & 0x8000u) != 0u;
-        registers->z = value == 0u;
-        return registers->cyclesUsed;
-    }
-
-    registers->cyclesUsed = 5;
-    const uint8_t low = registers->read(registers->mem, 0x850000u | registers->pc++);
-    const uint8_t high = registers->read(registers->mem, 0x850000u | registers->pc++);
-    const uint16_t operand = low | ((uint16_t)high << 8);
-    const uint32_t low_address = (((uint32_t)registers->db << 16) + operand + registers->y) & 0xffffffu;
-    const uint32_t high_address = (low_address + 1u) & 0xffffffu;
-    registers->cyclesUsed = 7;
-    Lufia2DecompWriteData(registers, low_address, high_address, registers->a, true);
-    return registers->cyclesUsed;
+    return Lufia2RunRecompiledStep(registers, pc);
 }

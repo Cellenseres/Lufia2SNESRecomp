@@ -1,6 +1,7 @@
 #include "menu_command_opcodes.h"
 
-#include "native_opcode_fetch.h"
+#include "native_continuation.h"
+#include "native_span_bus.h"
 #include "rom_code_guard.h"
 
 int Lufia2DecompRunMenuOpcode(
@@ -100,34 +101,5 @@ int Lufia2DecompRunMenuOpcode(
         if (Lufia2CodeByteDiffers(cart, offset + i, (uint8_t)(expected_operand >> (8u * (i - 1u)))))
             return 0;
 
-    BeginNativeOpcode(registers, pc);
-    registers->cyclesUsed = opcode == 0x8fu ? 5 : opcode == 0x80u ? 3 : length;
-    if (opcode == 0x80u || opcode == 0xf0u) {
-        const int8_t displacement = (int8_t)registers->read(registers->mem, bank | registers->pc++);
-        if (opcode == 0x80u || registers->z) {
-            registers->pc = (uint16_t)(registers->pc + displacement);
-            registers->cyclesUsed += opcode == 0xf0u;
-        }
-        return registers->cyclesUsed;
-    }
-    if (opcode == 0xa2u) {
-        const uint32_t low_address = bank | registers->pc++;
-        const uint32_t high_address = bank | registers->pc++;
-        const uint16_t value = Lufia2DecompReadData(registers, low_address, high_address, true);
-        Lufia2DecompApplyOperand(registers, opcode, value, false);
-        return registers->cyclesUsed;
-    }
-    uint32_t operand = 0u;
-    for (unsigned i = 1; i < length; ++i) {
-        const uint8_t byte = registers->read(registers->mem, bank | registers->pc++);
-        operand |= (uint32_t)byte << (8u * (i - 1u));
-    }
-    if (opcode == 0xa9u || opcode == 0xc9u) {
-        Lufia2DecompApplyOperand(registers, opcode, (uint8_t)operand, true);
-    } else if (opcode == 0x4cu) {
-        registers->pc = (uint16_t)operand;
-    } else {
-        registers->write(registers->mem, operand, (uint8_t)registers->a);
-    }
-    return registers->cyclesUsed;
+    return Lufia2RunRecompiledStep(registers, pc);
 }

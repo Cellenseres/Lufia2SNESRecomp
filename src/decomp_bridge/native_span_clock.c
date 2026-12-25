@@ -1,10 +1,44 @@
 #include "native_span_clock.h"
 
+#include "code_fetch.h"
+#include "native_continuation.h"
 #include "native_opcode_fetch.h"
 #include "native_span_host.h"
 #include "nmi_resume.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
 extern unsigned long long g_interp_bridge_steps;
+
+bool Lufia2LatchCode(CpuState *cpu, uint32_t pc, unsigned length) {
+    const uint32_t last = pc + length - 1u;
+    const unsigned entry = Lufia2NativeDispatchEntry(last);
+    if (!entry)
+        return false;
+    const uint8_t value = (uint8_t)(entry & LUFIA2_DISPATCH_OPERAND ? entry : entry - 1u);
+#if defined(LUFIA2_VERIFY_ROM_CODE)
+    if (cpu_read8(cpu, (uint8_t)(last >> 16), (uint16_t)last) != value) {
+        fprintf(stderr, "[lufia2] wrong code byte at $%06X\n", (unsigned)last);
+        abort();
+    }
+#endif
+    cpu->open_bus = value;
+    cart_note_cpu_bus(g_snes->cart, (uint8_t)(last >> 16), (uint16_t)last);
+    return true;
+}
+
+void Lufia2FetchCode(CpuState *cpu, uint32_t pc, unsigned length) {
+    if (!Lufia2LatchCode(cpu, pc, length)) {
+        for (unsigned byte = 0u; byte < length; ++byte)
+            (void)lufia2_native_span_bus.read(cpu, pc + byte);
+        return;
+    }
+    if (*lufia2_native_span_bus.timing_active) {
+        *lufia2_native_span_bus.transfer_cycles += length;
+        *lufia2_native_span_bus.transfer_master += length * cpu_region_speed(pc);
+    }
+}
 
 void Lufia2SpanFlushApu(CpuState *cpu) {
     lufia2_native_span_bus.flush_apu(cpu);
@@ -19,14 +53,11 @@ bool Lufia2SpanUsesBridgeBus(const Interp816 *registers) {
 }
 
 void Lufia2SpanFetchDirect(CpuState *cpu, uint32_t pc, unsigned length, unsigned speed, bool probe) {
-    const uint8_t bank = (uint8_t)(pc >> 16);
-    const uint16_t address = (uint16_t)pc;
-    if (probe)
-        (void)cpu_read8(cpu, bank, address);
-    (void)cpu_read8(cpu, bank, address);
+    (void)probe;
+    if (!Lufia2LatchCode(cpu, pc, length))
+        for (unsigned byte = 0u; byte < length; ++byte)
+            (void)cpu_read8(cpu, (uint8_t)(pc >> 16), (uint16_t)(pc + byte));
     g_interp816_cur_pc = pc;
-    for (unsigned byte = 1u; byte < length; ++byte)
-        (void)cpu_read8(cpu, bank, (uint16_t)(address + byte));
     *lufia2_native_span_bus.transfer_cycles += length;
     *lufia2_native_span_bus.transfer_master += length * speed;
 }
@@ -46,17 +77,15 @@ void Lufia2SpanAccountInstruction(CpuState *cpu, unsigned cycles) {
 /* Preserve the bridge lookup read without charging it to guest time. */
 void Lufia2SpanProbeOpcode(Interp816 *registers, uint32_t pc) {
     *lufia2_native_span_bus.timing_active = 0;
-    (void)registers->read(registers->mem, pc);
+    Lufia2FetchCode(registers->mem, pc, 1u);
     *lufia2_native_span_bus.timing_active = 1;
 }
 
 void Lufia2SpanFetch(Interp816 *registers, uint32_t pc, unsigned length, bool probe) {
     if (probe)
         Lufia2SpanProbeOpcode(registers, pc);
-    (void)registers->read(registers->mem, pc);
+    Lufia2FetchCode(registers->mem, pc, length);
     g_interp816_cur_pc = pc;
-    for (unsigned i = 1; i < length; ++i)
-        (void)registers->read(registers->mem, pc + i);
 }
 
 void Lufia2SpanSyncProgress(CpuState *cpu, uint64_t *dynamic_epoch,

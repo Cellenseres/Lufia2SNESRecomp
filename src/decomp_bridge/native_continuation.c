@@ -110,7 +110,7 @@ static int RunRamThunk(Interp816 *registers, uint32_t pc, uint8_t opcode) {
 /* Cartridge BRK uses the guest vector even when bridge markers are enabled. */
 static int RunRomBreak(Interp816 *registers, uint32_t pc) {
     BeginNativeOpcode(registers, pc);
-    (void)registers->read(registers->mem, (pc & 0xff0000u) | registers->pc++);
+    FetchNativeOperands(registers, 1u);
     if (!registers->e)
         ContinuationPush(registers, registers->k);
     ContinuationPushWord(registers, registers->pc);
@@ -126,8 +126,7 @@ static int RunRomBreak(Interp816 *registers, uint32_t pc) {
 
 static int RunResetJump(Interp816 *registers, uint32_t pc) {
     BeginNativeOpcode(registers, pc);
-    for (unsigned index = 0u; index < 3u; ++index)
-        (void)registers->read(registers->mem, registers->pc++);
+    FetchNativeOperands(registers, 3u);
     registers->k = 0x80u;
     registers->pc = 0x8000u;
     registers->cyclesUsed = 4;

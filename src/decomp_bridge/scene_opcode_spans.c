@@ -1,6 +1,7 @@
 #include "scene_opcode_spans.h"
 
-#include "native_opcode_fetch.h"
+#include "native_continuation.h"
+#include "native_span_bus.h"
 #include "rom_code_guard.h"
 
 int Lufia2DecompRunSceneLoopOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -17,24 +18,7 @@ int Lufia2DecompRunSceneLoopOpcode(Interp816 *registers, uint32_t pc, uint8_t op
     if (!cart || (!decrement && Lufia2CodeByteDiffers(cart, offset + 1u, (store_slot ? 0xa7u : 0xc5u))))
         return 0;
 
-    FetchNativeOpcode(registers, pc);
-    registers->cyclesUsed = 2;
-    if (decrement) {
-        registers->x = (uint8_t)(registers->x - 1u);
-        registers->z = registers->x == 0;
-        registers->n = (registers->x & 0x80u) != 0;
-    } else if (store_slot) {
-        const uint8_t address = registers->read(registers->mem, 0x830000u | registers->pc++);
-        registers->cyclesUsed = 3;
-        registers->write(registers->mem, address, (uint8_t)registers->x);
-    } else {
-        const uint8_t displacement = registers->read(registers->mem, 0x830000u | registers->pc++);
-        if (!registers->n) {
-            registers->pc = (uint16_t)(registers->pc + displacement - 256u);
-            ++registers->cyclesUsed;
-        }
-    }
-    return registers->cyclesUsed;
+    return Lufia2RunRecompiledStep(registers, pc);
 }
 
 int Lufia2DecompRunWorldSceneGateOpcode(
@@ -57,43 +41,5 @@ int Lufia2DecompRunWorldSceneGateOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginNativeOpcode(registers, pc);
-    if (opcode == 0xd0u || opcode == 0x30u || opcode == 0x80u) {
-        const bool unconditional = opcode == 0x80u;
-        registers->cyclesUsed = unconditional ? 3 : 2;
-        const int8_t displacement = (int8_t)registers->read(registers->mem, 0x860000u | registers->pc++);
-        if (unconditional || (opcode == 0xd0u ? !registers->z : registers->n)) {
-            registers->pc = (uint16_t)(registers->pc + displacement);
-            registers->cyclesUsed += !unconditional;
-        }
-        return registers->cyclesUsed;
-    }
-
-    if (opcode == 0xadu) {
-        registers->cyclesUsed = 4;
-        const uint8_t low = registers->read(registers->mem, 0x860000u | registers->pc++);
-        const uint8_t high = registers->read(registers->mem, 0x860000u | registers->pc++);
-        const uint32_t address = ((uint32_t)registers->db << 16) | ((uint16_t)high << 8) | low;
-        const uint8_t value = registers->read(registers->mem, address);
-        Lufia2DecompApplyOperand(registers, 0xa9u, value, true);
-        return registers->cyclesUsed;
-    }
-
-    const bool compare = opcode == 0xe0u;
-    uint32_t low_address, high_address;
-    if (compare) {
-        low_address = 0x860000u | registers->pc++;
-        high_address = 0x860000u | registers->pc++;
-        registers->cyclesUsed = 3;
-    } else {
-        registers->cyclesUsed = 3;
-        const uint8_t operand = registers->read(registers->mem, 0x860000u | registers->pc++);
-        low_address = (uint16_t)(registers->dp + operand);
-        high_address = (uint16_t)(low_address + 1u);
-        registers->cyclesUsed = 4 + ((registers->dp & 0xffu) != 0u);
-    }
-
-    const uint16_t value = Lufia2DecompReadData(registers, low_address, high_address, true);
-    Lufia2DecompApplyOperand(registers, compare ? 0xe0u : 0xa2u, value, false);
-    return registers->cyclesUsed;
+    return Lufia2RunRecompiledStep(registers, pc);
 }

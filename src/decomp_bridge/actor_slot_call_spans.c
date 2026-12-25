@@ -1,4 +1,5 @@
 #include "rom_code_guard.h"
+#include "code_fetch.h"
 #include "session_actor_runtime.h"
 
 #include "lufia2/actor.h"
@@ -65,10 +66,8 @@ int Lufia2DecompRunActorSlotCall(
          (cart->superfx || cart->cx4 || cart->dsp1 || cart->sdd1 || cart->sa1)))
         return 0;
 
-    (void)registers->read(registers->mem, pc);
+    Lufia2FetchCode(registers->mem, pc, fetched);
     g_interp816_cur_pc = pc;
-    for (unsigned byte = 1u; byte < fetched; ++byte)
-        (void)registers->read(registers->mem, pc + byte);
     if (expected == 0x6bu) {
         const uint8_t low = ActorSlotPullReturnByte(registers);
         const uint8_t high = ActorSlotPullReturnByte(registers);

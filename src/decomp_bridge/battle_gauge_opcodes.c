@@ -1,6 +1,7 @@
 #include "display_opcode_spans.h"
 
-#include "native_opcode_fetch.h"
+#include "native_continuation.h"
+#include "native_span_bus.h"
 
 int Lufia2DecompRunGaugeDataOpcode(Interp816 *registers, uint32_t pc, uint8_t opcode) {
 #if defined(SNES_COSIM) || defined(SNESRECOMP_INTERP_PROFILE) || \
@@ -36,77 +37,7 @@ int Lufia2DecompRunGaugeDataOpcode(Interp816 *registers, uint32_t pc, uint8_t op
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginNativeOpcode(registers, pc);
-    registers->cyclesUsed = 3;
-    if (push) {
-        registers->write(registers->mem, registers->sp, (uint8_t)registers->a);
-        --registers->sp;
-        return registers->cyclesUsed;
-    }
-
-    if (pull_bank || load_byte) {
-        uint8_t value;
-        if (pull_bank) {
-            registers->cyclesUsed = 4;
-            value = registers->read(registers->mem, ++registers->sp);
-            registers->db = value;
-        } else {
-            registers->cyclesUsed = 2;
-            value = registers->read(registers->mem, 0x810000u | registers->pc++);
-            registers->a = (registers->a & 0xff00u) | value;
-        }
-        registers->n = (value & 0x80u) != 0u;
-        registers->z = value == 0u;
-        return registers->cyclesUsed;
-    }
-
-    if (opcode == 0xf0u || opcode == 0xd0u) {
-        registers->cyclesUsed = 2;
-        const int8_t displacement = (int8_t)registers->read(registers->mem, 0x810000u | registers->pc++);
-        if (registers->z == (opcode == 0xf0u)) {
-            registers->pc = (uint16_t)(registers->pc + displacement);
-            ++registers->cyclesUsed;
-        }
-        return registers->cyclesUsed;
-    }
-
-    uint32_t low_address;
-    uint32_t high_address;
-    if (compare) {
-        low_address = 0x810000u | registers->pc++;
-        high_address = 0x810000u | registers->pc++;
-    } else {
-        if (increment)
-            registers->cyclesUsed = 5;
-        const uint8_t operand = registers->read(registers->mem, 0x810000u | registers->pc++);
-        low_address = (uint16_t)(registers->dp + operand);
-        high_address = (uint16_t)(low_address + 1u);
-        registers->cyclesUsed = (increment ? 7 : 4) + ((registers->dp & 0xffu) != 0u);
-    }
-
-    if (opcode == 0x85u) {
-        Lufia2DecompWriteData(registers, low_address, high_address, registers->a, true);
-        return registers->cyclesUsed;
-    }
-
-    const uint16_t value = Lufia2DecompReadData(registers, low_address, high_address, true);
-    uint16_t result = value;
-    if (increment) {
-        result = (uint16_t)(value + 1u);
-        if (!registers->write_word ||
-            !registers->write_word(registers->mem, low_address, high_address, result, true)) {
-            registers->write(registers->mem, high_address, (uint8_t)(result >> 8));
-            registers->write(registers->mem, low_address, (uint8_t)result);
-        }
-    } else if (compare) {
-        result = (uint16_t)(registers->a - value);
-        registers->c = registers->a >= value;
-    } else {
-        registers->a = value;
-    }
-    registers->n = (result & 0x8000u) != 0u;
-    registers->z = result == 0u;
-    return registers->cyclesUsed;
+    return Lufia2RunRecompiledStep(registers, pc);
 }
 
 int Lufia2DecompRunGaugeLabelOpcode(
@@ -140,48 +71,5 @@ int Lufia2DecompRunGaugeLabelOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginNativeOpcode(registers, pc);
-    registers->cyclesUsed = 2;
-    uint8_t value;
-    switch (opcode) {
-    case 0xa5u: {
-        registers->cyclesUsed = 3;
-        const uint8_t operand = registers->read(registers->mem, 0x810000u | registers->pc++);
-        registers->cyclesUsed += (registers->dp & 0xffu) != 0u;
-        value = registers->read(registers->mem, (uint16_t)(registers->dp + operand));
-        break;
-    }
-    case 0xa9u:
-        value = registers->read(registers->mem, 0x810000u | registers->pc++);
-        break;
-    case 0x99u: {
-        registers->cyclesUsed = 5;
-        const uint8_t low = registers->read(registers->mem, 0x810000u | registers->pc++);
-        const uint8_t high = registers->read(registers->mem, 0x810000u | registers->pc++);
-        const uint16_t operand = low | ((uint16_t)high << 8);
-        const uint32_t address = (((uint32_t)registers->db << 16) + operand + registers->y) & 0xffffffu;
-        registers->cyclesUsed = 6;
-        registers->write(registers->mem, address, (uint8_t)registers->a);
-        return registers->cyclesUsed;
-    }
-    case 0x88u:
-        --registers->y;
-        registers->n = (registers->y & 0x8000u) != 0u;
-        registers->z = registers->y == 0u;
-        return registers->cyclesUsed;
-    case 0x80u: {
-        registers->cyclesUsed = 3;
-        const int8_t displacement = (int8_t)registers->read(registers->mem, 0x810000u | registers->pc++);
-        registers->pc = (uint16_t)(registers->pc + displacement);
-        return registers->cyclesUsed;
-    }
-    default:
-        value = (uint8_t)(registers->a + 1u);
-        break;
-    }
-
-    registers->a = (registers->a & 0xff00u) | value;
-    registers->n = (value & 0x80u) != 0u;
-    registers->z = value == 0u;
-    return registers->cyclesUsed;
+    return Lufia2RunRecompiledStep(registers, pc);
 }

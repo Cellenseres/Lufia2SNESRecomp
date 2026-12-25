@@ -1,4 +1,5 @@
 #include "card_table_hooks.h"
+#include "code_fetch.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
 #include <string.h>
@@ -1104,7 +1105,7 @@ static Lufia2ExecutionResult RunTableServiceBody(TableServiceClock *clock) {
 static RecompReturn ReturnTableServiceLong(CpuState *cpu, const ActorBridgeFrame *frame, uint32_t source) {
     const uint16_t stack = cpu->S;
     bool progress = false;
-    (void)Lufia2DecompFrameReturnReadByte(cpu, source, &progress);
+    Lufia2FetchCode(cpu, source, 1u);
     cpu->S = (uint16_t)(cpu->S + 1u);
     const unsigned low = Lufia2DecompFrameReturnReadByte(cpu, cpu->S, &progress);
     cpu->S = (uint16_t)(cpu->S + 1u);

@@ -104,11 +104,12 @@ bool Lufia2DecompPollFetchOpcode(struct CpuState *cpu, uint32_t pc, uint32_t fet
  * LoROM instruction bytes and their ordinary fetch latches, not clocks/data
  * accesses. Discard before returning/rechecking the caller's device window;
  * no mapping/observer/lifecycle change may occur while the token is used. */
+enum { LUFIA2_ROM_OPCODE_SPAN_LIMIT = 32 };
 typedef struct Lufia2DecompRomOpcodeSpan {
     struct CpuState *cpu;
     void *cart;
     uint32_t base;
-    uint8_t count, bytes[32];
+    uint8_t count;
 } Lufia2DecompRomOpcodeSpan;
 bool Lufia2DecompPrepareRomOpcodeSpan(struct CpuState *cpu,uint32_t base,
     unsigned count,Lufia2DecompRomOpcodeSpan *span);

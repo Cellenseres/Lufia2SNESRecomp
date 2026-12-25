@@ -1,6 +1,7 @@
 #include "display_opcode_spans.h"
 
-#include "native_opcode_fetch.h"
+#include "native_continuation.h"
+#include "native_span_bus.h"
 
 int Lufia2DecompRunDisplayRegisterLoopOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -26,45 +27,5 @@ int Lufia2DecompRunDisplayRegisterLoopOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginNativeOpcode(registers, pc);
-
-    if (opcode == 0x30u || opcode == 0x80u) {
-        const bool unconditional = opcode == 0x80u;
-        registers->cyclesUsed = unconditional ? 3 : 2;
-        const int8_t displacement = (int8_t)registers->read(registers->mem, 0x810000u | registers->pc++);
-        if (unconditional || registers->n) {
-            registers->pc = (uint16_t)(registers->pc + displacement);
-            registers->cyclesUsed += !unconditional;
-        }
-        return registers->cyclesUsed;
-    }
-
-    uint8_t value;
-    if (opcode == 0xc8u) {
-        registers->cyclesUsed = 2;
-        value = (uint8_t)(registers->y + 1u);
-        registers->y = value;
-    } else {
-        const bool store = opcode == 0x9du;
-        registers->cyclesUsed = store ? 5 : 4;
-        const uint8_t low = registers->read(registers->mem, 0x810000u | registers->pc++);
-        const uint8_t high = registers->read(registers->mem, 0x810000u | registers->pc++);
-        const uint16_t operand = low | ((uint16_t)high << 8);
-        const uint32_t indexed = (uint32_t)operand + (store ? registers->x : registers->y);
-        const uint32_t address = (((uint32_t)registers->db << 16) + indexed) & 0xffffffu;
-        registers->cyclesUsed += (operand >> 8) != (indexed >> 8);
-        if (store) {
-            registers->write(registers->mem, address, (uint8_t)registers->a);
-            return registers->cyclesUsed;
-        }
-        value = registers->read(registers->mem, address);
-        if (opcode == 0xbeu)
-            registers->x = value;
-        else
-            registers->a = (registers->a & 0xff00u) | value;
-    }
-
-    registers->n = (value & 0x80u) != 0u;
-    registers->z = value == 0u;
-    return registers->cyclesUsed;
+    return Lufia2RunRecompiledStep(registers, pc);
 }

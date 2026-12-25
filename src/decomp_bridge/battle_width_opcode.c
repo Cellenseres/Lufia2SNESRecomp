@@ -1,6 +1,7 @@
 #include "menu_command_opcodes.h"
 
-#include "native_opcode_fetch.h"
+#include "native_continuation.h"
+#include "native_span_bus.h"
 #include "rom_code_guard.h"
 
 int Lufia2DecompRunBattleWidthOpcode(
@@ -20,14 +21,5 @@ int Lufia2DecompRunBattleWidthOpcode(
     if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0x20u))
         return 0;
 
-    BeginNativeOpcode(registers, pc);
-    registers->cyclesUsed = 3;
-    const uint8_t mask = registers->read(registers->mem, 0x810000u | registers->pc++);
-    if (mask == 0x20u) {
-        registers->mf = narrow;
-    } else {
-        const uint8_t flags = interp816_getFlags(registers);
-        interp816_setFlags(registers, narrow ? flags | mask : flags & ~mask);
-    }
-    return registers->cyclesUsed;
+    return Lufia2RunRecompiledStep(registers, pc);
 }

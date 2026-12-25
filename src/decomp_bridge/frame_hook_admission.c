@@ -1,4 +1,5 @@
 #include "frame_return_host.h"
+#include "code_fetch.h"
 #include "frame_returns.h"
 #include "snes/snes.h"
 
@@ -133,7 +134,5 @@ bool Lufia2DecompPollFetchOpcode(CpuState *cpu, uint32_t pc, uint32_t fetched) {
     const uint32_t offset = (((pc >> 16) & 0x7fu) << 15) | (pc & 0x7fffu);
     if (!cart->rom || offset >= cart->romSize || cart->romSize - offset < fetched)
         return false;
-    cpu->open_bus = cart->rom[offset + fetched - 1u];
-    cart->cpuBusAddress = (pc + fetched - 1u) & 0xffffffu;
-    return true;
+    return Lufia2LatchCode(cpu, pc, fetched);
 }

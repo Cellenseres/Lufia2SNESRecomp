@@ -16,8 +16,7 @@ int Lufia2DecompRunCommandTileCall(Interp816 *registers, uint8_t opcode) {
         return 0;
 
     FetchNativeOpcode(registers, pc);
-    (void)registers->read(registers->mem, 0x810000u | registers->pc++);
-    (void)registers->read(registers->mem, 0x810000u | registers->pc++);
+    FetchNativeOperands(registers, 2u);
 
     const Lufia2Memory memory = {NULL, registers->write, registers->mem, NULL, NULL};
     Lufia2CpuState state = {0};

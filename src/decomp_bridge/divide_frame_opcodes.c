@@ -1,6 +1,7 @@
 #include "native_loop_opcodes.h"
 
-#include "native_opcode_fetch.h"
+#include "native_continuation.h"
+#include "native_span_bus.h"
 
 int Lufia2DecompRunDivideFrameOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -25,29 +26,5 @@ int Lufia2DecompRunDivideFrameOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginNativeOpcode(registers, pc);
-    registers->cyclesUsed = 3;
-    switch (opcode) {
-    case 0x08u:
-        registers->write(registers->mem, registers->sp, interp816_getFlags(registers));
-        --registers->sp;
-        break;
-    case 0xc2u: {
-        const uint8_t mask = registers->read(registers->mem, 0x800000u | registers->pc++);
-        interp816_setFlags(registers, interp816_getFlags(registers) & ~mask);
-        break;
-    }
-    case 0x28u:
-        registers->cyclesUsed = 4;
-        interp816_setFlags(registers, registers->read(registers->mem, ++registers->sp));
-        break;
-    case 0xa9u: {
-        const uint32_t low_address = 0x800000u | registers->pc++;
-        const uint32_t high_address = 0x800000u | registers->pc++;
-        const uint16_t value = Lufia2DecompReadData(registers, low_address, high_address, true);
-        Lufia2DecompApplyOperand(registers, opcode, value, false);
-        break;
-    }
-    }
-    return registers->cyclesUsed;
+    return Lufia2RunRecompiledStep(registers, pc);
 }

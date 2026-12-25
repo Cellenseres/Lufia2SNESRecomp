@@ -1,4 +1,5 @@
 #include "field_scene_hooks.h"
+#include "code_fetch.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS)
 #include <string.h>
@@ -1996,7 +1997,7 @@ static uint8_t VehicleTerrainRead(void *context, uint32_t address) {
     assert(clock->offset < clock->plan->count && span->index < span->count);
     if (clock->fetch_dispatch_opcode && span->bank == 0x830000u &&
         span->timing[span->index].pc == 0xf9edu && span->remaining == 2u)
-        (void)Lufia2DecompNmiReadByte(span->cpu, 0x83f9edu);
+        Lufia2FetchCode(span->cpu, 0x83f9edu, 1u);
     if (span->bank != 0x830000u || span->timing[span->index].pc != 0xfa09u)
         return FixedSpanRead(span, address);
     bool progress = false;
@@ -2147,7 +2148,7 @@ RecompReturn Lufia2TimedVehicleTerrain(CpuState *cpu) {
     assert(result.flow == LUFIA2_EXECUTION_RETURNED && result.pc == 0x8ebbd0u);
     bool progress = false;
     if (clock.fetch_dispatch_opcode)
-        (void)Lufia2DecompNmiReadByte(cpu, result.pc);
+        Lufia2FetchCode(cpu, result.pc, 1u);
     const RecompReturn returned = Lufia2BridgeReturnTimedLongCallWithProgress(
         cpu, &frame, result.pc, &progress);
     Lufia2DecompFramePairedAccountSpan(cpu, 0x8ebbafu, 1u, progress);

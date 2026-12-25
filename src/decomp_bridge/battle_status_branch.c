@@ -1,6 +1,7 @@
 #include "battle_status_branch.h"
 
-#include "native_opcode_fetch.h"
+#include "native_continuation.h"
+#include "native_span_bus.h"
 #include "rom_code_guard.h"
 
 int Lufia2DecompRunBattleStatusBranch(Interp816 *registers, uint8_t opcode) {
@@ -12,9 +13,5 @@ int Lufia2DecompRunBattleStatusBranch(Interp816 *registers, uint8_t opcode) {
     if (!cart || Lufia2CodeByteDiffers(cart, offset + 1u, 0xf6u))
         return 0;
 
-    FetchNativeOpcode(registers, pc);
-    registers->cyclesUsed = 3;
-    const uint8_t displacement = registers->read(registers->mem, 0x810000u | registers->pc++);
-    registers->pc = (uint16_t)(registers->pc + displacement - 256u);
-    return registers->cyclesUsed;
+    return Lufia2RunRecompiledStep(registers, pc);
 }

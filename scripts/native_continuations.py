@@ -15,6 +15,10 @@ INLINE_TABLE_CALL = 0x828028
 # JMP ($0008) reads its handler from this ROM table.
 POINTER_TABLES = {0x82bade: 0x82bb66}
 REGION_INSTRUCTIONS = 160
+# The reset vector jumps to the startup code from here.
+RESET_JUMP = 0x80ffaa
+# Marks a dispatch entry that holds an operand byte instead of an opcode.
+FETCH_END = 0x200
 
 CONTROL = {0x20, 0x22, 0x60, 0x6b, 0x6c, 0x7c, 0xdc, 0xfc, 0x44, 0x54}
 JUMPS = {0x80, 0x82, 0x4c, 0x5c}
@@ -319,6 +323,15 @@ class Emitter:
         lines += ["}", ""]
         return "\n".join(lines)
 
+    def fetch_ends(self):
+        """Last operand bytes, which stay on the open bus after a fetch."""
+        for pc in {address for address, _, _ in self.code.states}:
+            for m, x in MODES:
+                decoded = self.code.decode(pc, m, x)
+                if decoded:
+                    yield pc + decoded[3] - 1
+        yield from (RESET_JUMP, RESET_JUMP + 3)
+
     def dispatch_table(self):
         missing = [pc for pc in sorted({address for address, _, _ in self.code.states})
                    if pc not in self.modes and self.code.rom.byte(pc) != BREAK]
@@ -326,8 +339,11 @@ class Emitter:
             raise ValueError("No native step for " + ", ".join(f"{pc:06x}" for pc in missing))
 
         banks = defaultdict(list)
-        for pc in sorted({address for address, _, _ in self.code.states}):
-            banks[pc >> 16].append((pc & 0x7fff, self.code.rom.byte(pc) + 1))
+        entries = {pc: self.code.rom.byte(pc) + 1 for pc, _, _ in self.code.states}
+        for last in self.fetch_ends():
+            entries.setdefault(last, FETCH_END | self.code.rom.byte(last))
+        for pc, entry in sorted(entries.items()):
+            banks[pc >> 16].append((pc & 0x7fff, entry))
 
         lines = ["const uint16_t lufia2_native_dispatch_opcodes[][0x8000u] = {"]
         for bank in CODE_BANKS:

@@ -1,4 +1,5 @@
 #include "battle_effect_opcodes.h"
+#include "code_fetch.h"
 
 #include "native_opcode_fetch.h"
 
@@ -49,10 +50,8 @@ int Lufia2DecompRunEffectCommandStep(
         (fetched == 3u && Lufia2CodeByteDiffers(cart, offset + 2u, 0x8cu)))
         return 0;
 
-    (void)registers->read(registers->mem, pc);
+    Lufia2FetchCode(registers->mem, pc, fetched);
     g_interp816_cur_pc = pc;
-    for (unsigned byte = 1u; byte < fetched; ++byte)
-        (void)registers->read(registers->mem, pc + byte);
     Lufia2CpuState state = {0};
     state.stack = registers->sp;
     state.program_bank = registers->k;

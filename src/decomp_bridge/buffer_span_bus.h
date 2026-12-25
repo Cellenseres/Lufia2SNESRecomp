@@ -2,6 +2,7 @@
 #define LUFIA2_DECOMP_BUFFER_SPAN_BUS_H
 
 #include "interp816.h"
+#include "code_fetch.h"
 #include "cpu_state.h"
 #include "lufia2/execution.h"
 
@@ -44,8 +45,7 @@ static uint64_t BufferSpanCycleBudget(const CpuState *cpu, uint64_t deadline) {
 
 static void BufferSpanFetch(Interp816 *registers, uint32_t pc, unsigned length) {
     g_interp816_cur_pc = pc;
-    for (unsigned byte = 0; byte < length; ++byte)
-        (void)registers->read(registers->mem, pc + byte);
+    Lufia2FetchCode(registers->mem, pc, length);
 }
 
 static void BufferSpanFinishIteration(BufferSpanBus *bus) {

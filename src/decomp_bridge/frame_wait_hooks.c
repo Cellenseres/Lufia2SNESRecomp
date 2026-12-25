@@ -173,8 +173,7 @@ void Lufia2FrameSaveStepHook(CpuState *cpu, uint32_t entry) {
     bus.cpu = cpu;
     bus.opcode = &opcode;
     bus.cycles = cycles;
-    for (unsigned i = 0; i < opcode.fetched; ++i)
-        (void)Lufia2TimedBusRead(&bus, entry + i);
+    Lufia2TimedBusFetch(&bus, entry, opcode.fetched, false);
     const Lufia2Memory memory = {Lufia2TimedBusRead, Lufia2TimedBusWrite, &bus, NULL, NULL};
     Lufia2CpuState state;
     Lufia2BridgeLoadCpuState(cpu, &state);
@@ -227,8 +226,7 @@ void Lufia2BootNmiWaitHook(CpuState *cpu, uint32_t entry) {
     bus.cpu = cpu;
     bus.opcode = &opcode;
     bus.cycles = opcode.cycles;
-    for (unsigned byte = 0u; byte < 2u; ++byte)
-        (void)Lufia2TimedBusRead(&bus, entry + byte);
+    Lufia2TimedBusFetch(&bus, entry, 2u, false);
     const Lufia2Memory memory = {Lufia2TimedBusRead, NULL, &bus, NULL, NULL};
     Lufia2CpuState state;
     Lufia2BridgeLoadCpuState(cpu, &state);
@@ -336,8 +334,7 @@ void Lufia2FramePollStepHook(CpuState *cpu, uint32_t entry) {
     bus.cycles = opcode.cycles;
     bus.word_start = read_counter && !cpu->m_flag ? 2u : 0u;
     bus.word_bank_wrap = true;
-    for (unsigned byte = 0u; byte < 2u; ++byte)
-        (void)Lufia2TimedBusRead(&bus, entry + byte);
+    Lufia2TimedBusFetch(&bus, entry, 2u, false);
     const Lufia2Memory memory = {Lufia2TimedBusRead, NULL, &bus, NULL, NULL};
     Lufia2CpuState state;
     Lufia2BridgeLoadCpuState(cpu, &state);

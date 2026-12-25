@@ -6,6 +6,7 @@ function(lufia2_compose_native_scheduler text_var)
     set(_text "${${text_var}}")
     set(_boundary [=[#include "decomp_bridge/boundary_opcode.h"
 
+#include "decomp_bridge/code_fetch.h"
 #include "decomp_bridge/native_scheduler.h"
 
 typedef struct BoundaryCpuPolicy {
@@ -26,8 +27,7 @@ static const BoundaryCpuPolicy kReferenceBoundaryCpu = {ReadReferenceBoundaryOpc
 static int ReadCompiledBoundaryOpcode(void *memory, uint32_t pc) {
     uint8_t opcode;
     const bool compiled = Lufia2FindNativeOpcode(memory, pc, &opcode);
-    /* Preserve the physical fetch for timing and open-bus state. */
-    (void)bridge_bus_read(memory, pc);
+    Lufia2FetchCode(memory, pc, 1u);
     return compiled ? opcode : -1;
 }
 

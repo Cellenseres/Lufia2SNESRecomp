@@ -3,6 +3,7 @@
 
 #include <limits.h>
 #include "common_cpu_infra.h"
+#include "code_fetch.h"
 #include "common_rtl.h"
 #include "cpu_state.h"
 #include "frame_returns.h"
@@ -109,8 +110,9 @@ static inline void Lufia2TimedBusFetch(Lufia2TimedBus *bus, uint32_t pc, unsigne
         bus->master = (uint64_t)fetched * cpu_region_speed(pc);
         bus->transfers = fetched;
     } else {
-        for (unsigned byte = 0u; byte < fetched; ++byte)
-            (void)Lufia2TimedBusRead(bus, pc + byte);
+        Lufia2FetchCode(bus->cpu, pc, fetched);
+        bus->master += (uint64_t)fetched * cpu_region_speed(pc);
+        bus->transfers += fetched;
     }
 }
 

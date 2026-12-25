@@ -1,4 +1,5 @@
 #include "render_transfer_spans.h"
+#include "code_fetch.h"
 
 #include "native_span_support.h"
 #include "rom_code_guard.h"
@@ -23,7 +24,7 @@ int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *registers, CpuState *cpu, uint
 
     unsigned cycles = 0;
     for (unsigned iteration = 0; iteration < count; ++iteration) {
-        (void)registers->read(registers->mem, pc);
+        Lufia2FetchCode(registers->mem, pc, 1u);
         g_interp816_cur_pc = pc;
         const uint16_t accumulator = registers->a;
         registers->a = (uint16_t)((accumulator << 1u) | registers->c);
@@ -33,18 +34,16 @@ int Lufia2DecompRunSpriteOamRotateSpan(Interp816 *registers, CpuState *cpu, uint
         Lufia2SpanAccountInstruction(cpu, 2u);
 
         Lufia2SpanProbeOpcode(registers, pc + 1u);
-        (void)registers->read(registers->mem, pc + 1u);
+        Lufia2FetchCode(registers->mem, pc + 1u, 2u);
         g_interp816_cur_pc = pc + 1u;
-        (void)registers->read(registers->mem, pc + 2u);
         Lufia2DecompModifyWram(registers, 0xc6u, 0x65u, 0x66u, true);
         Lufia2SpanAccountInstruction(cpu, 7u);
         if (auto_quiescent)
             Lufia2SpanFlushApu(cpu);
 
         Lufia2SpanProbeOpcode(registers, pc + 3u);
-        (void)registers->read(registers->mem, pc + 3u);
+        Lufia2FetchCode(registers->mem, pc + 3u, 2u);
         g_interp816_cur_pc = pc + 3u;
-        (void)registers->read(registers->mem, pc + 4u);
         registers->cyclesUsed = registers->z ? 2u : 3u;
         registers->pc = registers->z ? 0x8cc4u : 0x8cbfu;
         Lufia2SpanAccountInstruction(cpu, registers->cyclesUsed);

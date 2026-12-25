@@ -98,8 +98,7 @@ static void ActorBridgeCursorPollCheckpoint(void *context, Lufia2CpuState *state
     bus->transfers = 0u;
     bus->progress = false;
     bus->cycles = opcode->cycles + (pc == 0x828b14u && state->x >= 0x3fu);
-    for (unsigned i = 0; i < opcode->fetched; ++i)
-        (void)Lufia2TimedBusRead(bus, pc + i);
+    Lufia2TimedBusFetch(bus, pc, opcode->fetched, false);
 }
 
 void Lufia2PrepareCursorPollHook(CpuState *cpu, uint32_t entry) {
@@ -271,8 +270,7 @@ void Lufia2MenuRectangleStepHook(CpuState *cpu, uint32_t entry) {
     if (entry == 0x8283ceu || entry == 0x8283d0u || entry == 0x8283ddu || entry == 0x8283e5u)
         bus.word_start = opcode->fetched;
     bus.word_bank_wrap = true;
-    for (unsigned i = 0; i < opcode->fetched; ++i)
-        (void)Lufia2TimedBusRead(&bus, entry + i);
+    Lufia2TimedBusFetch(&bus, entry, opcode->fetched, false);
     const Lufia2Memory memory = {Lufia2TimedBusRead, Lufia2TimedBusWrite, &bus, NULL, NULL};
     Lufia2CpuState state;
     Lufia2BridgeLoadCpuState(cpu, &state);

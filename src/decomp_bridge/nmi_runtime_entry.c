@@ -1,4 +1,5 @@
 #include "nmi_runtime_entry.h"
+#include "code_fetch.h"
 
 #include "direct_nmi_runtime.h"
 #include "frame_return_host.h"
@@ -82,7 +83,7 @@ static void BeginNmiBusTiming(CpuState *cpu) {
 
 static uint8_t BeginDirectNmiOpcode(CpuState *cpu, uint32_t site) {
     /* Match the untimed fetch before the timed opcode accesses. */
-    const uint8_t opcode = lufia2_nmi_entry_host.read(cpu, site);
+    const uint8_t opcode = Lufia2FetchOpcode(cpu, site);
     lufia2_nmi_entry_host.record_opcode(site, snes_frame_counter, cpu->S, opcode);
     BeginNmiBusTiming(cpu);
     return opcode;

@@ -1,4 +1,5 @@
 #include "phase_boundaries.h"
+#include "native_continuation.h"
 
 #include "lufia2/sound_phase.h"
 #include "lufia2/menu_input_phase.h"
@@ -49,20 +50,16 @@ int Lufia2DecompRunRequestBoundary(
         sizeof boundaries / sizeof boundaries[0], registers, pc, opcode);
     if (!boundary)
         return 0;
+    if (opcode == 0xa0u || opcode == 0xa2u)
+        return Lufia2RunRecompiledStep(registers, pc);
     Lufia2CpuState state = BufferSpanLoadState(registers);
     PhaseBoundaryBus bus = {registers, UINT32_MAX, UINT32_MAX, 0u, false, false};
-    if (opcode == 0xa0u || opcode == 0xa2u) {
-        bus.word_low = pc + 1u;
-        bus.word_high = pc + 2u;
-    }
     const Lufia2Memory memory = {
         PhaseBoundaryRead, PhaseBoundaryWrite, &bus, NULL, NULL};
-    FetchPhaseOpcode(registers, pc, opcode == 0xa0u || opcode == 0xa2u ? 1u : boundary->length);
+    FetchPhaseOpcode(registers, pc, boundary->length);
     unsigned cycles = boundary->cycles;
     if (opcode == 0x85u || opcode == 0x04u)
         cycles += (registers->dp & 0xffu) != 0u;
-    if (opcode == 0xa0u || opcode == 0xa2u)
-        cycles += !registers->xf;
     if (opcode == 0x48u || opcode == 0x68u)
         cycles += !registers->mf;
     const Lufia2ExecutionResult result = pc < 0x820000u

@@ -1,6 +1,7 @@
 #include "native_loop_opcodes.h"
 
-#include "native_opcode_fetch.h"
+#include "native_continuation.h"
+#include "native_span_bus.h"
 
 int Lufia2DecompRunActorLoopWidthOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -26,27 +27,5 @@ int Lufia2DecompRunActorLoopWidthOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginNativeOpcode(registers, pc);
-    registers->cyclesUsed = 3;
-    if (opcode == 0xa2u) {
-        const uint32_t low_address = 0x830000u | registers->pc++;
-        const uint32_t high_address = 0x830000u | registers->pc++;
-        const uint16_t value = Lufia2DecompReadData(registers, low_address, high_address, true);
-        Lufia2DecompApplyOperand(registers, opcode, value, false);
-        return registers->cyclesUsed;
-    }
-
-    const uint8_t operand = registers->read(registers->mem, 0x830000u | registers->pc++);
-    if (opcode == 0xa6u) {
-        registers->cyclesUsed += (registers->dp & 0xffu) != 0u;
-        registers->x = registers->read(registers->mem, (uint16_t)(registers->dp + operand));
-        registers->n = (registers->x & 0x80u) != 0u;
-        registers->z = registers->x == 0u;
-    } else if (opcode == 0x80u) {
-        registers->pc = (uint16_t)(registers->pc + (int8_t)operand);
-    } else {
-        const uint8_t flags = interp816_getFlags(registers);
-        interp816_setFlags(registers, opcode == 0xe2u ? flags | operand : flags & ~operand);
-    }
-    return registers->cyclesUsed;
+    return Lufia2RunRecompiledStep(registers, pc);
 }

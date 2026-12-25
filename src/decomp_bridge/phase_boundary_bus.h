@@ -57,10 +57,8 @@ static void PhaseBoundaryWrite(void *context, uint32_t address, uint8_t value) {
 }
 
 static inline void FetchPhaseOpcode(Interp816 *registers, uint32_t pc, unsigned length) {
-    (void)registers->read(registers->mem, pc);
+    Lufia2FetchCode(registers->mem, pc, length);
     g_interp816_cur_pc = pc;
-    for (unsigned operand = 1; operand < length; ++operand)
-        (void)registers->read(registers->mem, pc + operand);
 }
 
 static inline void StorePhaseState(Interp816 *registers, Lufia2CpuState *state,

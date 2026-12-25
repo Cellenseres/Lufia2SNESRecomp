@@ -1,4 +1,5 @@
 #include "logo_wait_clock.h"
+#include "code_fetch.h"
 
 #include <stdlib.h>
 
@@ -50,11 +51,9 @@ bool Lufia2ApplyLogoWaitBatch(CpuState *cpu, Interp816 *registers, long *steps,
     if (!pairs)
         return false;
 
-    (void)host->read(cpu, 0x808084u);
-    (void)host->read(cpu, 0x808085u);
+    Lufia2FetchCode(cpu, 0x808084u, 2u);
     const uint8_t value = host->read(cpu, 0x6au);
-    (void)host->read(cpu, 0x808086u);
-    (void)host->read(cpu, 0x808087u);
+    Lufia2FetchCode(cpu, 0x808086u, 2u);
     *host->read_epoch += pairs - 1u;
     Lufia2LogoWaitState(registers, value);
     g_interp816_cur_pc = 0x808086u;

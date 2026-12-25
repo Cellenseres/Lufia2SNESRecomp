@@ -7,7 +7,16 @@
 #include "snes/snes.h"
 
 extern Snes *g_snes;
+/* An entry holds an opcode plus one, or the flag and the last operand byte. */
 extern const uint16_t lufia2_native_dispatch_opcodes[][0x8000u];
+enum { LUFIA2_DISPATCH_OPERAND = 0x200 };
+
+static inline unsigned Lufia2NativeDispatchEntry(uint32_t pc) {
+    const unsigned bank = (pc >> 16) & 0x7fu;
+    if (!(pc & 0x8000u) || (bank >= 7u && bank != 0xeu))
+        return 0u;
+    return lufia2_native_dispatch_opcodes[bank == 0xeu ? 7u : bank][pc & 0x7fffu];
+}
 
 typedef struct NativeCall {
     uint32_t site;
@@ -53,13 +62,9 @@ static inline bool Lufia2FindNativeOpcode(const CpuState *cpu, uint32_t pc, uint
         return true;
     }
 
-    const unsigned bank = (pc >> 16) & 0x7fu;
-    if (bank >= 7u && bank != 0xeu)
-        return false;
-    const unsigned address = pc & 0x7fffu;
-    const unsigned offset = bank * 0x8000u + address;
-    const unsigned code = lufia2_native_dispatch_opcodes[bank == 0xeu ? 7u : bank][address];
-    if (!code || offset >= cart->romSize || Lufia2CodeByteDiffers(cart, offset, code - 1u))
+    const unsigned offset = ((pc >> 16) & 0x7fu) * 0x8000u + (pc & 0x7fffu);
+    const unsigned code = Lufia2NativeDispatchEntry(pc);
+    if (!code || (code & LUFIA2_DISPATCH_OPERAND) || offset >= cart->romSize || Lufia2CodeByteDiffers(cart, offset, code - 1u))
         return false;
     *opcode = (uint8_t)(code - 1u);
     return true;

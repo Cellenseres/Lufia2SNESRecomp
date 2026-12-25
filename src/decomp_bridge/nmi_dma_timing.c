@@ -1,4 +1,5 @@
 #include "nmi_display_timing.h"
+#include "code_fetch.h"
 
 #if defined(LUFIA2_HAVE_NATIVE_FRAME_RETURNS) && defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_CLOCK) && \
     defined(LUFIA2_HAVE_NATIVE_NMI_DISPLAY_CLOCK)
@@ -47,12 +48,9 @@ static void NmiDmaBeginOpcode(NmiDmaClock *clock) {
         const FixedSpanOpcode *timing = bus->timing + bus->index;
         const uint32_t site = bus->bank | timing->pc;
         /* The original dispatch reads the opcode before its timed fetch. */
-        (void)Lufia2DecompNmiReadByte(bus->cpu, site);
-        for (unsigned byte = 0u; byte < timing->fetched; ++byte) {
-            const uint32_t address = site + byte;
-            (void)Lufia2DecompNmiReadByte(bus->cpu, address);
-            bus->fetch_master += cpu_region_speed(address);
-        }
+        Lufia2FetchCode(bus->cpu, site, 1u);
+        Lufia2FetchCode(bus->cpu, site, timing->fetched);
+        bus->fetch_master += (uint64_t)timing->fetched * cpu_region_speed(site);
         bus->remaining = timing->data_bytes;
         if (!bus->remaining)
             FinishFixedSpanOpcode(bus);
@@ -155,7 +153,7 @@ RecompReturn Lufia2TimedTilemapDma(CpuState *cpu) {
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
     Lufia2BridgeStoreCpuState(cpu, &state);
     if (fetch_each_byte)
-        (void)Lufia2DecompNmiReadByte(cpu, result.pc);
+        Lufia2FetchCode(cpu, result.pc, 1u);
     return Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
 }
 
@@ -271,7 +269,7 @@ RecompReturn Lufia2TimedListedDma(CpuState *cpu) {
     assert(clock.span.index == clock.span.count && !clock.span.remaining);
     Lufia2BridgeStoreCpuState(cpu, &state);
     if (fetch_each_byte)
-        (void)Lufia2DecompNmiReadByte(cpu, result.pc);
+        Lufia2FetchCode(cpu, result.pc, 1u);
     const RecompReturn returned = Lufia2BridgeReturnTimedMenuCall(cpu, &frame, result.pc);
     assert(cpu->master_cycles - start <= reserve);
     return returned;

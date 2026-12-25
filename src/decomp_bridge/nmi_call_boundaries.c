@@ -1,4 +1,6 @@
 #include "nmi_call_boundaries.h"
+#include "native_continuation.h"
+#include "code_fetch.h"
 #include "rom_code_guard.h"
 
 #include <assert.h>
@@ -32,17 +34,7 @@ int Lufia2DecompRunNmiTilemapReadback(
         Lufia2CodeByteDiffers(cart, offset, opcode))
         return 0;
 
-    registers->cyclesUsed = 0;
-    (void)registers->read(registers->mem, 0x800000u | registers->pc++);
-    g_interp816_cur_pc = pc;
-    registers->cyclesUsed = 3;
-    const uint8_t operand = registers->read(registers->mem, 0x800000u | registers->pc++);
-    registers->cyclesUsed += (registers->dp & 0xffu) != 0u;
-    const uint8_t value = registers->read(registers->mem, (uint16_t)(registers->dp + operand));
-    registers->a = (registers->a & 0xff00u) | value;
-    registers->n = (value & 0x80u) != 0u;
-    registers->z = value == 0u;
-    return registers->cyclesUsed;
+    return Lufia2RunRecompiledStep(registers, pc);
 }
 #endif
 
@@ -123,12 +115,10 @@ int Lufia2DecompNmiRunCallBoundary(
     state.y = registers->y;
     const Lufia2Memory memory = {
         registers->read, registers->write, registers->mem, NULL, NULL};
-    (void)registers->read(registers->mem, pc);
+    Lufia2FetchCode(registers->mem, pc, opcode == 0x20u ? 3u : 1u);
     g_interp816_cur_pc = pc;
     Lufia2ExecutionResult result;
     if (opcode == 0x20u) {
-        (void)registers->read(registers->mem, pc + 1u);
-        (void)registers->read(registers->mem, pc + 2u);
         result = Lufia2NmiBeginChild(&memory, &state, pc);
 #if defined(LUFIA2_HAVE_NATIVE_NMI_CALLBACK_BOUNDARIES)
     } else if (opcode == 0x22u) {

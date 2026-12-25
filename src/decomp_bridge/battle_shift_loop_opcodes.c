@@ -1,6 +1,7 @@
 #include "native_loop_opcodes.h"
 
-#include "native_opcode_fetch.h"
+#include "native_continuation.h"
+#include "native_span_bus.h"
 
 int Lufia2DecompRunBattleShiftLoopOpcode(
     Interp816 *registers, uint32_t pc, uint8_t opcode) {
@@ -23,32 +24,5 @@ int Lufia2DecompRunBattleShiftLoopOpcode(
     if (!Lufia2DecompPlainRomOpcode(registers, pc, opcode, length, &offset))
         return 0;
 
-    BeginNativeOpcode(registers, pc);
-    registers->cyclesUsed = 2;
-    if (opcode == 0x90u) {
-        const int8_t displacement = (int8_t)registers->read(registers->mem, 0x850000u | registers->pc++);
-        if (!registers->c) {
-            registers->pc = (uint16_t)(registers->pc + displacement);
-            ++registers->cyclesUsed;
-        }
-        return registers->cyclesUsed;
-    }
-
-    uint8_t result;
-    if (opcode == 0x4eu) {
-        registers->cyclesUsed = 6;
-        const uint8_t low = registers->read(registers->mem, 0x850000u | registers->pc++);
-        const uint8_t high = registers->read(registers->mem, 0x850000u | registers->pc++);
-        const uint32_t address = ((uint32_t)registers->db << 16) | ((uint16_t)high << 8) | low;
-        const uint8_t value = registers->read(registers->mem, address);
-        registers->c = (value & 1u) != 0u;
-        result = value >> 1;
-        registers->write(registers->mem, address, result);
-    } else {
-        result = (uint8_t)(registers->a + 1u);
-        registers->a = (registers->a & 0xff00u) | result;
-    }
-    registers->n = (result & 0x80u) != 0u;
-    registers->z = result == 0u;
-    return registers->cyclesUsed;
+    return Lufia2RunRecompiledStep(registers, pc);
 }

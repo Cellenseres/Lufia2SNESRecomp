@@ -1,4 +1,5 @@
 #include "native_rom_control.h"
+#include "code_fetch.h"
 
 #include "native_span_support.h"
 #include "native_continuation.h"
@@ -219,13 +220,11 @@ LUFIA2_ROM_NOINLINE int Lufia2DecompRunBlockMove(Interp816 *registers, uint32_t 
         (!Lufia2DecompIsWramByte(source) && !Lufia2DecompIsLoRomDataByte(cart, source)))
         return 0;
 
-    const uint32_t program_bank = pc & 0xff0000u;
     registers->cyclesUsed = 0u;
-    (void)registers->read(registers->mem, program_bank | registers->pc++);
+    Lufia2FetchCode(registers->mem, pc, 3u);
+    registers->pc += 3u;
     g_interp816_cur_pc = pc;
     registers->cyclesUsed = 7u;
-    (void)registers->read(registers->mem, program_bank | registers->pc++);
-    (void)registers->read(registers->mem, program_bank | registers->pc++);
     registers->db = destination_bank;
     const uint8_t value = registers->read(registers->mem, ((uint32_t)source_bank << 16) | registers->x);
     registers->write(registers->mem, ((uint32_t)destination_bank << 16) | registers->y, value);
@@ -326,11 +325,10 @@ LUFIA2_ROM_NOINLINE int Lufia2DecompRunIndirectControlOpcode(Interp816 *register
             return 0;
 
     registers->cyclesUsed = 0u;
-    (void)registers->read(registers->mem, program_bank | registers->pc++);
+    Lufia2FetchCode(registers->mem, pc, 3u);
+    registers->pc += 3u;
     g_interp816_cur_pc = pc;
     registers->cyclesUsed = call ? 8u : opcode == 0x6cu ? 5u : 6u;
-    (void)registers->read(registers->mem, program_bank | registers->pc++);
-    (void)registers->read(registers->mem, program_bank | registers->pc++);
     const uint16_t destination = Lufia2DecompReadData(registers, pointer_bank | (uint16_t)pointer,
         pointer_bank | (uint16_t)(pointer + 1u), true);
     if (call) {

@@ -1,6 +1,7 @@
 #include "menu_command_opcodes.h"
 
-#include "native_opcode_fetch.h"
+#include "native_continuation.h"
+#include "native_span_bus.h"
 #include "rom_code_guard.h"
 
 /* The whole cursor hook runs first; partial steps keep frame events observable. */
@@ -23,29 +24,5 @@ int Lufia2DecompRunEffectSlotCursorOpcode(Interp816 *registers, uint32_t pc, uin
         (length == 3u && (Lufia2CodeByteDiffers(cart, offset + 1u, stride) || Lufia2CodeByteDiffers(cart, offset + 2u, 0u))))
         return 0;
 
-    BeginNativeOpcode(registers, pc);
-    registers->cyclesUsed = cycles;
-    for (unsigned byte = 1u; byte < length; ++byte)
-        (void)registers->read(registers->mem, (pc & 0xff0000u) | registers->pc++);
-    switch (position) {
-    case 0u:
-        registers->mf = false;
-        break;
-    case 2u:
-        Lufia2DecompApplyOperand(registers, 0xa9u, registers->y, false);
-        break;
-    case 3u:
-        registers->c = false;
-        break;
-    case 4u:
-        Lufia2DecompApplyOperand(registers, 0x69u, stride, false);
-        break;
-    case 7u:
-        Lufia2DecompApplyOperand(registers, 0xa0u, registers->a, false);
-        break;
-    case 8u:
-        registers->mf = true;
-        break;
-    }
-    return (int)cycles;
+    return Lufia2RunRecompiledStep(registers, pc);
 }

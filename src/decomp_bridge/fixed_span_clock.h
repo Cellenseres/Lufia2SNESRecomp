@@ -3,6 +3,7 @@
 
 #include <assert.h>
 #include "cpu_state.h"
+#include "code_fetch.h"
 #include "fixed_span_opcode.h"
 #include "frame_returns.h"
 #include "nmi_resume.h"
@@ -41,21 +42,15 @@ static inline void FetchFixedSpanOpcode(FixedSpanClock *clock) {
     const uint32_t pc = clock->bank | timing->pc;
     /* Preserve the untimed bus read made by the opcode loop before execution. */
     if (clock->fetch_dispatch_opcode) {
-        (void)Lufia2DecompNmiReadByte(clock->cpu, pc);
+        Lufia2FetchCode(clock->cpu, pc, 1u);
         clock->cpu->coprocessor_master_cycles = clock->cpu->master_cycles;
     }
-    if (!clock->fetch_dispatch_opcode && ((clock->opcode_span &&
-         Lufia2DecompFetchRomOpcodeSpan(clock->cpu, clock->opcode_span, pc, timing->fetched)) ||
-        Lufia2DecompPollFetchOpcode(clock->cpu, pc, timing->fetched))) {
-        clock->fetch_master += (uint64_t)timing->fetched * cpu_region_speed(pc);
-    } else
-        for (unsigned byte = 0u; byte < timing->fetched; ++byte) {
-            bool progress = false;
-            const uint32_t address = clock->bank | (uint16_t)(timing->pc + byte);
-            (void)Lufia2DecompFrameReturnReadByte(clock->cpu, address, &progress);
-            clock->fetch_master += cpu_region_speed(address);
-            clock->progress |= progress;
-        }
+    if (clock->fetch_dispatch_opcode ||
+        !((clock->opcode_span &&
+           Lufia2DecompFetchRomOpcodeSpan(clock->cpu, clock->opcode_span, pc, timing->fetched)) ||
+          Lufia2DecompPollFetchOpcode(clock->cpu, pc, timing->fetched)))
+        Lufia2FetchCode(clock->cpu, pc, timing->fetched);
+    clock->fetch_master += (uint64_t)timing->fetched * cpu_region_speed(pc);
     clock->remaining = timing->data_bytes;
 }
 

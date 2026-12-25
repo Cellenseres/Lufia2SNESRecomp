@@ -214,11 +214,9 @@ uint64_t lufia2_frame_wait_ff_site_pairs_count(unsigned site) {
                      * It preserves the final open-bus value, cart bus note,
                      * dynamic-value cache and continuous-read epoch. Further
                      * pairs repeat only the unchanged $40 read. */
-                    (void)bridge_bus_read(cpu, _l2_cmp_pc24);
-                    (void)bridge_bus_read(cpu, _l2_cmp_pc24 + 1u);
+                    Lufia2FetchCode(cpu, _l2_cmp_pc24, 2u);
                     (void)bridge_bus_read(cpu, 0x000040u);
-                    (void)bridge_bus_read(cpu, _l2_beq_pc24);
-                    (void)bridge_bus_read(cpu, _l2_beq_pc24 + 1u);
+                    Lufia2FetchCode(cpu, _l2_beq_pc24, 2u);
                     s_interp_continuous_read_epoch += _l2_pairs - 1u;
 
                     L2FrameWaitApplyEqualBatchState(
