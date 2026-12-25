@@ -1,7 +1,5 @@
 #include "lufia2_sound_menu.h"
 
-#include <string.h>
-
 #include "cpu_state.h"
 #include "decomp_bridge/host_events.h"
 #include "snes/interp_bridge.h"
@@ -43,19 +41,8 @@ void Lufia2SoundMenuCorrectTarget(CpuState *cpu, uint32_t pc24) {
 }
 
 bool Lufia2SoundMenuInstall(const uint8_t *rom, size_t size) {
-    static const uint8_t left_table[] = {
-        0xad, 0xb3, 0x14, 0x20, 0x28, 0x80,
-        0x79, 0xbf, 0x99, 0xbf, 0xa3, 0xbf, 0xad, 0xb3, 0x14,
-    };
-    static const uint8_t dispatch[] = {
-        0xc2, 0x20, 0x29, 0xff, 0x00, 0x0a, 0x1a, 0xa8,
-        0x68, 0x85, 0x5d, 0xe2, 0x20, 0x4b, 0x68, 0x85,
-        0x5f, 0xc2, 0x20, 0xb7, 0x5d, 0x85, 0x60, 0xe2,
-        0x20, 0x6c, 0x60, 0x00,
-    };
-    s_supported_rom = rom && size >= 2621440u &&
-        memcmp(rom + 0x13f4c, left_table, sizeof(left_table)) == 0 &&
-        memcmp(rom + 0x10028, dispatch, sizeof(dispatch)) == 0;
+    /* The loader has already matched the ROM by its hash. */
+    s_supported_rom = rom && size >= 2621440u;
     Lufia2DecompSetMenuDispatchEvent(Lufia2SoundMenuCorrectTarget);
     if (s_supported_rom)
         interp_bridge_set_pre_opcode_hook(DISPATCH_TARGET_STORE, Lufia2SoundMenuCorrectTarget);
