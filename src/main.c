@@ -711,6 +711,40 @@ static bool CachedRomIsValid(const char *path) {
     return true;
 }
 
+static bool WriteGameData(const char *path, const uint8_t *data,
+                          uint32_t size) {
+    char temporary[1024 + sizeof(".tmp")];
+    snprintf(temporary, sizeof(temporary), "%s.tmp", path);
+
+    FILE *f = fopen(temporary, "wb");
+    if (!f)
+        return false;
+    bool ok = fwrite(data, 1, size, f) == size;
+    ok = fclose(f) == 0 && ok;
+    if (ok) {
+        /* Windows does not rename over an existing file. */
+        remove(path);
+        ok = rename(temporary, path) == 0;
+    }
+    if (!ok)
+        remove(temporary);
+    return ok;
+}
+
+/* Keeps the verified data beside the program, so the ROM is needed only once. */
+static void ImportGameData(char *rom_path, size_t rom_cap,
+                           const uint8_t *data, uint32_t size) {
+    char path[1024];
+    if (!snesrecomp_abspath("lufia2.dat", path, sizeof(path)))
+        return;
+    if (!CachedRomIsValid(path) && !WriteGameData(path, data, size)) {
+        fprintf(stderr, "[rom] could not write %s; the ROM stays in use\n",
+                path);
+        return;
+    }
+    snprintf(rom_path, rom_cap, "%s", path);
+}
+
 static int LauncherRendererFromOutputMethod(int output_method) {
 #if SNESRECOMP_PLATFORM_HAS_VULKAN
     if (s_output_vulkan)
@@ -3016,6 +3050,7 @@ int main(int argc, char **argv) {
             "Expected SHA-1: %s\n", kLufia2Sha1);
         return 1;
     }
+    ImportGameData(rom_path, sizeof(rom_path), rom_data, rom_size);
     if (!Lufia2ShrineGraphicsApply(&rom_data, &rom_size)) {
         fprintf(stderr, "[rom] Could not repair the US shrine graphics.\n");
         free(rom_data);
