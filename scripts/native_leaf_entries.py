@@ -84,6 +84,14 @@ def arrival_body(original, helper):
     return original[:label.start()] + entry + body
 
 
+def declare_callees(source):
+    called = set(re.findall(r'\b(bank_[0-9A-F]{2}_[0-9A-F]{4}_M[01]X[01])\(cpu\)', source))
+    declared = set(re.findall(r'^RecompReturn (\w+)\(CpuState \*cpu\)', source, re.MULTILINE))
+    prototypes = ''.join(f'RecompReturn {name}(CpuState *cpu);\n' for name in sorted(called - declared))
+    first = source.index('RecompReturn bank_')
+    return source[:first] + prototypes + source[first:]
+
+
 def prepare(rom_path, sdk, generated, output, arrival_boundaries=False):
     rom = rom_path.read_bytes()
     if hashlib.sha256(rom).hexdigest() != ROM_SHA256:
@@ -140,6 +148,7 @@ def prepare(rom_path, sdk, generated, output, arrival_boundaries=False):
                 raise ValueError(f'Ambiguous generated arrival {name}')
         sources[0x86] = source
     for bank, source in sources.items():
+        source = declare_callees(source)
         target = output / f'bank{bank:02x}_v2.c'
         if not target.exists() or target.read_text(encoding='utf-8') != source:
             target.write_text(source, encoding='utf-8')
