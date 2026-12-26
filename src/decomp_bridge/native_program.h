@@ -36,6 +36,9 @@ typedef struct NativeProgram {
     size_t code_address_count;
     const NativeRamRange *ram_ranges;
     size_t ram_range_count;
+    /* The place in the game and the routine that replaces it. */
+    const NativeCall *port_routines;
+    size_t port_routine_count;
 } NativeProgram;
 
 extern const NativeProgram lufia2_usa_program;

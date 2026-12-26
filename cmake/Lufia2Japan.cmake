@@ -19,7 +19,8 @@ function(lufia2_add_japanese_program target sources_var)
         COMMAND "${CMAKE_COMMAND}" -E env "PYTHONDONTWRITEBYTECODE=1"
             "${Python3_EXECUTABLE}" "${_script}" "${LUFIA2_JAPANESE_ROM}" "${_output}"
         DEPENDS "${_script}" "${CMAKE_SOURCE_DIR}/scripts/native_continuations.py"
-            "${CMAKE_SOURCE_DIR}/scripts/cfg65816.py" "${LUFIA2_JAPANESE_ROM}"
+            "${CMAKE_SOURCE_DIR}/scripts/cfg65816.py" "${CMAKE_SOURCE_DIR}/scripts/port_routines.py"
+            "${LUFIA2_JAPANESE_ROM}"
         COMMENT "Generating the native Japanese program"
         VERBATIM)
     target_compile_definitions(${target} PRIVATE LUFIA2_HAVE_JAPANESE_PROGRAM=1)

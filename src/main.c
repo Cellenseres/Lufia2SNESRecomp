@@ -79,6 +79,7 @@
 #include "patches/lufia2_shrine_graphics.h"
 #include "lufia2_play_time.h"
 #include "lufia2_program.h"
+#include "decomp_bridge/port_routines.h"
 #include "lufia2_party_limits.h"
 #include "lufia2_drop_text.h"
 #include "lufia2_cave_eggs.h"
@@ -3283,6 +3284,7 @@ int main(int argc, char **argv) {
     Lufia2DropTextInstall();
     Lufia2CaveEggsInstall();
     Lufia2CaveStairsInstall();
+    Lufia2PortRoutinesInstall();
 
     Snes *snes = SnesInit(rom_data, (int)rom_size);
     if (!snes) {

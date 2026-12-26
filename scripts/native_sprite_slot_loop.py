@@ -4,7 +4,8 @@
 import argparse
 from pathlib import Path
 
-from native_continuations import Code, Emitter, LoRom
+from cfg65816 import LoRom
+from native_continuations import Code, Emitter
 
 # Each span uses an existing timed implementation and starts in native M1/X0.
 RECORD_SPANS = (

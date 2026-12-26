@@ -8,7 +8,8 @@ from pathlib import Path
 import re
 from typing import NamedTuple
 
-from cfg65816 import CONDITIONAL, IMM_M, IMM_X, LoRom, OPCODES, OPERAND_LEN
+from cfg65816 import CONDITIONAL, IMM_M, IMM_X, OPCODES, OPERAND_LEN
+from port_routines import PortRom, place
 
 MODES = ((0, 0), (0, 1), (1, 0), (1, 1))
 INLINE_TABLE_CALL = 0x828028
@@ -49,6 +50,14 @@ class Program(NamedTuple):
     code_addresses: dict
     ram_addresses: tuple
 
+    def address(self, usa):
+        if usa >= 0x800000 and self.code_addresses:
+            return self.code_addresses[usa]
+        for first, last, shift in self.ram_addresses:
+            if first <= usa <= last:
+                return usa + shift
+        return usa
+
 
 USA = Program("usa", (0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x8e), (),
               {0x82bade: 0x82bb66}, frozenset(LAYOUT_LOADS), {}, ())
@@ -66,6 +75,7 @@ class Code:
         self.states = set()
         self.indirect = set()
         self.pushed = set()
+        self.routines = []
 
     def word(self, pc):
         low = self.rom.byte(pc)
@@ -172,6 +182,11 @@ class Code:
                     entries.update(self.table(pc + 3))
             entries -= known
 
+    def add_port_routines(self):
+        self.routines = place(self.rom, {pc for pc, _, _ in self.states}, self.program.address)
+        self.entries = {start for _, start in self.routines}
+        self.explore()
+
 
 def step_name(opcode, wide=None):
     name, mode = OPCODES[opcode]
@@ -228,6 +243,7 @@ class Emitter:
             if code.rom.byte(pc) != BREAK and code.decode(pc, m, x):
                 self.modes[pc].add((m, x))
         self.boundaries = set(owned) | {pc for pc in self.modes if code.rom.byte(pc) in CONTROL}
+        self.boundaries |= {pc for routine in code.routines for pc in routine}
         self.used = set()
         self.find_loops()
 
@@ -400,7 +416,9 @@ class Emitter:
             lines += ["static const NativeRamRange kRamAddresses[] = {"]
             lines += [f"    {{0x{first:05x}u, 0x{last:05x}u, {shift}}},"
                       for first, last, shift in program.ram_addresses] + ["};", ""]
-        return lines
+        lines += ["static const NativeCall kPortRoutines[] = {"]
+        lines += [f"    {{0x{site:06x}u, 0x{start:06x}u}}," for site, start in self.code.routines]
+        return lines + ["};", ""]
 
     def program_table(self):
         program = self.code.program
@@ -412,7 +430,8 @@ class Emitter:
         return [f"const NativeProgram lufia2_{program.name}_program = {{",
                 *pointer("kRanges", True), "    kDispatch,", f"    {{{banks}}},", *pointer("kCalls", True),
                 *pointer("kCodeAddresses", program.code_addresses),
-                *pointer("kRamAddresses", program.ram_addresses), "};", ""]
+                *pointer("kRamAddresses", program.ram_addresses),
+                *pointer("kPortRoutines", True), "};", ""]
 
     def generate(self):
         regions = list(self.regions())
@@ -458,8 +477,9 @@ def main():
     parser.add_argument("bridges", type=Path, nargs="+", help="hand-written sources and directories")
     args = parser.parse_args()
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-    code = usa_code(LoRom(args.rom.read_bytes()), manifest, load_functions(args.functions))
+    code = usa_code(PortRom(args.rom.read_bytes()), manifest, load_functions(args.functions))
     code.explore()
+    code.add_port_routines()
     write(args.output, Emitter(code, bridge_addresses(args.bridges)).generate())
 
 

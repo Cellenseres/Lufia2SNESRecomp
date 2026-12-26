@@ -1351,8 +1351,8 @@ const NmiClockHost lufia2_nmi_clock_host = {
                             "${LUFIA2_ROM}" "${_continuation_functions}" "${_continuation_source}"
                             ${_continuation_bridges}
                         DEPENDS "${_continuation_script}" "${CMAKE_SOURCE_DIR}/scripts/cfg65816.py"
-                            "${CMAKE_SOURCE_DIR}/scripts/decomp_manifest.py" "${_aot_call_manifest}"
-                            "${LUFIA2_ROM}" "${_continuation_functions}" ${_continuation_inputs}
+                            "${CMAKE_SOURCE_DIR}/scripts/decomp_manifest.py" "${CMAKE_SOURCE_DIR}/scripts/port_routines.py"
+                            "${_aot_call_manifest}" "${LUFIA2_ROM}" "${_continuation_functions}" ${_continuation_inputs}
                         COMMENT "Generating native Lufia II continuations"
                         VERBATIM)
                 endif()
@@ -6205,7 +6205,8 @@ const NmiEntryHost lufia2_nmi_entry_host = {
             if(_continuation_source)
                 list(APPEND _result
                     "${_continuation_source}"
-                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_continuation.c")
+                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/native_continuation.c"
+                    "${CMAKE_SOURCE_DIR}/src/decomp_bridge/port_routines.c")
             endif()
             math(EXPR _count "${_count} + 1")
         else()

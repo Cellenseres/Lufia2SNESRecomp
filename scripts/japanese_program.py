@@ -4,7 +4,8 @@
 import argparse
 from pathlib import Path
 
-from native_continuations import Code, Emitter, LoRom, Program, write
+from native_continuations import Code, Emitter, Program, write
+from port_routines import PortRom
 
 # Routines that no direct call or jump table reaches from the reset and interrupt vectors.
 ENTRIES = (
@@ -41,17 +42,18 @@ ENTRIES = (
     0x8def09, 0x8df203, 0x8dfcce, 0x8dfd52, 0xa6bf95, 0xa6bfff, 0xa6c0d4, 0xa6d67d,
 )
 
-# USA address to Japanese address, for the places the port hooks into.
+# USA address to Japanese address, for the places the port hooks into or calls.
 CODE_ADDRESSES = {
     0x808699: 0x808699, 0x808922: 0x808922, 0x809099: 0x809099, 0x8090c9: 0x8090c9,
     0x80914b: 0x80914b, 0x8092a4: 0x8092c7, 0x80942e: 0x809584, 0x809692: 0x8097e8,
+    0x81894b: 0x81894b, 0x81894e: 0x81894e, 0x81bafb: 0x81bafb, 0x81dee9: 0x81ddfb,
     0x81f099: 0x81f0f5, 0x81f4e2: 0x81f50e, 0x81f576: 0x81f5a2, 0x82803d: 0x82803d,
     0x82939c: 0x8293b7, 0x82a3b4: 0x82a37b, 0x82a3f0: 0x82a3b7, 0x82d922: 0x82d871,
     0x83900e: 0x83900e, 0x839fa9: 0x839fa9, 0x83a473: 0x83a473, 0x83b53b: 0x83b52e,
     0x83b548: 0x83b53b, 0x83b580: 0x83b573, 0x84890b: 0x848904, 0x848a38: 0x848a31,
     0x848b9c: 0x848b95, 0x848ba5: 0x848b9e, 0x848d4f: 0x848d48, 0x858dc5: 0x858dd0,
-    0x85ec96: 0x85ebf0, 0x868b4e: 0x8d934e, 0x869752: 0x8d9f0f, 0x869754: 0x8d9f11,
-    0x86cef6: 0x8dd6ea,
+    0x8593b7: 0x8593c2, 0x859bda: 0x859ba6, 0x85ec81: 0x85ebdb, 0x85ec96: 0x85ebf0,
+    0x868b4e: 0x8d934e, 0x869752: 0x8d9f0f, 0x869754: 0x8d9f11, 0x86cef6: 0x8dd6ea,
 }
 
 # First and last USA address in work RAM, and how far the variables moved.
@@ -72,8 +74,9 @@ def main():
     parser.add_argument("rom", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    code = Code(LoRom(args.rom.read_bytes()), ENTRIES, JAPAN)
+    code = Code(PortRom(args.rom.read_bytes()), ENTRIES, JAPAN)
     code.explore()
+    code.add_port_routines()
     write(args.output, Emitter(code, CODE_ADDRESSES.values()).generate())
 
 
