@@ -22,11 +22,11 @@ Select the Japanese ROM in the launcher. The game then runs its own program, whi
 
 ## Your own translation
 
-The tool needs Python 3 and runs in the folder that contains `gamedata`.
+The tool needs Python 3. It is in the `tools` folder of the release, or in `scripts` here. Run it from the folder that contains `gamedata`.
 
 ```bash
-python3 text_tool.py export my-text.txt
-python3 text_tool.py build my-text.txt my-language
+python3 tools/text_tool.py export my-text.txt
+python3 tools/text_tool.py build my-text.txt my-language
 ```
 
 Edit the exported file between the two steps.
