@@ -15,7 +15,7 @@ Language = de
 
 ## Japanese
 
-The Japanese game has its own program, so a build only runs it if the Japanese ROM was there when it was compiled. Put it next to `lufia2.sfc` as `lufia2-jp.sfc`, or pass `-DLUFIA2_JAPANESE_ROM=<path>`. Players of the finished build need no Python and no further ROM.
+Select the Japanese ROM in the launcher. The game then runs its own program, which every build contains.
 
 - Japanese saves are in `saves/japan`. They do not work in the other languages.
 - In widescreen the menus keep their original layout.

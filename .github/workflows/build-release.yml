@@ -81,15 +81,6 @@ jobs:
           "$vulkanSdk\Bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           if (-not (Test-Path "$vulkanSdk\Bin\glslc.exe")) { throw "glslc.exe was not found in the Vulkan SDK" }
 
-      - name: Checkout private ROM
-        uses: actions/checkout@v7
-        with:
-          repository: Cellenseres/Lufia2SNESRecomp_PrivateContent
-          token: ${{ secrets.PRIVATE_CONTENT_TOKEN }}
-          path: private-content
-          fetch-depth: 1
-          persist-credentials: false
-
       - name: Install native analyzer toolchain
         shell: pwsh
         run: |
@@ -97,27 +88,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Rust toolchain install failed" }
           cargo +1.97.1 --version
 
-      - name: Prepare ROM
-        shell: pwsh
-        run: |
-          $source = "private-content/lufia2.sfc"
-          if (-not (Test-Path -LiteralPath $source)) { throw "Missing ROM: $source" }
-          $expected = "7C34ECB16C10F551120ED7B86CFBC947042F479B52EE74BB3C40E92FDD192B3A"
-          $actual = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
-          if ($actual -ne $expected) { throw "Unexpected ROM SHA-256: $actual" }
-          Copy-Item -LiteralPath $source -Destination "lufia2.sfc" -Force
-
       - name: Configure
         shell: pwsh
         run: |
-          $rom = Join-Path $env:GITHUB_WORKSPACE "lufia2.sfc"
           cmake --preset windows-release -B build/windows `
             -DVITA=OFF `
             -DLUFIA2_ENABLE_VULKAN=ON `
             -DLUFIA2_SNESRECOMP_ROOT= `
             -DLUFIA2_RECOMP_UI_ROOT= `
-            -DLUFIA2_SDL3_ROOT= `
-            "-DLUFIA2_ROM=$rom"
+            -DLUFIA2_SDL3_ROOT=
           if ($LASTEXITCODE -ne 0) { throw "CMake configure failed: $LASTEXITCODE" }
 
       - name: Build
@@ -125,13 +104,6 @@ jobs:
         run: |
           cmake --build build/windows --config Release --parallel
           if ($LASTEXITCODE -ne 0) { throw "Build failed: $LASTEXITCODE" }
-
-      - name: Remove private content
-        if: ${{ always() }}
-        shell: pwsh
-        run: |
-          Remove-Item "lufia2.sfc" -Force -ErrorAction SilentlyContinue
-          Remove-Item "private-content" -Recurse -Force -ErrorAction SilentlyContinue
 
       - name: Package
         shell: pwsh
@@ -181,29 +153,12 @@ jobs:
             libdecor-0-dev libudev-dev libdbus-1-dev libibus-1.0-dev libpipewire-0.3-dev \
             libvulkan-dev glslc
 
-      - name: Checkout private ROM
-        uses: actions/checkout@v7
-        with:
-          repository: Cellenseres/Lufia2SNESRecomp_PrivateContent
-          token: ${{ secrets.PRIVATE_CONTENT_TOKEN }}
-          path: private-content
-          fetch-depth: 1
-          persist-credentials: false
-
       - name: Install native analyzer toolchain
         shell: bash
         run: |
           set -euo pipefail
           rustup toolchain install 1.97.1 --profile minimal
           cargo +1.97.1 --version
-
-      - name: Prepare ROM
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f private-content/lufia2.sfc
-          echo "7c34ecb16c10f551120ed7b86cfbc947042f479b52ee74bb3c40e92fdd192b3a  private-content/lufia2.sfc" | sha256sum -c -
-          cp private-content/lufia2.sfc ./lufia2.sfc
 
       - name: Configure
         shell: bash
@@ -215,19 +170,11 @@ jobs:
             -DLUFIA2_ENABLE_VULKAN=ON \
             -DLUFIA2_SNESRECOMP_ROOT= \
             -DLUFIA2_RECOMP_UI_ROOT= \
-            -DLUFIA2_SDL3_ROOT= \
-            -DLUFIA2_ROM="$GITHUB_WORKSPACE/lufia2.sfc"
+            -DLUFIA2_SDL3_ROOT=
 
       - name: Build
         shell: bash
         run: cmake --build build/linux --parallel "$(nproc)"
-
-      - name: Remove private content
-        if: ${{ always() }}
-        shell: bash
-        run: |
-          rm -f lufia2.sfc
-          rm -rf private-content
 
       - name: Package
         shell: bash

@@ -1,11 +1,9 @@
 """Retain original AOT envelopes around verified semantic leaf bodies."""
 import argparse
-import hashlib
 from pathlib import Path
 import re
 import sys
 
-ROM_SHA256 = '7c34ecb16c10f551120ed7b86cfbc947042f479b52ee74bb3c40e92fdd192b3a'
 LEAVES = (
     (0x83, 0xa6df, 0xa71c, 'Lufia2ActorResetAotBody', (94, 91), 1),
     (0x86, 0xe709, 0xe71e, 'Lufia2WorldIndexAotBody', (34, 34), 1),
@@ -94,8 +92,6 @@ def declare_callees(source):
 
 def prepare(rom_path, sdk, generated, output, arrival_boundaries=False):
     rom = rom_path.read_bytes()
-    if hashlib.sha256(rom).hexdigest() != ROM_SHA256:
-        raise ValueError('Expected the supported clean headerless US ROM')
     sys.path.insert(0, str(sdk / 'recompiler'))
     from v2.emit_function import emit_function
     output.mkdir(parents=True, exist_ok=True)

@@ -15,5 +15,10 @@ dispatch frame it reaches through `$81:92BE` has no statically provable exit.
 `bank00.cfg` also keeps `$05:8F1B` on LLE. That routine constructs a dynamic
 PEA/PHA/RTS call frame and is unsafe to split across AOT and LLE.
 
-These files are maintained source files and belong in Git. Generated C under
-`src/gen/` is derived from the ROM and is not committed.
+`program/usa.asm` and `program/japan.asm` list the program code of the two
+releases, together with the jump tables it uses. The build assembles them and
+generates its C code from the result, so it needs no ROM. The European releases
+run the US program.
+
+These files are maintained source files and belong in Git. The generated C is
+written to the build directory and is not committed.

@@ -148,8 +148,6 @@ set(LUFIA2_RECOMP_UI_ROOT "" CACHE PATH
     "Optional local recomp-ui source tree")
 set(LUFIA2_SDL3_ROOT "" CACHE PATH
     "Optional local SDL3 source tree")
-set(LUFIA2_ROM "${CMAKE_SOURCE_DIR}/lufia2.sfc" CACHE FILEPATH
-    "Path to the supported Lufia II USA ROM")
 
 set(_deps_root "${CMAKE_BINARY_DIR}/_deps")
 set(_download_root "${_deps_root}/downloads")
@@ -298,48 +296,36 @@ if(LUFIA2_BATTLE_MARGIN_AUTHORING)
     add_custom_target(lufia2_margin_pack DEPENDS "${LUFIA2_MARGIN_PACK}")
 endif()
 
-set(LUFIA2_GENERATED_DIR "${CMAKE_SOURCE_DIR}/src/gen")
-if(EXISTS "${LUFIA2_ROM}")
-    file(SHA256 "${LUFIA2_ROM}" _rom_sha256)
-    string(TOUPPER "${_rom_sha256}" _rom_sha256)
-    if(NOT _rom_sha256 STREQUAL
-       "7C34ECB16C10F551120ED7B86CFBC947042F479B52EE74BB3C40E92FDD192B3A")
-        message(FATAL_ERROR
-            "Unsupported ROM. Expected the clean Lufia II USA release.")
-    endif()
+include("${CMAKE_SOURCE_DIR}/cmake/Lufia2Program.cmake")
+lufia2_assemble_program(usa LUFIA2_ROM)
 
-    set(LUFIA2_GENERATED_DIR "${CMAKE_BINARY_DIR}/lufia2-gen")
-    set(_lufia2_reviewed_aot_args)
-    if(LUFIA2_ENABLE_REVIEWED_AOT)
-        list(APPEND _lufia2_reviewed_aot_args --cfg-roots)
-        message(STATUS
-            "Lufia2 reviewed AOT roots ON: static CFG only; profile promotion disabled")
-    endif()
-    execute_process(
-        COMMAND
-            "${CMAKE_COMMAND}" -E env
-            "SNESRECOMP_ROOT=${SNESRECOMP_ROOT}"
-            "PYTHONDONTWRITEBYTECODE=1"
-            "${Python3_EXECUTABLE}"
-            "${SNESRECOMP_ROOT}/tools/v2_emit.py"
-            --rom "${LUFIA2_ROM}"
-            --cfg-dir "${LUFIA2_EFFECTIVE_CFG_DIR}"
-            --out-dir "${LUFIA2_GENERATED_DIR}"
-            --analysis-backend native
-            --no-host-root-scan
-            ${_lufia2_reviewed_aot_args}
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        RESULT_VARIABLE _regen_result
-        COMMAND_ECHO STDOUT
-    )
+set(LUFIA2_GENERATED_DIR "${CMAKE_BINARY_DIR}/lufia2-gen")
+set(_lufia2_reviewed_aot_args)
+if(LUFIA2_ENABLE_REVIEWED_AOT)
+    list(APPEND _lufia2_reviewed_aot_args --cfg-roots)
+    message(STATUS
+        "Lufia2 reviewed AOT roots ON: static CFG only; profile promotion disabled")
+endif()
+execute_process(
+    COMMAND
+        "${CMAKE_COMMAND}" -E env
+        "SNESRECOMP_ROOT=${SNESRECOMP_ROOT}"
+        "PYTHONDONTWRITEBYTECODE=1"
+        "${Python3_EXECUTABLE}"
+        "${SNESRECOMP_ROOT}/tools/v2_emit.py"
+        --rom "${LUFIA2_ROM}"
+        --cfg-dir "${LUFIA2_EFFECTIVE_CFG_DIR}"
+        --out-dir "${LUFIA2_GENERATED_DIR}"
+        --analysis-backend native
+        --no-host-root-scan
+        ${_lufia2_reviewed_aot_args}
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    RESULT_VARIABLE _regen_result
+    COMMAND_ECHO STDOUT
+)
 
-    if(NOT _regen_result EQUAL 0)
-        message(FATAL_ERROR "Lufia II recompilation failed.")
-    endif()
-elseif(NOT EXISTS "${CMAKE_SOURCE_DIR}/src/gen/dispatch_v2.c")
-    message(FATAL_ERROR
-        "lufia2.sfc was not found. Place the supported ROM in the repository "
-        "root or set LUFIA2_ROM to its path.")
+if(NOT _regen_result EQUAL 0)
+    message(FATAL_ERROR "Lufia II recompilation failed.")
 endif()
 
 

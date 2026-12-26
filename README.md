@@ -32,7 +32,8 @@ output can use SDL, OpenGL 3.3 or a native Vulkan renderer.
 
 ## ROM
 
-The ROM is not included. Use the clean, headerless US release:
+The ROM is not included. The build does not need it, the game does. Use the
+clean, headerless US release:
 
 ```text
 Size:   2621440 bytes
@@ -40,7 +41,8 @@ SHA1:   A89931C1F29B161B8BE717DFAB4A4ADB54B42B84
 SHA256: 7C34ECB16C10F551120ED7B86CFBC947042F479B52EE74BB3C40E92FDD192B3A
 ```
 
-Place it in the repository root as `lufia2.sfc`.
+The unchanged German, Spanish, Dutch and Japanese releases work as well. Select
+the file in the launcher.
 
 ## Build
 
