@@ -20,7 +20,7 @@ on:
           - prerelease
           - release
       release_tag:
-        description: Release tag (optional)
+        description: Release tag, needed for every mode except artifacts-only (e.g. v1.0.0)
         required: false
         type: string
       release_title:
@@ -28,7 +28,7 @@ on:
         required: false
         type: string
       release_description:
-        description: Release description / notes (optional)
+        description: Release notes in Markdown (optional)
         required: false
         type: string
 
@@ -41,8 +41,25 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.revision.outputs.sha }}
-      short_sha: ${{ steps.revision.outputs.short_sha }}
     steps:
+      - name: Check release tag
+        if: ${{ inputs.release_mode != 'artifacts-only' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::release_tag must look like v1.0.0"
+            exit 1
+          fi
+          EXISTING="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')"
+          if grep -Fxq "refs/tags/$TAG" <<< "$EXISTING"; then
+            echo "::error::Tag $TAG already exists"
+            exit 1
+          fi
+
       - name: Checkout requested revision
         uses: actions/checkout@v7
         with:
@@ -54,9 +71,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SHA="$(git rev-parse HEAD)"
-          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          echo "short_sha=${SHA:0:8}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   build-windows:
     name: Windows x64
@@ -115,10 +130,22 @@ jobs:
           New-Item -ItemType Directory -Path $package -Force | Out-Null
           Copy-Item "$source/Lufia2Recomp.exe" $package
           Get-ChildItem $source -Filter "*.dll" -File | ForEach-Object { Copy-Item $_.FullName $package }
-          foreach ($dir in @("assets", "data", "msu")) {
-            if (Test-Path "$source/$dir") { Copy-Item "$source/$dir" $package -Recurse }
-          }
+          Copy-Item "$source/assets" $package -Recurse
+          Copy-Item "LICENSE.md", "NOTICE.md" $package
+          New-Item -ItemType Directory -Path "$package/tools" | Out-Null
+          Copy-Item "scripts/text_tool.py", "scripts/text_strings.json", "scripts/TRANSLATIONS.md" "$package/tools"
           Compress-Archive -Path $package -DestinationPath "Lufia2Recomp-windows-x64.zip" -CompressionLevel Optimal -Force
+
+      - name: Check package
+        shell: pwsh
+        run: |
+          Expand-Archive "Lufia2Recomp-windows-x64.zip" -DestinationPath "check" -Force
+          $package = "check/Lufia2Recomp-windows-x64"
+          foreach ($file in @("SDL3.dll", "assets/widescreen/lufia2.l2rooms", "assets/widescreen/lufia2.l2mp", "assets/ui/menu_layout.l2ui", "LICENSE.md")) {
+            if (-not (Test-Path "$package/$file")) { throw "Missing in package: $file" }
+          }
+          $process = Start-Process "$package/Lufia2Recomp.exe" -ArgumentList "--help" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Lufia2Recomp.exe does not start: $($process.ExitCode)" }
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v7
@@ -190,15 +217,27 @@ jobs:
           SDL_LIBS=("$SOURCE"/libSDL3.so*)
           (( ${#SDL_LIBS[@]} > 0 )) || { echo "SDL3 runtime library missing"; exit 1; }
           for lib in "${SDL_LIBS[@]}"; do cp -L "$lib" "$PACKAGE/$(basename "$lib")"; done
-          for dir in assets data msu; do
-            if [[ -d "$SOURCE/$dir" ]]; then cp -a "$SOURCE/$dir" "$PACKAGE/"; fi
+          cp -a "$SOURCE/assets" LICENSE.md NOTICE.md "$PACKAGE/"
+          mkdir "$PACKAGE/tools"
+          cp scripts/text_tool.py scripts/text_strings.json scripts/TRANSLATIONS.md "$PACKAGE/tools/"
+          tar -C package -czf Lufia2Recomp-linux-x64.tar.gz Lufia2Recomp-linux-x64
+
+      - name: Check package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p check
+          tar -C check -xzf Lufia2Recomp-linux-x64.tar.gz
+          cd check/Lufia2Recomp-linux-x64
+          for file in assets/widescreen/lufia2.l2rooms assets/widescreen/lufia2.l2mp assets/ui/menu_layout.l2ui LICENSE.md; do
+            test -f "$file" || { echo "Missing in package: $file"; exit 1; }
           done
-          ldd "$PACKAGE/Lufia2Recomp"
-          if ldd "$PACKAGE/Lufia2Recomp" | grep -q "not found"; then
+          ldd Lufia2Recomp
+          if ldd Lufia2Recomp | grep -q "not found"; then
             echo "Packaged Linux build has missing shared libraries"
             exit 1
           fi
-          tar -C package -czf Lufia2Recomp-linux-x64.tar.gz Lufia2Recomp-linux-x64
+          ./Lufia2Recomp --help
 
       - name: Upload Linux build
         uses: actions/upload-artifact@v7
@@ -229,27 +268,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ inputs.release_mode }}
-          INPUT_TAG: ${{ inputs.release_tag }}
+          TAG: ${{ inputs.release_tag }}
           INPUT_TITLE: ${{ inputs.release_title }}
           DESCRIPTION: ${{ inputs.release_description }}
           SHA: ${{ needs.resolve.outputs.sha }}
-          SHORT_SHA: ${{ needs.resolve.outputs.short_sha }}
-          REQUESTED_REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
           test -f dist/Lufia2Recomp-windows-x64.zip
           test -f dist/Lufia2Recomp-linux-x64.tar.gz
 
-          TAG="${INPUT_TAG:-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}}"
-          TITLE="${INPUT_TITLE:-Lufia II Recomp ${SHORT_SHA}}"
-
-          {
-            if [[ -n "$DESCRIPTION" ]]; then printf '%s\n\n' "$DESCRIPTION"; fi
-            echo "---"
-            echo "Built from \`$REQUESTED_REF\` at commit \`$SHA\`."
-            echo
-            echo "The original Lufia II ROM is not included."
-          } > release-notes.md
+          TITLE="${INPUT_TITLE:-Lufia II Recompiled $TAG}"
+          printf '%s\n' "${DESCRIPTION:-Built from commit $SHA. The ROM is not included.}" > release-notes.md
 
           EXTRA_ARGS=()
           case "$MODE" in
