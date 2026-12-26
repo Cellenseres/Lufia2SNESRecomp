@@ -284,11 +284,11 @@ if(LUFIA2_BATTLE_MARGIN_AUTHORING)
         OUTPUT "${LUFIA2_MARGIN_PACK}"
         COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/scripts/margin_asset_tool.py"
-            --no-intro
             --output "${LUFIA2_MARGIN_PACK}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         DEPENDS
             "${CMAKE_SOURCE_DIR}/scripts/margin_asset_tool.py"
+            "${CMAKE_SOURCE_DIR}/assets-src/intro_margins.tga"
             ${LUFIA2_BATTLE_MARGIN_AUTHORING}
         COMMENT "Packing sparse Lufia II widescreen margins"
         VERBATIM
@@ -842,17 +842,7 @@ add_custom_command(TARGET Lufia2Recomp POST_BUILD
         "$<TARGET_FILE_DIR:Lufia2Recomp>/assets/ui"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${CMAKE_SOURCE_DIR}/assets/ui/battle_layout.l2ui"
-        "${CMAKE_SOURCE_DIR}/assets/ui/menu_layout.l2ui"
         "$<TARGET_FILE_DIR:Lufia2Recomp>/assets/ui"
-)
-
-# Intro margins use their existing compositor.
-add_custom_command(TARGET Lufia2Recomp POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E make_directory
-        "$<TARGET_FILE_DIR:Lufia2Recomp>/assets/img"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CMAKE_SOURCE_DIR}/assets/img/lufia2_intro_margins.tga"
-        "$<TARGET_FILE_DIR:Lufia2Recomp>/assets/img/lufia2_intro_margins.tga"
 )
 
 if(WIN32 AND TARGET SDL3::SDL3-shared)

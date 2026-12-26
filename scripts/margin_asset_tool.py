@@ -400,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path,
                         default=Path("assets/widescreen/lufia2.l2mp"))
     parser.add_argument("--intro", type=Path,
-                        default=Path("assets/img/lufia2_intro_margins.tga"))
+                        default=Path("assets-src/intro_margins.tga"))
     parser.add_argument("--battle-dir", type=Path,
                         default=Path("assets-src/battle_margins"))
     parser.add_argument(

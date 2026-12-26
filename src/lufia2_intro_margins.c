@@ -4,9 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "lufia2_asset_paths.h"
-#include "lufia2_log.h"
-#include "lufia2_tga.h"
+#include "lufia2_margin_assets.h"
 
 static uint32_t *s_pixels;
 static int s_width;
@@ -14,25 +12,38 @@ static int s_height;
 static bool s_attempted;
 
 static void LoadOnce(size_t width, size_t height) {
-    char path[1024];
-    const char *leaf = "assets/img/lufia2_intro_margins.tga";
+    SnesRecompMarginAsset asset;
 
     s_attempted = true;
-    if (!Lufia2AssetPath(leaf, path, sizeof path)) return;
-    if (!Lufia2LoadTgaArgb(path, &s_pixels, &s_width, &s_height)) {
-        fprintf(stderr, "[intro-margins] no readable '%s'\n", path);
+    if (!Lufia2MarginAssetFind(LUFIA2_MARGIN_SCENE_INTRO, 0, &asset)) {
+        fprintf(stderr, "[intro-margins] not in the margin pack\n");
+        return;
+    }
+    if (asset.canvas_width != width || asset.canvas_height != height) {
+        fprintf(stderr,
+            "[intro-margins] art is %ux%u; the wide frame is %zux%zu\n",
+            asset.canvas_width, asset.canvas_height, width, height);
         return;
     }
 
-    if ((size_t)s_width != width || (size_t)s_height != height) {
-        fprintf(stderr,
-            "[intro-margins] '%s' is %dx%d; the wide frame is %zux%zu\n",
-            path, s_width, s_height, width, height);
-        free(s_pixels);
-        s_pixels = NULL;
+    uint32_t *const pixels = calloc(width * height, sizeof *pixels);
+    if (!pixels)
+        return;
+    /* Compositing onto transparent black yields premultiplied ARGB. */
+    const SnesRecompMarginComposite canvas = {
+        .pixels = (uint8_t *)pixels,
+        .pitch = width * sizeof *pixels,
+        .width = asset.canvas_width,
+        .height = asset.canvas_height,
+        .brightness = 15u,
+    };
+    if (!snesrecomp_margin_asset_composite_argb8888(&asset, &canvas)) {
+        free(pixels);
         return;
     }
-    LUFIA2_LOG("[intro-margins] using '%s'\n", path);
+    s_pixels = pixels;
+    s_width = (int)width;
+    s_height = (int)height;
 }
 
 static uint32_t LoadPixel(const uint8_t *address) {

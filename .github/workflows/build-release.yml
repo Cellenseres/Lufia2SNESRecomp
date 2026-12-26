@@ -141,7 +141,7 @@ jobs:
         run: |
           Expand-Archive "Lufia2Recomp-windows-x64.zip" -DestinationPath "check" -Force
           $package = "check/Lufia2Recomp-windows-x64"
-          foreach ($file in @("SDL3.dll", "assets/widescreen/lufia2.l2rooms", "assets/widescreen/lufia2.l2mp", "assets/ui/menu_layout.l2ui", "LICENSE.md")) {
+          foreach ($file in @("SDL3.dll", "assets/widescreen/lufia2.l2rooms", "assets/widescreen/lufia2.l2mp", "assets/ui/battle_layout.l2ui", "LICENSE.md")) {
             if (-not (Test-Path "$package/$file")) { throw "Missing in package: $file" }
           }
           $process = Start-Process "$package/Lufia2Recomp.exe" -ArgumentList "--help" -Wait -PassThru
@@ -229,7 +229,7 @@ jobs:
           mkdir -p check
           tar -C check -xzf Lufia2Recomp-linux-x64.tar.gz
           cd check/Lufia2Recomp-linux-x64
-          for file in assets/widescreen/lufia2.l2rooms assets/widescreen/lufia2.l2mp assets/ui/menu_layout.l2ui LICENSE.md; do
+          for file in assets/widescreen/lufia2.l2rooms assets/widescreen/lufia2.l2mp assets/ui/battle_layout.l2ui LICENSE.md; do
             test -f "$file" || { echo "Missing in package: $file"; exit 1; }
           done
           ldd Lufia2Recomp

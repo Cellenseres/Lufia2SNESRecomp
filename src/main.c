@@ -541,7 +541,7 @@ static bool EnsureDefaultConfig(const char *path) {
         "PresentRateHz = 0\n"
         "NewRenderer = 0\n"
         "NoSpriteLimits = 0\n"
-        "Widescreen = 0\n"
+        "Widescreen = 1\n"
         "\n"
         "[Sound]\n"
         "EnableAudio = 1\n"
@@ -910,6 +910,7 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
             "[config] warning: could not create default config.ini\n");
     }
 
+    g_config.widescreen = true;
     ParseConfigFile("config.ini");
     s_volume_percent = g_config.volume;
     LoadVisualConfig("config.ini");
@@ -1296,8 +1297,8 @@ static void InitPresentationOverrides(const uint8_t *rom, size_t size) {
     Lufia2BattleEffectsInit(rom, size);
     UiLayoutPath(path, sizeof path, "LUFIA2_BATTLE_UI_LAYOUT", "assets/ui/battle_layout.l2ui");
     Lufia2BattleUiInit(path, getenv("LUFIA2_BATTLE_UI_PREVIEW"));
-    UiLayoutPath(path, sizeof path, "LUFIA2_MENU_UI_LAYOUT", "assets/ui/menu_layout.l2ui");
-    Lufia2MenuUiInit(rom, size, path, getenv("LUFIA2_MENU_UI_PREVIEW"));
+    Lufia2MenuUiInit(rom, size, getenv("LUFIA2_MENU_UI_LAYOUT"),
+                     getenv("LUFIA2_MENU_UI_PREVIEW"));
     Lufia2SetNmiVideoObserver(Lufia2MenuUiLatchSprites);
 }
 
