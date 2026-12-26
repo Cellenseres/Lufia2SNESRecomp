@@ -3284,7 +3284,7 @@ int main(int argc, char **argv) {
     Lufia2DropTextInstall();
     Lufia2CaveEggsInstall();
     Lufia2CaveStairsInstall();
-    Lufia2PortRoutinesInstall();
+    Lufia2PortRoutinesInstall(rom_data, rom_size);
 
     Snes *snes = SnesInit(rom_data, (int)rom_size);
     if (!snes) {

@@ -45,6 +45,17 @@ PORT_ROUTINES = (
         ("JSR", "abs", 0x81dee9),
         ("JMP", "abs", 0x81894e),
     )),
+    # The Statue does not tell the menu that it heals, which the European
+    # releases correct. The menu shows a wrong picture then, and using the
+    # Statue crashes the USA release.
+    Routine(0x8295c2, (
+        ("LDA", "abs", 0x000a62),
+        ("BNE", RELATIVE, "known"),
+        ("LDA", "imm_m", 4, 1),
+        ("STA", "abs", 0x000a62),
+        "known",
+        ("JMP", "abs", 0x8295c5),
+    )),
 )
 
 
