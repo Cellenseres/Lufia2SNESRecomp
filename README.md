@@ -1,8 +1,10 @@
 # Lufia II Recompiled
 
-Play **Lufia II: Rise of the Sinistrals** natively on Windows, Linux and the
-Steam Deck. No emulator, just the game, with widescreen and a few comforts it
-never had. Built with [snesrecomp](https://github.com/mstan/snesrecomp).
+A PC port of Lufia II: Rise of the Sinistrals (SNES) for Windows and Linux,
+including the Steam Deck. The original game code is recompiled to C with
+[snesrecomp](https://github.com/mstan/snesrecomp).
+
+**This repository does not include the ROM. You need your own copy of the game.**
 
 <p align="center">
   <img src="docs/assets/screenshots/intro2.png" alt="The Lufia II title screen rendered at 16:9" width="100%">
@@ -27,84 +29,86 @@ never had. Built with [snesrecomp](https://github.com/mstan/snesrecomp).
   </tr>
 </table>
 
-## How to play
+## Installation
 
-1. Download the latest version from the
-   [releases page](https://github.com/Cellenseres/Lufia2SNESRecomp/releases)
-   and unpack it.
-2. Start `Lufia2Recomp`.
-3. Pick your Lufia II ROM and press **Play**.
+1. Download the [latest release](https://github.com/Cellenseres/Lufia2SNESRecomp/releases)
+   and extract it.
+2. Run `Lufia2Recomp` and select your ROM.
 
-The ROM is not included. You need your own unmodified copy of the US, German,
-Spanish, Dutch or Japanese release. You only have to pick it once.
+The unmodified US, German, Spanish, Dutch and Japanese ROMs are supported. The
+game data is extracted to `gamedata` on the first start, after that the ROM is
+no longer needed.
 
-## What you get
+Saves are in `saves`. To update, extract the new version to a new folder and
+copy `saves` and `gamedata` over.
 
-- 16:9 widescreen in towns, dungeons, battles and menus
-- Smooth motion on fast displays
-- HD Mode 7 and a sharp pixel filter
-- Rewind, save states and turbo
-- English, German, Spanish, Dutch or Japanese text, depending on your ROMs
-- [Your own translations](scripts/TRANSLATIONS.md)
-- [MSU-1 music packs](msu/README.md)
+## Features
+
+- Widescreen (16:9)
+- Frame interpolation for high refresh rates
+- HD Mode 7
+- Save states and rewind
+- SDL, OpenGL and Vulkan renderers, GLSL shader presets with OpenGL
+- MSU-1 audio, see [msu/README.md](msu/README.md)
+- Switchable text language and custom translations, see
+  [TRANSLATIONS.md](scripts/TRANSLATIONS.md)
 
 ## Controls
 
-Buttons and hotkeys can be changed in the launcher.
+Keys and buttons can be changed in the launcher. Default hotkeys:
 
-| | Keyboard | Gamepad |
-|---|---|---|
-| Rewind | F12 | Select + right stick click |
-| Save states | F11 | Select + R |
-| Turbo | Tab | |
-| Pause | P | |
-| Fullscreen | Alt + Enter | |
-| Reset | Ctrl + R | |
+| Key | Action |
+|---|---|
+| F11 | Save states (gamepad: Select + R) |
+| F12 | Rewind (gamepad: Select + right stick) |
+| Tab | Turbo |
+| P | Pause |
+| F | Show FPS |
+| Alt+Enter | Fullscreen |
+| Ctrl+R | Reset |
 
-Your saves are in the `saves` folder next to the game. When you update, copy
-that folder and `gamedata` over.
+## Bug fixes
 
-## Fixed bugs
+The following bugs of the original game are fixed:
 
-These bugs were in the original game:
+- Changing the music setting could corrupt party data ("Level 0" bug)
+- Broken graphics in the Submarine Shrine and on the last floor of the Ancient
+  Cave (US)
+- Crash when using the Statue in the menu (US)
+- Spells cost 65,536 gold too much after spending that much on items
+- Dragon eggs found in the Ancient Cave were lost
+- Dying on stairs in the Ancient Cave continued on the next floor
+- HP and MP could go above 999
+- Battles did not end when poison killed the last enemy
+- Missing message for some item drops
+- Play time wrapped around after 99 hours
+- Leftover letters in equipment names
 
-- The Sound option in the menu could wreck your party (the "Level 0" bug).
-- The US version showed broken graphics in the Submarine Shrine and on the last
-  floor of the Ancient Cave.
-- Using the Statue from the menu crashed the US version.
-- Spells could cost 65,536 gold too much after a big shopping trip.
-- Dragon eggs found in the Ancient Cave were lost for good.
-- Dying on the stairs in the Ancient Cave sent you one floor deeper.
-- HP and MP could grow past 999 and break when you loaded your save.
-- A battle went on when poison killed the last enemy.
-- Some item drops were never announced.
-- The play time went back to zero after 99 hours.
-- Names of equipment left letters behind, like "Gladiussword".
+For known issues see [ISSUES.md](ISSUES.md).
 
-Found another one? Please
-[open an issue](https://github.com/Cellenseres/Lufia2SNESRecomp/issues). The
-known ones are in [ISSUES.md](ISSUES.md).
+## Building
 
-## Build it yourself
-
-You don't need a ROM to build, only to play. Clone with submodules:
+The ROM is not needed for building.
 
 ```bash
 git clone --recursive https://github.com/Cellenseres/Lufia2SNESRecomp.git
 ```
 
-**Windows:** install Visual Studio 2022 with C++, CMake 3.24 and Python 3, then:
+### Windows
+
+Requires Visual Studio 2022 with C++, CMake 3.24 or later and Python 3.
 
 ```powershell
 cmake --preset windows-release
 cmake --build --preset windows-release
 ```
 
-The game ends up in `build\windows\Release`. If CMake can't find Visual Studio,
-you are probably using the CMake from MSYS or devkitPro. Put the normal Windows
-one first in your `PATH`.
+The output is in `build\windows\Release`. The CMake from MSYS or devkitPro does
+not work, it has no Visual Studio generator.
 
-**Linux:** on Debian or Ubuntu:
+### Linux
+
+Packages for Debian and Ubuntu:
 
 ```bash
 sudo apt install build-essential cmake ninja-build pkg-config python3 \
@@ -112,14 +116,15 @@ sudo apt install build-essential cmake ninja-build pkg-config python3 \
   libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
   libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev \
   libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
+```
+
+```bash
 cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/linux --parallel
 ```
 
-More options, including the Vulkan renderer, are in
-[docs/SETTINGS.md](docs/SETTINGS.md).
+For build options (Vulkan etc.) see [docs/SETTINGS.md](docs/SETTINGS.md).
 
 ## License
 
-[PolyForm Noncommercial](LICENSE.md). Lufia II belongs to its rights holders,
-see [NOTICE.md](NOTICE.md).
+[PolyForm Noncommercial 1.0.0](LICENSE.md), see also [NOTICE.md](NOTICE.md).
