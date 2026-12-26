@@ -4,8 +4,8 @@
 struct Ppu;
 
 /* Draws a recompilation credit under "LICENSED BY NINTENDO" on the title
- * splash, into host picture memory. Guest VRAM, the CPU ports and
- * savestates are untouched.
+ * splash, or under the Taito logo in the Japanese game. It goes into host
+ * picture memory: guest VRAM, the CPU ports and savestates are untouched.
  *
  * Call once per frame, before anything reads PpuRenderVram(). */
 void Lufia2SplashCreditPrepare(struct Ppu *ppu);

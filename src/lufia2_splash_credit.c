@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "lufia2_log.h"
+#include "lufia2_program.h"
 #include "snes/ppu.h"
 
 #define VRAM_WORDS 0x8000u
@@ -31,8 +32,7 @@ static const char kCreditText[] = "RECOMPILED BY CELLENSERES";
 
 #define CREDIT_LENGTH ((unsigned)(sizeof kCreditText - 1u))
 
-/* Identify the screen; not what gets drawn. */
-static const uint8_t kAnchorGlyph[][GLYPH_SIZE] = {
+static const uint8_t kGlyph[][GLYPH_SIZE] = {
     /* L */ { 0x00, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0xFE },
     /* I */ { 0x00, 0x38, 0x10, 0x10, 0x10, 0x10, 0x10, 0x38 },
     /* C */ { 0x00, 0x7C, 0x82, 0x80, 0x80, 0x80, 0x82, 0x7C },
@@ -43,12 +43,17 @@ static const uint8_t kAnchorGlyph[][GLYPH_SIZE] = {
     /* B */ { 0x00, 0xFC, 0x82, 0x82, 0xFC, 0x82, 0x82, 0xFC },
     /* Y */ { 0x00, 0x82, 0x44, 0x28, 0x10, 0x10, 0x10, 0x10 },
     /* T */ { 0x00, 0xFE, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10 },
-    /* O */ { 0x00, 0x7C, 0x82, 0x82, 0x82, 0x82, 0x82, 0x7C }
+    /* O */ { 0x00, 0x7C, 0x82, 0x82, 0x82, 0x82, 0x82, 0x7C },
+    /* The splash never spells these three. */
+    /* R */ { 0x00, 0xFC, 0x82, 0x82, 0xFC, 0x88, 0x84, 0x82 },
+    /* M */ { 0x00, 0x82, 0xC6, 0xAA, 0x92, 0x82, 0x82, 0x82 },
+    /* P */ { 0x00, 0xFC, 0x82, 0x82, 0xFC, 0x80, 0x80, 0x80 }
 };
 
 enum {
     GLYPH_L = 0, GLYPH_I, GLYPH_C, GLYPH_E, GLYPH_N,
-    GLYPH_S, GLYPH_D, GLYPH_B, GLYPH_Y, GLYPH_T, GLYPH_O
+    GLYPH_S, GLYPH_D, GLYPH_B, GLYPH_Y, GLYPH_T, GLYPH_O,
+    GLYPH_R, GLYPH_M, GLYPH_P
 };
 
 /* Cell layout of the anchor line; -1 is a space. */
@@ -60,27 +65,17 @@ static const int8_t kAnchorCell[ANCHOR_CELLS] = {
     GLYPH_N, GLYPH_I, GLYPH_N, GLYPH_T, GLYPH_E, GLYPH_N, GLYPH_D, GLYPH_O
 };
 
-/* The splash never spells R, M or P. */
-static const uint8_t kDrawnGlyph[][GLYPH_SIZE] = {
-    /* R */ { 0x00, 0xFC, 0x82, 0x82, 0xFC, 0x88, 0x84, 0x82 },
-    /* M */ { 0x00, 0x82, 0xC6, 0xAA, 0x92, 0x82, 0x82, 0x82 },
-    /* P */ { 0x00, 0xFC, 0x82, 0x82, 0xFC, 0x80, 0x80, 0x80 }
-};
+/* Same order as kGlyph. */
+static const char kGlyphLetters[] = "LICENSDBYTORMP";
 
-/* Copied from that anchor cell, or drawn. */
-static const struct {
-    char letter;
-    int8_t anchor_cell;
-    int8_t drawn;
-} kGlyphSource[] = {
-    { ' ', -1, -1 },
-    { 'B',  9, -1 }, { 'C',  2, -1 }, { 'D',  7, -1 }, { 'E',  3, -1 },
-    { 'I',  1, -1 }, { 'L',  0, -1 }, { 'N',  4, -1 }, { 'O', 19, -1 },
-    { 'S',  5, -1 }, { 'T', 15, -1 }, { 'Y', 10, -1 },
-    { 'M', -1,  1 }, { 'P', -1,  2 }, { 'R', -1,  0 }
-};
-
-#define GLYPH_SOURCE_COUNT (sizeof kGlyphSource / sizeof *kGlyphSource)
+/* Japan has no licence line, only this logo. The credit goes below its
+ * lettering and shares the palette, so both fade together. */
+#define LOGO_LAYERS 0x0Fu
+#define LOGO_ROW 18u
+#define LOGO_COLUMN 10u
+#define LOGO_CELLS 12u
+#define LOGO_FIRST_ENTRY 0x0428u
+#define LOGO_LAST_ROW 20u
 
 static uint16_t s_shadow_vram[VRAM_WORDS];
 static bool s_reported;
@@ -169,10 +164,9 @@ static bool TileMatches(
 
 typedef struct AnchorLine {
     unsigned row;
-    unsigned column;
+    unsigned centre;
     unsigned palette;
     unsigned colour;
-    uint16_t tile[ANCHOR_CELLS];
 } AnchorLine;
 
 typedef struct CreditLayout {
@@ -185,7 +179,9 @@ typedef struct CreditLayout {
 static bool AnchorLineAt(
     const uint16_t *vram, unsigned map_words, unsigned char_words,
     unsigned row, unsigned column, AnchorLine *out) {
+    static const uint8_t kBlank[GLYPH_SIZE];
     AnchorLine found;
+    unsigned first_tile = 0;
     bool have_palette = false;
 
     memset(&found, 0, sizeof found);
@@ -193,7 +189,8 @@ static bool AnchorLineAt(
         const uint16_t entry = vram[MapWord(map_words, row, column + i)];
 
         if (kAnchorCell[i] < 0) {
-            if (entry != 0u)
+            /* Europe uses a coloured blank tile here. */
+            if (!TileMatches(vram, char_words, entry & 0x3FFu, kBlank))
                 return false;
             continue;
         }
@@ -202,23 +199,23 @@ static bool AnchorLineAt(
             return false;
         if (!have_palette) {
             found.palette = (entry >> 10) & 7u;
+            first_tile = entry & 0x3FFu;
             have_palette = true;
         } else if (((entry >> 10) & 7u) != found.palette) {
             return false;
         }
         if (!TileMatches(vram, char_words, entry & 0x3FFu,
-                kAnchorGlyph[kAnchorCell[i]]))
+                kGlyph[kAnchorCell[i]]))
             return false;
-        found.tile[i] = (uint16_t)(entry & 0x3FFu);
     }
     if (!have_palette)
         return false;
 
     uint8_t first_row[GLYPH_SIZE];
     found.row = row;
-    found.column = column;
+    found.centre = (column * 2u + ANCHOR_CELLS) * GLYPH_SIZE / 2u;
     /* One colour; read it from L. */
-    TileRowPixels(vram, char_words, found.tile[0], 1u, first_row);
+    TileRowPixels(vram, char_words, first_tile, 1u, first_row);
     found.colour = first_row[0];
     if (!found.colour)
         return false;
@@ -241,9 +238,10 @@ static bool FindAnchorLine(
     return false;
 }
 
-static bool SplashLayerReady(const Ppu *ppu) {
-    return PPU_mode(ppu) == 1 &&
-           ppu->screenEnabled[0] == (uint8_t)SPLASH_BG_BIT &&
+static bool SplashLayerReady(
+    const Ppu *ppu, unsigned mode, unsigned layers) {
+    return PPU_mode(ppu) == mode &&
+           ppu->screenEnabled[0] == (uint8_t)layers &&
            ppu->screenEnabled[1] == 0u &&
            ppu->hScroll[SPLASH_BG] == 0u &&
            ppu->vScroll[SPLASH_BG] == 0u &&
@@ -251,18 +249,32 @@ static bool SplashLayerReady(const Ppu *ppu) {
            !PPU_bgTilemapHigher(ppu, SPLASH_BG);
 }
 
+static bool FindLogo(
+    const uint16_t *vram, unsigned map_words, AnchorLine *out) {
+    for (unsigned i = 0; i < LOGO_CELLS; i++) {
+        if (vram[MapWord(map_words, LOGO_ROW, LOGO_COLUMN + i)] !=
+            LOGO_FIRST_ENTRY + i)
+            return false;
+    }
+    *out = (AnchorLine){
+        .row = LOGO_LAST_ROW,
+        .centre = TILEMAP_COLUMNS * GLYPH_SIZE / 2u,
+        .palette = LOGO_FIRST_ENTRY >> 10,
+        .colour = 1u,
+    };
+    return true;
+}
+
 static bool PlanCredit(
     const Ppu *ppu, unsigned map_words, const AnchorLine *anchor,
     CreditLayout *out) {
-    const unsigned anchor_centre =
-        anchor->column * GLYPH_SIZE + (ANCHOR_CELLS * GLYPH_SIZE) / 2u;
     const unsigned half = (CREDIT_LENGTH * GLYPH_SIZE) / 2u;
 
-    if (anchor_centre < half)
+    if (anchor->centre < half)
         return false;
 
     /* 25 chars do not centre on the 8px grid. */
-    const unsigned left_pixel = anchor_centre - half;
+    const unsigned left_pixel = anchor->centre - half;
     out->first_column = left_pixel / GLYPH_SIZE;
     out->shift = left_pixel % GLYPH_SIZE;
     out->tile_count =
@@ -300,37 +312,22 @@ static bool PlanCredit(
 }
 
 static bool ComposeStrip(
-    const uint16_t *vram, unsigned char_words, const AnchorLine *anchor,
-    const CreditLayout *layout, uint8_t strip[GLYPH_SIZE][STRIP_WIDTH]) {
+    unsigned colour, unsigned shift, uint8_t strip[GLYPH_SIZE][STRIP_WIDTH]) {
     memset(strip, 0, GLYPH_SIZE * STRIP_WIDTH);
 
     for (unsigned k = 0; k < CREDIT_LENGTH; k++) {
-        const unsigned x0 = layout->shift + k * GLYPH_SIZE;
-        size_t entry = 0;
-
-        while (entry < GLYPH_SOURCE_COUNT &&
-               kGlyphSource[entry].letter != kCreditText[k])
-            entry++;
-        if (entry == GLYPH_SOURCE_COUNT)
+        if (kCreditText[k] == ' ')
+            continue;
+        const char *const letter = strchr(kGlyphLetters, kCreditText[k]);
+        if (!letter)
             return false;
 
-        const int8_t cell = kGlyphSource[entry].anchor_cell;
-        const int8_t drawn = kGlyphSource[entry].drawn;
+        const uint8_t *const glyph = kGlyph[letter - kGlyphLetters];
+        const unsigned x0 = shift + k * GLYPH_SIZE;
         for (unsigned y = 0; y < GLYPH_SIZE; y++) {
-            uint8_t row[GLYPH_SIZE] = { 0 };
-
-            if (cell >= 0) {
-                TileRowPixels(vram, char_words, anchor->tile[cell], y, row);
-            } else if (drawn >= 0) {
-                for (unsigned x = 0; x < GLYPH_SIZE; x++) {
-                    row[x] = ((kDrawnGlyph[drawn][y] >> (7u - x)) & 1u)
-                        ? (uint8_t)anchor->colour
-                        : 0u;
-                }
-            }
             for (unsigned x = 0; x < GLYPH_SIZE; x++) {
-                if (row[x])
-                    strip[y][x0 + x] = row[x];
+                if ((glyph[y] >> (7u - x)) & 1u)
+                    strip[y][x0 + x] = (uint8_t)colour;
             }
         }
     }
@@ -338,9 +335,9 @@ static bool ComposeStrip(
 }
 
 static void WriteTile(
-    uint16_t *vram, unsigned char_words, unsigned tile,
+    uint16_t *vram, unsigned char_words, unsigned tile, unsigned tile_words,
     const uint8_t strip[GLYPH_SIZE][STRIP_WIDTH], unsigned x0) {
-    const unsigned base = TileWord(char_words, tile);
+    const unsigned base = char_words + tile * tile_words;
 
     for (unsigned y = 0; y < GLYPH_SIZE; y++) {
         uint16_t p01 = 0;
@@ -354,7 +351,8 @@ static void WriteTile(
                              (((value >> 3) & 1u) << (8u + bit)));
         }
         vram[(base + y) & (VRAM_WORDS - 1u)] = p01;
-        vram[(base + 8u + y) & (VRAM_WORDS - 1u)] = p23;
+        if (tile_words > GLYPH_SIZE)
+            vram[(base + 8u + y) & (VRAM_WORDS - 1u)] = p23;
     }
 }
 
@@ -363,22 +361,29 @@ static bool BuildCredit(Ppu *ppu) {
     CreditLayout layout;
     uint8_t strip[GLYPH_SIZE][STRIP_WIDTH];
 
-    if (!SplashLayerReady(ppu))
+    const bool japanese = Lufia2ProgramIsJapanese();
+    const unsigned tile_words = japanese ? 8u : 16u;
+
+    if (japanese ? !SplashLayerReady(ppu, 0u, LOGO_LAYERS)
+                 : !SplashLayerReady(ppu, 1u, SPLASH_BG_BIT))
         return false;
 
     const unsigned map_words = (unsigned)PPU_bgTilemapAdr(ppu, SPLASH_BG);
     const unsigned char_words = (unsigned)PPU_bgTileAdr(ppu, SPLASH_BG);
 
-    if (!FindAnchorLine(ppu->vram, map_words, char_words, &anchor) ||
+    if (!(japanese
+            ? FindLogo(ppu->vram, map_words, &anchor)
+            : FindAnchorLine(ppu->vram, map_words, char_words, &anchor)) ||
         !PlanCredit(ppu, map_words, &anchor, &layout) ||
-        !ComposeStrip(ppu->vram, char_words, &anchor, &layout, strip))
+        !ComposeStrip(anchor.colour, layout.shift, strip))
         return false;
 
     /* Drawing only; the guest never reads this. */
     memcpy(s_shadow_vram, ppu->vram, sizeof s_shadow_vram);
     for (unsigned i = 0; i < layout.tile_count; i++) {
         const unsigned tile = CREDIT_TILE_BASE + i;
-        WriteTile(s_shadow_vram, char_words, tile, strip, i * GLYPH_SIZE);
+        WriteTile(s_shadow_vram, char_words, tile, tile_words,
+            strip, i * GLYPH_SIZE);
         s_shadow_vram[
             MapWord(map_words, layout.row, layout.first_column + i)] =
                 (uint16_t)((anchor.palette << 10) | tile);

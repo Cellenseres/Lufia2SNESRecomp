@@ -119,28 +119,32 @@ static bool BordersAreFlat(const Ppu *ppu, unsigned layer) {
     const unsigned depth = (bpp == 2u) ? 4u : 16u;
     int colour = -1;
 
-    for (unsigned row = 0; row < TILEMAP_ROWS; row++) {
+    for (unsigned line = 0; line < TILEMAP_ROWS * 8u; line++) {
+        unsigned empty = 0;
         for (unsigned i = 0; i < BORDER_COLUMNS * 2u; i++) {
             const unsigned column = (i < BORDER_COLUMNS)
                 ? i
                 : TILEMAP_COLUMNS - 1u - (i - BORDER_COLUMNS);
-            const uint16_t entry =
-                ppu->vram[(tilemap + row * TILEMAP_COLUMNS + column) & 0x7fffu];
+            const uint16_t entry = ppu->vram[
+                (tilemap + line / 8u * TILEMAP_COLUMNS + column) & 0x7fffu];
             const unsigned palette = ((entry >> 10) & 7u) * depth;
-            for (unsigned y = 0; y < 8u; y++) {
-                for (unsigned x = 0; x < 8u; x++) {
-                    const unsigned value = BorderTilePixel(
-                        ppu, chars, entry & 0x3ffu, bpp, x, y);
-                    if (!value)
-                        continue;
-                    const int here = (int)(palette + value);
-                    if (colour < 0)
-                        colour = here;
-                    else if (colour != here)
-                        return false;
+            for (unsigned x = 0; x < 8u; x++) {
+                const unsigned value = BorderTilePixel(
+                    ppu, chars, entry & 0x3ffu, bpp, x, line % 8u);
+                if (!value) {
+                    empty++;
+                    continue;
                 }
+                const int here = (int)(palette + value);
+                if (colour < 0)
+                    colour = here;
+                else if (colour != here)
+                    return false;
             }
         }
+        /* A partly covered line is text or art, not a flat border. */
+        if (empty && empty != BORDER_COLUMNS * 2u * 8u)
+            return false;
     }
     return true;
 }
