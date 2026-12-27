@@ -27,29 +27,17 @@ function(lufia2_target_launcher_features target)
             }
             ImGui::EndCombo();
         }
-        static bool frue_rejected = false;
-        const bool frue_available = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY);
-        bool frue = Lufia2FrueEnabled() && frue_available;
-        if (ImGui::Checkbox("Frue Lufia Experience", &frue)) {
+        const bool frue_installed = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY);
+        bool frue = Lufia2FrueEnabled() && frue_installed;
+        ImGui::BeginDisabled(!frue_installed);
+        if (ImGui::Checkbox("Frue Lufia Experience", &frue))
             Lufia2FrueSetEnabled(frue);
-            if (frue && !frue_available) {
-                Lufia2FrueSetEnabled(false);
-                ui_pick_file(m, "Select Frue Lufia 8.2", {"*.zip", "*.ips"},
-                             "Frue Lufia 8.2 (ZIP or IPS)", [](const char *path) {
-                    if (!path)
-                        return;
-                    frue_rejected = !Lufia2FrueImport(LUFIA2_GAME_DATA_DIRECTORY, path);
-                    Lufia2FrueSetEnabled(!frue_rejected);
-                });
-            }
-        }
+        ImGui::EndDisabled();
         ImGui::TextWrapped(
             "Balance changes and fixes of the Frue Lufia 8.2 patch by Artemis. "
             "English also gets its new translation.");
-        if (frue_rejected)
-            ImGui::TextWrapped("This file is not Frue Lufia 8.2.");
-        else if (!frue_available)
-            ImGui::TextWrapped("Asks once for the patch, as ZIP or IPS file.");
+        if (!frue_installed)
+            ImGui::TextWrapped("Install the patch on the main page first.");
     }
     end_panel();
     ImGui::Spacing();
@@ -60,6 +48,45 @@ function(lufia2_target_launcher_features target)
         message(FATAL_ERROR "The pinned recomp-ui Settings context changed")
     endif()
     string(REPLACE "${_anchor}" "${_features}" _source "${_source}")
+    set(_game_card_end "        draw_save_row(m, th);\n    }\n    end_panel();")
+    set(_frue_row [=[
+        draw_save_row(m, th);
+    }
+    static bool frue_rejected = false;
+    const bool frue_installed = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY);
+    ImGui::Dummy(ImVec2(0, px(4)));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(col(th.text_muted), "Frue Lufia");
+    ImGui::SameLine(px(110));
+    if (frue_installed)
+        ImGui::TextColored(col(th.good), "8.2 installed");
+    else if (frue_rejected)
+        ImGui::TextColored(col(th.warn), "not Frue Lufia 8.2");
+    else
+        ImGui::TextColored(col(th.text_muted), "not installed");
+    if (!frue_installed) {
+        const float width = px(84);
+        ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - width);
+        if (ImGui::Button("Install", ImVec2(width, px(30))))
+            ui_pick_file(m, "Select Frue Lufia 8.2", {"*.zip", "*.ips"},
+                         "Frue Lufia 8.2 (ZIP or IPS)", [](const char *path) {
+                if (path)
+                    frue_rejected = !Lufia2FrueImport(LUFIA2_GAME_DATA_DIRECTORY, path);
+            });
+    }
+    end_panel();]=])
+    string(FIND "${_source}" "${_game_card_end}" _pos)
+    if(_pos EQUAL -1)
+        message(FATAL_ERROR "The pinned recomp-ui game card context changed")
+    endif()
+    string(REPLACE "${_game_card_end}" "${_frue_row}" _source "${_source}")
+    # The art shrinks by the height of the new row.
+    set(_reserve "        reserve += draw_home_files(m, th, availw, /*measure=*/true);")
+    string(FIND "${_source}" "${_reserve}" _pos)
+    if(_pos EQUAL -1)
+        message(FATAL_ERROR "The pinned recomp-ui artwork context changed")
+    endif()
+    string(REPLACE "${_reserve}" "${_reserve}\n        reserve += px(46.0f);" _source "${_source}")
     set(_reset "            launcher_model_restore_defaults(m);")
     string(FIND "${_source}" "${_reset}" _pos)
     if(_pos EQUAL -1)

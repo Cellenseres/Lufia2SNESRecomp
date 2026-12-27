@@ -3204,7 +3204,7 @@ int main(int argc, char **argv) {
     const bool frue = Lufia2FrueEnabled() &&
         Lufia2GameDataApplyFrue(LUFIA2_GAME_DATA_DIRECTORY, &rom_data, &rom_size);
     if (Lufia2FrueEnabled() && !frue)
-        fprintf(stderr, "[frue-lufia] choose the patch file in the launcher first; "
+        fprintf(stderr, "[frue-lufia] install the patch in the launcher first; "
                         "the game runs without it\n");
 
     {

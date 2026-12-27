@@ -20,8 +20,9 @@ Adds the changes of [Frue Lufia 8.2](https://www.romhacking.net/) by Artemis:
 balance, equipment effects, more variety in the Ancient Cave and several fixes.
 English also gets the new translation, the other languages keep their text.
 
-Turn it on in the launcher and choose the downloaded ZIP or IPS file. This is
-needed once, for all languages. The patch is not part of this project.
+Click Install next to "Frue Lufia" on the main page of the launcher and choose
+the downloaded ZIP or IPS file. After that it can be turned on and off in the
+settings, for all languages. The patch is not part of this project.
 
 - Existing saves keep working.
 - The quick action on L is off, as in Frue Lufia.
