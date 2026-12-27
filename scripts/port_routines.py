@@ -103,7 +103,7 @@ def assemble(routine, start, address):
         length = _length(line)
         if mode == RELATIVE:
             operand = labels[operand] - pc - length
-        elif mode in ("abs", "long"):
+        elif mode in ("abs", "long", "long,x"):
             operand = _operand(operand, address)
             if mode == "abs" and operand >> 16 not in (0, start >> 16):
                 raise ValueError(f"{name} at {routine.site:06x} leaves its bank")

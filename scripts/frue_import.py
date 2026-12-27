@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Makes the patches that turn the Frue Lufia 8.2 patch into data files.
 
-The game applies patches/data/frue_<image>.bps to the IPS file of the player.
+The game applies patches/data/frue_<image>.bps to the IPS file of the player, or
+foomy_<image>.bps to the one of The Wrath of Foomy, which is Frue Lufia with
+another last boss.
 The result lies over the data of the English, a European or the Japanese
 release. A range either brings bytes or copies some of the image under it. The
 patches hold addresses and table values, but no content of Frue Lufia. Only
@@ -19,14 +21,15 @@ import numpy
 
 from european_import import MATCH, ROOM_SCRIPTS, Matcher, number, room_scripts, runs_of
 from frue_routines import (
-    BLUE_CHEST_ITEMS, BLUE_CHEST_SIZE, CAPSULE_WISHES, SCRIPT_END, SOUND_LENGTHS, SOUNDS)
+    BLUE_CHEST_ITEMS, BLUE_CHEST_SIZE, CAPSULE_WISHES, FIRST_FOOMY_ATTACK, FOOMY_ATTACK_COUNT,
+    FOOMY_ATTACKS, FOOMY_NAME_SIZE, SCRIPT_END, SOUND_LENGTHS, SOUNDS)
 from japanese_import import read_rom
 from text_tool import (
     HEADER, IMAGE_LIMIT, LAYOUT_BYTES, RESOURCES, SCENE_COUNT, TABLE_ENDS, Image, Scene, TextError,
     address, offset, word, write_table)
 
 USA_CRC = 0x20F2AC29
-PATCH_CRC = 0x7DD0FE18
+PATCHES = {0x7DD0FE18: "frue", 0xF1A49C80: "foomy"}
 KIND = 8
 COPY = 0x80000000
 
@@ -46,6 +49,14 @@ ENGLISH_EXTRA = 0xD48000
 
 MONSTER_COUNT, FRUE_MONSTERS = 224, 0xD0A000
 ATTACK_NAMES, FRUE_ATTACK_NAMES, ATTACK_COUNT = 0x85F2D7, 0xD08000, 138
+# Foomy takes the place of Daos.
+FOOMY = 201
+# His name and attacks in the Japanese release, with the words it uses for the
+# capsule monster
+JAPANESE_FOOMY = bytes.fromhex("a1b51da1")
+JAPANESE_FOOMY_ATTACKS = tuple(map(bytes.fromhex, (
+    "b51da17606af06d7", "b51da1fac2a5", "b51da1f0f7bdfac2a5", "b1c8f4f5c8a8", "6d5f5e6d85",
+    "7969ce725e89")))
 # Frue Lufia moved this jump table together with the code around it.
 MENU_JUMPS = (0x82BF52, 0x82BF69)
 # Frue Lufia moved pictures and maps to this place, since its scenes need more
@@ -94,7 +105,8 @@ JAPANESE_ROOM_SCRIPTS = 0x8E8000
 class IpsRom:
     """The ROM with the patch, and where the patch file has each byte."""
 
-    def __init__(self, rom, patch):
+    def __init__(self, rom, patch, foomy=False):
+        self.foomy = foomy
         self.data = bytearray(rom).ljust(IMAGE_LIMIT, b"\0")
         self.places = numpy.full(IMAGE_LIMIT, -1, numpy.int64)
         at = 5
@@ -374,7 +386,9 @@ def write_monsters(target, table, from_frue):
     records = [place_of(start + NAME) - name for start in starts]
     for index, (start, record) in enumerate(zip(starts, records)):
         target.write(offset(first) + 2 * index, struct.pack("<H", record - offset(first)))
-        if from_frue:
+        if index == FOOMY and target.frue.foomy and table is JAPANESE_MONSTERS:
+            target.write(record, JAPANESE_FOOMY.ljust(name, b"\x10"))
+        elif from_frue or index == FOOMY and target.frue.foomy:
             target.write_frue(record, start, name)
         else:
             target.write_copy(record, names[index], name)
@@ -551,10 +565,28 @@ def write_rooms(target, usa, first=ROOM_SCRIPTS):
                      (address(place) - first).to_bytes(3, "little"))
 
 
-def write_own_tables(target):
+def write_own_tables(target, japanese_names=False):
     for source, place, size in OWN_TABLES:
         target.write_frue(offset(place), offset(source), size)
     target.write(offset(SCRIPT_END), b"\0")
+    if target.frue.foomy:
+        write_foomy_attacks(target, japanese_names)
+
+
+def write_foomy_attacks(target, japanese_names):
+    source, names = target.frue.data, offset(FRUE_ATTACK_NAMES)
+    for index in range(FOOMY_ATTACK_COUNT):
+        place = offset(FOOMY_ATTACKS) + index * FOOMY_NAME_SIZE
+        start = names + word(source, names + 2 * (FIRST_FOOMY_ATTACK + index)) - 0x8000
+        if japanese_names:
+            name = source[start:start + 1] + JAPANESE_FOOMY_ATTACKS[index]
+            target.write(place, name.ljust(FOOMY_NAME_SIZE, b"\0"))
+        else:
+            if b"\0" not in source[start + 1:start + FOOMY_NAME_SIZE]:
+                raise TextError(f"the name of attack {index} is too long")
+            target.write_frue(place, start, FOOMY_NAME_SIZE)
+    # The game copies words that begin at the second byte.
+    target.write(offset(FOOMY_ATTACKS) + FOOMY_ATTACK_COUNT * FOOMY_NAME_SIZE, b"\0")
 
 
 def english(image, usa, frue):
@@ -617,7 +649,7 @@ def japanese(image, usa, frue):
     write_japanese_places(target, usa)
     write_resources(target, usa)
     write_rooms(target, usa, JAPANESE_ROOM_SCRIPTS)
-    write_own_tables(target)
+    write_own_tables(target, True)
     return target
 
 
@@ -631,9 +663,10 @@ def loaded(folder, language=None):
 def build(folder, european_folder, usa_path, patch_path, output, report):
     usa = read_rom(usa_path, USA_CRC)
     patch = patch_path.read_bytes()
-    if zlib.crc32(patch) != PATCH_CRC:
-        raise TextError(f"{patch_path} is not the headerless Frue Lufia 8.2 patch")
-    frue = IpsRom(usa, patch)
+    prefix = PATCHES.get(zlib.crc32(patch))
+    if not prefix:
+        raise TextError(f"{patch_path} is not a headerless patch of Frue Lufia 8.2")
+    frue = IpsRom(usa, patch, prefix == "foomy")
     japan = Image.__new__(Image)
     japan.data, japan.present = bytearray(IMAGE_LIMIT), bytearray(IMAGE_LIMIT)
     japan.apply(european_folder / "text-ja.dat", 7)
@@ -642,9 +675,9 @@ def build(folder, european_folder, usa_path, patch_path, output, report):
             ("english", lambda: english(Image(folder), usa, frue)),
             ("europe", lambda: european(shared + [loaded(folder)], usa, frue)),
             ("japan", lambda: japanese((japan.data, japan.present), usa, frue))):
-        print(f"frue_{name}:")
+        print(f"{prefix}_{name}:")
         data, size, new = make().patch(patch, report)
-        (output / f"frue_{name}.bps").write_bytes(data)
+        (output / f"{prefix}_{name}.bps").write_bytes(data)
         print(f"  {len(data)} bytes, {new} of them new, data file {size}")
 
 
@@ -654,7 +687,8 @@ def main():
     parser.add_argument("others", type=Path,
                         help="files of the German, Spanish, Dutch and Japanese ROM")
     parser.add_argument("usa", type=Path, help="USA ROM")
-    parser.add_argument("patch", type=Path, help="Frue_Lufia_v8-2_headerless.ips")
+    parser.add_argument("patch", type=Path,
+                        help="Frue_Lufia_v8-2_headerless.ips or TheWrathOfFoomy_v8-2_headerless.ips")
     parser.add_argument("--output", type=Path,
                         default=Path(__file__).resolve().parent.parent / "patches/data")
     parser.add_argument("--report", action="store_true", help="list the new bytes")

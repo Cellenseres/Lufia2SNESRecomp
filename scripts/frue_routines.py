@@ -11,9 +11,12 @@ from port_routines import RELATIVE, Routine
 BLUE_CHEST_ITEMS = 0xf08000
 SCRIPT_END = 0xf08060
 SOUNDS = 0xf08100
+FOOMY_ATTACKS = 0xf08500
 CAPSULE_WISHES = 0xf08600
 
 BLUE_CHEST_SIZE = 0x54
+# The Wrath of Foomy adds attacks with these numbers.
+FIRST_FOOMY_ATTACK, FOOMY_ATTACK_COUNT, FOOMY_NAME_SIZE = 144, 6, 16
 SOUND_LENGTHS = (0x375, 0x30)
 USA = ("usa",)
 
@@ -398,6 +401,39 @@ FRUE_ROUTINES = (
         ("JMP", "abs", 0x8599da),
     ), USA),
     Routine(0x859d88, (("LDA", "imm_m", 0x0200, 2), ("JMP", "abs", 0x859d8b)), USA),
+    # The names of Foomy's attacks.
+    Routine(0x859550, (
+        ("CPX", "imm_x", 2 * FIRST_FOOMY_ATTACK, 2),
+        ("BCS", RELATIVE, "foomy"),
+        ("LDX", "imm_x", 0, 2),
+        ("JMP", "abs", 0x859553),
+        "foomy",
+        ("TXA", "imp"),
+        ("SEC", "imp"),
+        ("SBC", "imm_m", 2 * FIRST_FOOMY_ATTACK, 2),
+        ("ASL", "acc"),
+        ("ASL", "acc"),
+        ("ASL", "acc"),
+        ("TAY", "imp"),
+        ("SEP", "imm8", 0x20),
+        ("LDA", "imm_m", FOOMY_ATTACKS >> 16, 1),
+        ("PHA", "imp"),
+        ("PLB", "imp"),
+        ("REP", "imm8", 0x20),
+        ("LDA", "abs,y", FOOMY_ATTACKS & 0xffff),
+        ("STA", "long", 0x7e1262),
+        ("LDX", "imm_x", 0, 2),
+        "next",
+        ("LDA", "abs,y", (FOOMY_ATTACKS & 0xffff) + 1),
+        ("STA", "long,x", 0x7e1269),
+        ("INY", "imp"),
+        ("INY", "imp"),
+        ("INX", "imp"),
+        ("INX", "imp"),
+        ("CPX", "imm_x", FOOMY_NAME_SIZE, 2),
+        ("BNE", RELATIVE, "next"),
+        ("JMP", "abs", 0x859570),
+    )),
     # A script can end after a command that was interrupted.
     Routine(0x85b548, (
         ("REP", "imm8", 0x20),

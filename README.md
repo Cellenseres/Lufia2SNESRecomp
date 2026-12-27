@@ -62,7 +62,8 @@ supported ROMs. The new translation is only available in English.
 
 The patch is not included. Download it, click Install next to "Frue Lufia" in the
 launcher and select the ZIP or IPS file. Then turn on "Frue Lufia Experience" in
-the settings. More details are in [SETTINGS.md](docs/SETTINGS.md).
+the settings. The bonus "The Wrath of Foomy" from the same ZIP has its own switch,
+and MSU-1 packs work as usual. More details are in [SETTINGS.md](docs/SETTINGS.md).
 
 ## Controls
 

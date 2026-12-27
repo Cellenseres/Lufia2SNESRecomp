@@ -39,9 +39,6 @@ enum {
 
 /* The overlay range is a place in the image under it. */
 #define RANGE_COPY 0x80000000u
-#define FRUE_CRC 0x7dd0fe18u
-#define FRUE_HEADERED_CRC 0xa8f36847u
-#define FRUE_SIZE 695093u
 
 #include "lufia2_import_patches.h"
 #include "lufia2_game_data_layout.h"
@@ -50,7 +47,17 @@ static const char *const kFileNames[TYPE_COUNT] = {
     NULL, "text.dat", "font.dat", "graphics.dat", "music.dat", "maps.dat", "tables.dat",
 };
 static const char kJapanese[] = "ja";
-static const char kFrueFile[] = "frue-lufia.ips";
+typedef struct FruePatch {
+    const char *file;
+    uint32_t size, crc, headered_crc;
+} FruePatch;
+
+/* The Wrath of Foomy is Frue Lufia with another last boss. */
+enum { FRUE_LUFIA, WRATH_OF_FOOMY, FRUE_PATCHES };
+static const FruePatch kFruePatches[FRUE_PATCHES] = {
+    {"frue-lufia.ips", 695093u, 0x7dd0fe18u, 0xa8f36847u},
+    {"wrath-of-foomy.ips", 698771u, 0xf1a49c80u, 0xcd1f27bbu},
+};
 static const char kMagic[4] = {'L', '2', 'G', 'D'};
 
 typedef struct DataFile {
@@ -73,6 +80,7 @@ static char s_languages[LANGUAGE_LIMIT][LANGUAGE_NAME_CAPACITY];
 static int s_language_count;
 static char s_selected[LANGUAGE_NAME_CAPACITY];
 static bool s_frue_enabled;
+static bool s_foomy_enabled;
 
 /* From the stb_image of the platform. */
 extern int stbi_zlib_decode_noheader_buffer(char *output, int capacity,
@@ -454,22 +462,23 @@ static bool RemoveCopierHeader(uint8_t *patch, size_t size) {
     return true;
 }
 
-static bool KeepFrue(const char *directory, uint8_t *patch, size_t size) {
+static bool KeepFrue(const char *directory, const FruePatch *wanted, uint8_t *patch) {
     char path[1024];
-    uint32_t crc = recompui_crc32_compute(patch, size);
+    uint32_t crc = recompui_crc32_compute(patch, wanted->size);
 
-    if (crc == FRUE_HEADERED_CRC && RemoveCopierHeader(patch, size))
-        crc = recompui_crc32_compute(patch, size);
-    return crc == FRUE_CRC && MakeDirectory(directory) &&
-           FilePath(path, sizeof path, directory, kFrueFile) && WriteWholeFile(path, patch, size);
+    if (crc == wanted->headered_crc && RemoveCopierHeader(patch, wanted->size))
+        crc = recompui_crc32_compute(patch, wanted->size);
+    return crc == wanted->crc && MakeDirectory(directory) &&
+           FilePath(path, sizeof path, directory, wanted->file) &&
+           WriteWholeFile(path, patch, wanted->size);
 }
 
 /* Finds the patch in a ZIP file by its checksum. */
-static uint8_t *UnpackFrue(const uint8_t *zip, size_t size) {
+static uint8_t *UnpackFrue(const uint8_t *zip, size_t size, const FruePatch *wanted) {
     for (size_t at = 0; at + ZIP_ENTRY_SIZE <= size; ++at) {
         const uint8_t *entry = zip + at;
-        if (memcmp(entry, "PK\1\2", 4) != 0 || Read32(entry + 24) != FRUE_SIZE ||
-            (Read32(entry + 16) != FRUE_CRC && Read32(entry + 16) != FRUE_HEADERED_CRC))
+        if (memcmp(entry, "PK\1\2", 4) != 0 || Read32(entry + 24) != wanted->size ||
+            (Read32(entry + 16) != wanted->crc && Read32(entry + 16) != wanted->headered_crc))
             continue;
         const unsigned method = Read16(entry + 10);
         const size_t packed = Read32(entry + 20), local = Read32(entry + 42);
@@ -479,19 +488,19 @@ static uint8_t *UnpackFrue(const uint8_t *zip, size_t size) {
             local + ZIP_LOCAL_SIZE + Read16(zip + local + 26) + Read16(zip + local + 28);
         if (start > size || packed > size - start)
             return NULL;
-        uint8_t *patch = (uint8_t *)malloc(FRUE_SIZE);
+        uint8_t *patch = (uint8_t *)malloc(wanted->size);
         if (!patch)
             return NULL;
-        if (method == 0 && packed == FRUE_SIZE) {
+        if (method == 0 && packed == wanted->size) {
             memcpy(patch, zip + start, packed);
             return patch;
         }
         /* The decoder gives up on a last code that ends with its input. The ZIP
          * directory always follows, so let it read a few bytes further. */
         if (method == ZIP_DEFLATED && size - start - packed >= INFLATE_MARGIN &&
-            stbi_zlib_decode_noheader_buffer((char *)patch, (int)FRUE_SIZE,
+            stbi_zlib_decode_noheader_buffer((char *)patch, (int)wanted->size,
                                              (const char *)zip + start,
-                                             (int)(packed + INFLATE_MARGIN)) == (int)FRUE_SIZE)
+                                             (int)(packed + INFLATE_MARGIN)) == (int)wanted->size)
             return patch;
         free(patch);
         return NULL;
@@ -502,25 +511,36 @@ static uint8_t *UnpackFrue(const uint8_t *zip, size_t size) {
 bool Lufia2FrueImport(const char *directory, const char *path) {
     size_t size = 0;
     uint8_t *file = (uint8_t *)SDL_LoadFile(path, &size);
-    bool ok = false;
+    bool found = false;
 
-    if (file && size == FRUE_SIZE) {
-        ok = KeepFrue(directory, file, size);
-    } else if (file) {
-        uint8_t *patch = UnpackFrue(file, size);
-        ok = patch && KeepFrue(directory, patch, FRUE_SIZE);
-        free(patch);
+    for (unsigned i = 0; file && i < FRUE_PATCHES; ++i) {
+        const FruePatch *wanted = &kFruePatches[i];
+        if (size == wanted->size) {
+            found |= KeepFrue(directory, wanted, file);
+        } else {
+            uint8_t *patch = UnpackFrue(file, size, wanted);
+            found |= patch && KeepFrue(directory, wanted, patch);
+            free(patch);
+        }
     }
     SDL_free(file);
-    return ok;
+    return found;
 }
 
-bool Lufia2FrueAvailable(const char *directory) {
+static bool FruePatchAvailable(const char *directory, unsigned index) {
     char path[1024];
     SDL_PathInfo info;
 
-    return FilePath(path, sizeof path, directory, kFrueFile) && SDL_GetPathInfo(path, &info) &&
-           info.size == FRUE_SIZE;
+    return FilePath(path, sizeof path, directory, kFruePatches[index].file) &&
+           SDL_GetPathInfo(path, &info) && info.size == kFruePatches[index].size;
+}
+
+bool Lufia2FrueAvailable(const char *directory) {
+    return FruePatchAvailable(directory, FRUE_LUFIA);
+}
+
+bool Lufia2FoomyAvailable(const char *directory) {
+    return FruePatchAvailable(directory, WRATH_OF_FOOMY);
 }
 
 bool Lufia2FrueEnabled(void) {
@@ -529,6 +549,14 @@ bool Lufia2FrueEnabled(void) {
 
 void Lufia2FrueSetEnabled(bool enabled) {
     s_frue_enabled = enabled;
+}
+
+bool Lufia2FoomyEnabled(void) {
+    return s_foomy_enabled;
+}
+
+void Lufia2FoomySetEnabled(bool enabled) {
+    s_foomy_enabled = enabled;
 }
 
 static bool PutOverlay(const DataFile *file, uint8_t **image, uint32_t *size) {
@@ -568,30 +596,40 @@ static bool PutOverlay(const DataFile *file, uint8_t **image, uint32_t *size) {
     return true;
 }
 
-bool Lufia2GameDataApplyFrue(const char *directory, uint8_t **image, uint32_t *size) {
-    const uint8_t *recipe = kLufia2FrueEurope;
-    size_t recipe_size = sizeof kLufia2FrueEurope, patch_size = 0, overlay_size = 0;
+static bool ApplyFruePatch(const char *directory, unsigned index, uint8_t **image,
+                           uint32_t *size) {
+    static const struct {
+        const uint8_t *bytes;
+        size_t size;
+    } recipes[FRUE_PATCHES][3] = {
+        {{kLufia2FrueEnglish, sizeof kLufia2FrueEnglish},
+         {kLufia2FrueEurope, sizeof kLufia2FrueEurope},
+         {kLufia2FrueJapan, sizeof kLufia2FrueJapan}},
+        {{kLufia2FoomyEnglish, sizeof kLufia2FoomyEnglish},
+         {kLufia2FoomyEurope, sizeof kLufia2FoomyEurope},
+         {kLufia2FoomyJapan, sizeof kLufia2FoomyJapan}},
+    };
+    const unsigned release = Lufia2LanguageIsJapanese() ? 2u : s_selected[0] ? 1u : 0u;
+    size_t patch_size = 0, overlay_size = 0;
     char path[1024];
     DataFile overlay = {0};
     uint8_t *patch;
     bool ok;
 
-    if (Lufia2LanguageIsJapanese()) {
-        recipe = kLufia2FrueJapan;
-        recipe_size = sizeof kLufia2FrueJapan;
-    } else if (!s_selected[0]) {
-        recipe = kLufia2FrueEnglish;
-        recipe_size = sizeof kLufia2FrueEnglish;
-    }
-    patch = FilePath(path, sizeof path, directory, kFrueFile)
+    patch = FilePath(path, sizeof path, directory, kFruePatches[index].file)
         ? ReadWholeFile(path, &patch_size) : NULL;
-    ok = patch && bps_apply(patch, patch_size, recipe, recipe_size,
-                            &overlay.bytes, &overlay_size) &&
+    ok = patch && bps_apply(patch, patch_size, recipes[index][release].bytes,
+                            recipes[index][release].size, &overlay.bytes, &overlay_size) &&
          ParseDataFile(&overlay, overlay_size) && overlay.type == TYPE_OVERLAY &&
          PutOverlay(&overlay, image, size);
     free(overlay.bytes);
     free(patch);
     return ok;
+}
+
+bool Lufia2GameDataApplyFrue(const char *directory, uint8_t **image, uint32_t *size) {
+    return (s_foomy_enabled && ApplyFruePatch(directory, WRATH_OF_FOOMY, image, size)) ||
+           ApplyFruePatch(directory, FRUE_LUFIA, image, size);
 }
 
 void Lufia2GameDataCheckRead(const uint8_t *rom, const uint8_t *byte, uint32_t address) {

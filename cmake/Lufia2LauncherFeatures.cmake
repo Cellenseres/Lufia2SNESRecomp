@@ -36,7 +36,14 @@ function(lufia2_target_launcher_features target)
         ImGui::TextWrapped(
             "Balance changes and fixes of the Frue Lufia 8.2 patch by Artemis. "
             "English also gets its new translation.");
-        if (!frue_installed)
+        const bool foomy_installed = Lufia2FoomyAvailable(LUFIA2_GAME_DATA_DIRECTORY);
+        bool foomy = Lufia2FoomyEnabled() && foomy_installed;
+        ImGui::BeginDisabled(!frue || !foomy_installed);
+        if (ImGui::Checkbox("The Wrath of Foomy", &foomy))
+            Lufia2FoomySetEnabled(foomy);
+        ImGui::EndDisabled();
+        ImGui::TextWrapped("Foomy replaces the last boss and is much harder. Needs Frue Lufia.");
+        if (!frue_installed || !foomy_installed)
             ImGui::TextWrapped("Install the patch on the main page first.");
     }
     end_panel();
@@ -54,17 +61,21 @@ function(lufia2_target_launcher_features target)
     }
     static bool frue_rejected = false;
     const bool frue_installed = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY);
+    const bool frue_complete = frue_installed &&
+        Lufia2FoomyAvailable(LUFIA2_GAME_DATA_DIRECTORY);
     ImGui::Dummy(ImVec2(0, px(4)));
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(col(th.text_muted), "Frue Lufia");
     ImGui::SameLine(px(110));
-    if (frue_installed)
+    if (frue_complete)
         ImGui::TextColored(col(th.good), "8.2 installed");
     else if (frue_rejected)
         ImGui::TextColored(col(th.warn), "not Frue Lufia 8.2");
+    else if (frue_installed)
+        ImGui::TextColored(col(th.good), "8.2 without Foomy");
     else
         ImGui::TextColored(col(th.text_muted), "not installed");
-    if (!frue_installed) {
+    if (!frue_complete) {
         const float width = px(84);
         ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - width);
         if (ImGui::Button("Install", ImVec2(width, px(30))))
@@ -93,7 +104,7 @@ function(lufia2_target_launcher_features target)
         message(FATAL_ERROR "The pinned recomp-ui Defaults context changed")
     endif()
     string(REPLACE "${_reset}"
-        "${_reset}\n            Lufia2SoundMenuSetFixEnabled(true);\n            Lufia2LanguageSelect(\"\");\n            Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);\n            Lufia2FrueSetEnabled(false);"
+        "${_reset}\n            Lufia2SoundMenuSetFixEnabled(true);\n            Lufia2LanguageSelect(\"\");\n            Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);\n            Lufia2FrueSetEnabled(false);\n            Lufia2FoomySetEnabled(false);"
         _source "${_source}")
     file(WRITE "${_overlay}"
         "#include \"patches/lufia2_sound_menu.h\"\n#include \"src/lufia2_game_data.h\"\n${_source}")

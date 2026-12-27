@@ -33,15 +33,19 @@ bool Lufia2GameDataLoad(const char *directory, uint8_t **image, uint32_t *size);
 /* Puts a language file over the US text. The image may move and grow. */
 bool Lufia2GameDataApplyLanguage(const char *path, uint8_t **image, uint32_t *size);
 
-/* Keeps the patch of Frue Lufia 8.2, from its IPS file or the ZIP around it. */
+/* Keeps Frue Lufia 8.2 and The Wrath of Foomy, from the ZIP or an IPS file. */
 bool Lufia2FrueImport(const char *directory, const char *path);
 bool Lufia2FrueAvailable(const char *directory);
+bool Lufia2FoomyAvailable(const char *directory);
 
 /* Puts Frue Lufia over the complete image, which may move and grow. */
 bool Lufia2GameDataApplyFrue(const char *directory, uint8_t **image, uint32_t *size);
 
 bool Lufia2FrueEnabled(void);
 void Lufia2FrueSetEnabled(bool enabled);
+/* Has no effect without Frue Lufia. */
+bool Lufia2FoomyEnabled(void);
+void Lufia2FoomySetEnabled(bool enabled);
 
 /* Reports a read that no data file covers. */
 void Lufia2GameDataCheckRead(const uint8_t *rom, const uint8_t *byte, uint32_t address);

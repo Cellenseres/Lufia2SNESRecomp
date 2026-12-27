@@ -26,7 +26,12 @@ settings, for all languages. The patch is not part of this project.
 
 - Existing saves keep working.
 - The quick action on L is off, as in Frue Lufia.
-- The MSU-1 variant and "The Wrath of Foomy" are not supported.
+- MSU-1 packs work with it as usual, see [msu/README.md](../msu/README.md). The
+  separate MSU-1 patch is not needed.
+
+"The Wrath of Foomy" is the bonus of the same download. It replaces the last boss
+with a much harder one and has its own switch below Frue Lufia. If the launcher
+shows "8.2 without Foomy", click Install and choose the ZIP again.
 
 ## Build options
 

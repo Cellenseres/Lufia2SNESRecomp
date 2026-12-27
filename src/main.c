@@ -925,6 +925,8 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     }
     Lufia2FrueSetEnabled(ReadIniBool(
         "config.ini", "Lufia2Features", "FrueLufia", false));
+    Lufia2FoomySetEnabled(ReadIniBool(
+        "config.ini", "Lufia2Features", "WrathOfFoomy", false));
     {
         char visibility[32];
         Lufia2MapWidescreenCheckVisibilityConfig(
@@ -1054,6 +1056,8 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
             Lufia2LanguageSelected());
         PersistInt("Lufia2Features", "FrueLufia",
             Lufia2FrueEnabled() ? 1 : 0);
+        PersistInt("Lufia2Features", "WrathOfFoomy",
+            Lufia2FoomyEnabled() ? 1 : 0);
     }
 
     if (action == RECOMP_LAUNCHER_RESULT_UNAVAILABLE) {
