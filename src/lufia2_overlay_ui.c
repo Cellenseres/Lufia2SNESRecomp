@@ -11,6 +11,7 @@
 #include "host_paths.h"
 #include "lufia2_savestate_menu.h"
 #include "achievements/client.h"
+#include "achievements/unlock.h"
 #include "lufia2_ui_assets.h"
 #include "snes_osd.h"
 #include "snes_rewind.h"
@@ -99,8 +100,8 @@ static Lufia2OverlayUiNineSlice s_rom_panel;
 static uint32_t *s_asset_panel_pixels;
 static uint32_t *s_rom_panel_pixels;
 static bool s_theme_ready, s_panel_ready, s_assets_attempted, s_user_scale_ready;
-static UiImage s_rewind, s_fps, s_toast, s_volume, s_savestate, s_challenge;
-static SnesRecompOverlayLayer s_layers[6];
+static UiImage s_rewind, s_fps, s_toast, s_volume, s_savestate, s_challenge, s_unlock;
+static SnesRecompOverlayLayer s_layers[7];
 static SnesRecompOverlayFrame s_frame;
 static char s_toast_text[96];
 static uint32_t s_toast_expire, s_volume_expire;
@@ -693,10 +694,11 @@ static void slot_row(UiImage *image, int x, int y, int width, int index,
         text(image, text_x, y + 7 + line * 2, value, s_theme.muted);
 }
 
-static void achievement_text(const char *value, int y, int lines, uint32_t colour) {
+static int wrapped_text(UiImage *image, const char *value, int x, int y, int pixels,
+                        int lines, uint32_t colour) {
     char line[128];
-    int width = (s_savestate.width - 24) / (s_theme.font->advance * s_theme.font_scale);
-    if (width < 4) return;
+    int width = pixels / (s_theme.font->advance * s_theme.font_scale);
+    if (width < 4) return y;
     if (width >= (int)sizeof(line)) width = (int)sizeof(line) - 1;
     while (*value && lines-- > 0) {
         int n = 0;
@@ -709,11 +711,60 @@ static void achievement_text(const char *value, int y, int lines, uint32_t colou
         memcpy(line, value, n);
         line[n] = 0;
         if (value[n] && !lines) memcpy(line + n - 3, "...", 3);
-        text(&s_savestate, 12, y, line, colour);
+        if (image) text(image, x, y, line, colour);
         value += n;
         while (*value == ' ') ++value;
         y += 11;
     }
+    return y;
+}
+
+static void achievement_text(const char *value, int y, int lines, uint32_t colour) {
+    wrapped_text(&s_savestate, value, 12, y, s_savestate.width - 24, lines, colour);
+}
+
+static void unlock_badge(UiImage *image, const uint32_t *badge) {
+    const int size = LUFIA2_BADGE_SIZE;
+    const int x = 10, y = (image->height - size) / 2;
+    const uint32_t gold = 0xffefb546, light = 0xffffe798;
+    stroke(image, x - 2, y - 2, size + 4, size + 4, 0xff4a3110);
+    stroke(image, x - 1, y - 1, size + 2, size + 2, gold);
+    if (badge) {
+        for (int row = 0; row < size; ++row)
+            memcpy(image->pixels + (y + row) * image->width + x,
+                   badge + row * size, size * sizeof(*badge));
+        return;
+    }
+    rect(image, x, y, size, size, 0xff192345);
+    stroke(image, x + 5, y + 8, 22, 7, gold);
+    rect(image, x + 9, y + 6, 14, 10, gold);
+    rect(image, x + 11, y + 16, 10, 2, gold);
+    rect(image, x + 14, y + 18, 4, 5, gold);
+    rect(image, x + 10, y + 23, 12, 3, gold);
+    rect(image, x + 8, y + 5, 16, 2, light);
+    rect(image, x + 11, y + 7, 2, 7, light);
+    rect(image, x + 11, y + 22, 10, 1, light);
+}
+
+static bool unlock_panel(const Lufia2Unlock *card) {
+    enum { WIDTH = 232, LEFT = 49, SPACE = WIDTH - LEFT - 8 };
+    const int description_y = wrapped_text(NULL, card->title, 0, 23, SPACE, 2, 0) + 2;
+    const int end = wrapped_text(NULL, card->description, 0, description_y, SPACE, 3, 0);
+    if (!image_resize(&s_unlock, WIDTH, SDL_max(52, end + 5)))
+        return false;
+    compact_nine_slice(&s_unlock);
+    unlock_badge(&s_unlock, card->badge);
+    char points[24];
+    snprintf(points, sizeof(points), "%u %s", card->points, card->points == 1 ? "PT" : "PTS");
+    rect(&s_unlock, LEFT - 3, 6, SPACE + 6, 13, 0xff202748);
+    const char *heading = card->preview ? "ACHIEVEMENT PREVIEW" : "ACHIEVEMENT UNLOCKED";
+    if (text_width(heading) + text_width(points) + 6 > SPACE)
+        heading = card->preview ? "PREVIEW" : "UNLOCKED";
+    text(&s_unlock, LEFT, 9, heading, 0xffffd66b);
+    text(&s_unlock, LEFT + SPACE - text_width(points), 9, points, 0xfffff4d0);
+    wrapped_text(&s_unlock, card->title, LEFT, 23, SPACE, 2, s_theme.accent);
+    wrapped_text(&s_unlock, card->description, LEFT, description_y, SPACE, 3, s_theme.text);
+    return true;
 }
 
 static void achievement_panel(int selected) {
@@ -721,6 +772,7 @@ static void achievement_panel(int selected) {
     char label[80];
     snprintf(label, sizeof(label), "RETROACHIEVEMENTS  %d/%d", selected + 1, count);
     achievement_text(label, 10, 1, s_theme.accent);
+    bool preview = false;
     int first = selected - 2;
     if (first > count - 5) first = count - 5;
     if (first < 0) first = 0;
@@ -736,10 +788,12 @@ static void achievement_panel(int selected) {
             snprintf(label, sizeof(label), "%u PTS  %s  %s", item.points,
                      item.unlocked ? "UNLOCKED" : "LOCKED", item.progress);
             achievement_text(label, 104, 1, s_theme.accent);
+            preview = item.unlocked;
             achievement_text(item.description, 119, 5, s_theme.text);
         }
     }
-    achievement_text("UP/DOWN  SELECT    B  BACK", 181, 1, s_theme.muted);
+    achievement_text(preview ? "UP/DOWN SELECT  A PREVIEW  B BACK" : "UP/DOWN  SELECT    B  BACK",
+                     181, 1, s_theme.muted);
 }
 
 static bool savestate_panel(int max_width) {
@@ -935,6 +989,22 @@ const SnesRecompOverlayFrame *Lufia2OverlayUiBuild(
             layer(&s_fps, dw - fps_right_margin - w, margin, scale);
         }
     }
+    const Lufia2Unlock *card = Lufia2UnlockCurrent();
+    if (card && unlock_panel(card)) {
+        const int offset = (challenges || fps[0]) ? scaled(18, preferred) : 0;
+        const float scale = fit(preferred, &s_unlock, aw, ah - offset);
+        if (scale > 0.0f) {
+            const unsigned remaining = LUFIA2_UNLOCK_MS - card->elapsed_ms;
+            const unsigned fade = SDL_min(256u, SDL_min(card->elapsed_ms * 256 / 180, remaining));
+            if (fade < 256) {
+                uint8_t *pixels = (uint8_t *)s_unlock.pixels;
+                for (int i = 0; i < s_unlock.width * s_unlock.height * 4; ++i)
+                    pixels[i] = (uint8_t)((pixels[i] * fade) >> 8);
+            }
+            int y = margin + offset - (int)((256 - fade) * 8 * scale / 256);
+            layer(&s_unlock, (dw - scaled(s_unlock.width, scale)) / 2, y, scale);
+        }
+    }
     if ((int32_t)(s_volume_expire - now) > 0 && volume_panel()) {
         float scale = fit(preferred, &s_volume, aw, ah);
         if (scale > 0.0f) {
@@ -949,11 +1019,11 @@ void Lufia2OverlayUiShutdown(void) {
     free(s_rewind.pixels); free(s_fps.pixels);
     free(s_toast.pixels); free(s_volume.pixels);
     free(s_savestate.pixels);
-    free(s_challenge.pixels);
+    free(s_challenge.pixels); free(s_unlock.pixels);
     s_rewind = (UiImage){0}; s_fps = (UiImage){0};
     s_toast = (UiImage){0}; s_volume = (UiImage){0};
     s_savestate = (UiImage){0};
-    s_challenge = (UiImage){0};
+    s_challenge = (UiImage){0}; s_unlock = (UiImage){0};
     free(s_asset_panel_pixels);
     s_asset_panel_pixels = NULL;
     s_asset_panel = (Lufia2OverlayUiNineSlice){0};

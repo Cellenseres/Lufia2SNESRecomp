@@ -42,9 +42,23 @@ function(lufia2_target_achievements target)
     FetchContent_MakeAvailable(rcheevos)
     set(src "${rcheevos_SOURCE_DIR}/src")
     file(GLOB runtime "${src}/rcheevos/*.c" "${src}/rapi/*.c")
+    # The pinned SDK can return NULL for both URLs when BadgeName is empty.
+    # Keep the optional URLs absent instead of passing NULL to rc_buffer_strcpy.
+    set(client "${CMAKE_CURRENT_BINARY_DIR}/generated/rcheevos/rc_client.c")
+    file(READ "${src}/rc_client.c" source)
+    foreach(field badge_url badge_locked_url)
+        set(copy "rc_buffer_strcpy(buffer, read->${field})")
+        string(FIND "${source}" "${copy}" position)
+        if(position EQUAL -1)
+            message(FATAL_ERROR "The pinned rcheevos ${field} handling changed")
+        endif()
+        string(REPLACE "${copy}" "read->${field} ? ${copy} : NULL" source "${source}")
+    endforeach()
+    file(CONFIGURE OUTPUT "${client}" CONTENT "${source}" @ONLY)
     add_library(rcheevos STATIC ${runtime}
-        "${src}/rc_client.c" "${src}/rc_compat.c" "${src}/rc_util.c" "${src}/rc_version.c"
+        "${client}" "${src}/rc_compat.c" "${src}/rc_util.c" "${src}/rc_version.c"
         "${src}/rhash/hash.c" "${src}/rhash/hash_rom.c" "${src}/rhash/md5.c")
+    set_source_files_properties("${client}" PROPERTIES INCLUDE_DIRECTORIES "${src}")
     target_include_directories(rcheevos PUBLIC "${rcheevos_SOURCE_DIR}/include")
     target_compile_definitions(rcheevos PUBLIC RC_HASH_NO_DISC RC_HASH_NO_ZIP RC_HASH_NO_ENCRYPTED)
     find_package(Threads REQUIRED)
@@ -65,7 +79,9 @@ function(lufia2_target_achievements target)
     add_library(lufia2_achievements STATIC
         src/achievements/client.c
         src/achievements/credentials.c
-        src/achievements/http.c)
+        src/achievements/http.c
+        src/achievements/unlock.c
+        src/achievements/sound.c)
     target_include_directories(lufia2_achievements PRIVATE src "${SNESRECOMP_ROOT}/runner/src")
     target_link_libraries(lufia2_achievements PRIVATE rcheevos CURL::libcurl SDL3::SDL3)
     target_sources(${target} PRIVATE src/achievements/settings.cpp)

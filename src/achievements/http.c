@@ -14,6 +14,7 @@ typedef struct Request {
     char *body;
     size_t size;
     size_t capacity;
+    bool badge;
 } Request;
 
 static CURLM *s_multi;
@@ -40,7 +41,8 @@ bool Lufia2HttpInit(rc_client_t *client) {
 static size_t Receive(char *data, size_t size, size_t count, void *context) {
     Request *request = context;
     const size_t bytes = size * count;
-    if (bytes > 8 * 1024 * 1024 - request->size)
+    const size_t limit = request->badge ? 256 * 1024 : 8 * 1024 * 1024;
+    if (bytes > limit - request->size)
         return 0;
     const size_t needed = request->size + bytes + 1;
     if (needed > request->capacity) {
@@ -67,9 +69,8 @@ static void Complete(Request *request, int status) {
     free(request);
 }
 
-void RC_CCONV Lufia2HttpSend(const rc_api_request_t *api, rc_client_server_callback_t callback,
-                             void *context, rc_client_t *client) {
-    (void)client;
+static void Send(const char *url, const char *post, bool badge,
+                 rc_client_server_callback_t callback, void *context) {
     Request *request = calloc(1, sizeof(*request));
     if (!request) {
         const rc_api_server_response_t error = {"", 0, RC_API_SERVER_RESPONSE_CLIENT_ERROR};
@@ -77,24 +78,35 @@ void RC_CCONV Lufia2HttpSend(const rc_api_request_t *api, rc_client_server_callb
         return;
     }
     request->callback = callback;
+    request->badge = badge;
     request->context = context;
     CURL *transfer = request->transfer = curl_easy_init();
     /* The SDK releases its form data as soon as this callback returns. */
-    if (!transfer || !s_multi || strncmp(api->url, "https://", 8) != 0 ||
-        curl_easy_setopt(transfer, CURLOPT_URL, api->url) ||
+    if (!transfer || !s_multi || strncmp(url, "https://", 8) != 0 ||
+        curl_easy_setopt(transfer, CURLOPT_URL, url) ||
         curl_easy_setopt(transfer, CURLOPT_USERAGENT, s_user_agent) ||
         curl_easy_setopt(transfer, CURLOPT_NOSIGNAL, 1L) ||
         curl_easy_setopt(transfer, CURLOPT_CONNECTTIMEOUT, 8L) ||
-        curl_easy_setopt(transfer, CURLOPT_TIMEOUT, 20L) ||
+        curl_easy_setopt(transfer, CURLOPT_TIMEOUT, badge ? 5L : 20L) ||
         curl_easy_setopt(transfer, CURLOPT_WRITEFUNCTION, Receive) ||
         curl_easy_setopt(transfer, CURLOPT_WRITEDATA, request) ||
-        (api->post_data && curl_easy_setopt(transfer, CURLOPT_COPYPOSTFIELDS, api->post_data)) ||
+        (post && curl_easy_setopt(transfer, CURLOPT_COPYPOSTFIELDS, post)) ||
         curl_multi_add_handle(s_multi, transfer) != CURLM_OK) {
         Complete(request, RC_API_SERVER_RESPONSE_CLIENT_ERROR);
         return;
     }
     request->next = s_pending;
     s_pending = request;
+}
+
+void RC_CCONV Lufia2HttpSend(const rc_api_request_t *api, rc_client_server_callback_t callback,
+                             void *context, rc_client_t *client) {
+    (void)client;
+    Send(api->url, api->post_data, false, callback, context);
+}
+
+void Lufia2HttpGetBadge(const char *url, rc_client_server_callback_t callback, void *context) {
+    Send(url, NULL, true, callback, context);
 }
 
 /* Unlink before invoking the SDK. It may immediately enqueue a follow-up. */
@@ -131,7 +143,12 @@ void Lufia2HttpPoll(void) {
 }
 
 bool Lufia2HttpPending(void) {
-    return s_pending != NULL;
+    /* A cosmetic download should never delay shutdown. */
+    for (Request *request = s_pending; request; request = request->next) {
+        if (!request->badge)
+            return true;
+    }
+    return false;
 }
 
 void Lufia2HttpShutdown(void) {

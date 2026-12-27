@@ -1,4 +1,5 @@
 #include "client.h"
+#include "unlock.h"
 #include "credentials.h"
 #include "http.h"
 
@@ -67,8 +68,7 @@ static void RC_CCONV OnEvent(const rc_client_event_t *event, rc_client_t *client
     char message[96];
     switch (event->type) {
     case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED:
-        snprintf(message, sizeof(message), "RA +%u  %s", achievement->points, achievement->title);
-        Notify(message);
+        Lufia2UnlockEnqueue(achievement, false);
         break;
     case RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW:
         ++s_challenges;
@@ -465,24 +465,35 @@ void Lufia2AchievementsCloseList(void) {
     }
 }
 
-bool Lufia2AchievementsEntry(unsigned index, Lufia2Achievement *entry) {
+static const rc_client_achievement_t *ListItem(unsigned index) {
     if (!s_list)
-        return false;
+        return NULL;
     for (unsigned i = 0; i < s_list->num_buckets; ++i) {
         const rc_client_achievement_bucket_t *bucket = &s_list->buckets[i];
-        if (index < bucket->num_achievements) {
-            const rc_client_achievement_t *item = bucket->achievements[index];
-            entry->title = item->title;
-            entry->description = item->description;
-            entry->progress = item->bucket == RC_CLIENT_ACHIEVEMENT_BUCKET_ACTIVE_CHALLENGE
-                ? "ACTIVE" : item->measured_progress;
-            entry->points = item->points;
-            entry->unlocked = item->unlocked != RC_CLIENT_ACHIEVEMENT_UNLOCKED_NONE;
-            return true;
-        }
+        if (index < bucket->num_achievements)
+            return bucket->achievements[index];
         index -= bucket->num_achievements;
     }
-    return false;
+    return NULL;
+}
+
+bool Lufia2AchievementsEntry(unsigned index, Lufia2Achievement *entry) {
+    const rc_client_achievement_t *item = ListItem(index);
+    if (!item)
+        return false;
+    entry->title = item->title;
+    entry->description = item->description;
+    entry->progress = item->bucket == RC_CLIENT_ACHIEVEMENT_BUCKET_ACTIVE_CHALLENGE
+        ? "ACTIVE" : item->measured_progress;
+    entry->points = item->points;
+    entry->unlocked = item->unlocked != RC_CLIENT_ACHIEVEMENT_UNLOCKED_NONE;
+    return true;
+}
+
+void Lufia2AchievementsPreview(unsigned index) {
+    const rc_client_achievement_t *item = ListItem(index);
+    if (item && item->unlocked != RC_CLIENT_ACHIEVEMENT_UNLOCKED_NONE)
+        Lufia2UnlockEnqueue(item, true);
 }
 
 void Lufia2AchievementsShutdown(void) {
@@ -497,6 +508,7 @@ void Lufia2AchievementsShutdown(void) {
         }
     }
     Lufia2HttpShutdown();
+    Lufia2UnlockClear();
     DiscardProgress();
     rc_client_destroy(s_client);
     s_client = NULL;

@@ -60,14 +60,17 @@ Sign in under **Settings > RetroAchievements** in the launcher. For an older
 `gamedata` folder, select the original ROM once more to identify it.
 The [existing set](https://retroachievements.org/game/1005/hashes) supports
 the US and German originals. Spanish and Dutch text can use the same set
-when applied to imported US game data. The Japanese program needs its own
-supported hash. With Frue Lufia, the launcher identifies the patched US image
-for each version separately. RetroAchievements currently lists 8.1. The
-Japanese program cannot use the US patch set.
+when applied to imported US game data. For Frue Lufia 8.1 and 8.2, the launcher
+identifies each patched US image separately. The Japanese version needs its
+own supported hash.
 
-Only Casual mode is available. Press F11, then Tab (gamepad Select + R, then Y)
-to browse achievements after choosing a save file. “Remember me” stores a
-login token in Windows Credential Manager or a user-only file on Linux.
+Achievements use Casual mode. After choosing a save file, press F11, then Tab
+(gamepad Select + R, then Y) to browse them. Press Enter or A on an earned
+achievement to preview its notification. Turn off **Play achievement sound**
+in Settings to keep game audio unchanged.
+
+“Remember me” stores a login token in Windows Credential Manager or a
+user-only file on Linux.
 Sign out in Settings to remove it. Report port issues [here](https://github.com/Cellenseres/Lufia2SNESRecomp/issues).
 
 ## Frue Lufia Experience

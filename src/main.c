@@ -50,6 +50,7 @@
 #include "desktop/display_aspect.h"
 #include "lufia2_game_data.h"
 #include "achievements/client.h"
+#include "achievements/unlock.h"
 #include "lufia2_map_names.h"
 #include "lufia2_overlay_ui.h"
 #include "lufia2_battle_ui.h"
@@ -201,7 +202,7 @@ static bool s_turbo;
 static bool s_fullscreen;
 static bool s_display_perf;
 static int s_current_window_scale = DEFAULT_WINDOW_SCALE;
-static int s_volume_percent = 100;
+static SDL_AtomicInt s_volume_percent;
 static PlayerInputSource s_player1_source = PLAYER_INPUT_KEYBOARD;
 static int s_frame_width = SNES_WIDTH;
 static bool s_vsync_enabled = true;
@@ -941,7 +942,7 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
 
     g_config.widescreen = true;
     ParseConfigFile("config.ini");
-    s_volume_percent = g_config.volume;
+    SDL_SetAtomicInt(&s_volume_percent, g_config.volume);
     LoadVisualConfig("config.ini");
     Lufia2SoundMenuSetFixEnabled(ReadIniBool(
         "config.ini", "Lufia2Features", "FixSoundMenu", true));
@@ -960,6 +961,8 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     Lufia2FrueSelect(has81 && (prefer81 || !has82) ? LUFIA2_FRUE_81 : LUFIA2_FRUE_82);
     Lufia2FrueSetEnabled((has81 || has82) && ReadIniBool(
         "config.ini", "Lufia2Features", "FrueLufia", false));
+    Lufia2UnlockSetSoundEnabled(ReadIniBool(
+        "config.ini", "Lufia2Features", "AchievementSound", true));
     Lufia2FoomySetEnabled(ReadIniBool(
         "config.ini", "Lufia2Features", "WrathOfFoomy", false));
     {
@@ -1098,6 +1101,8 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
             Lufia2FrueSelected() == LUFIA2_FRUE_81 ? "8.1" : "8.2");
         PersistInt("Lufia2Features", "FrueLufia",
             Lufia2FrueEnabled() ? 1 : 0);
+        PersistInt("Lufia2Features", "AchievementSound",
+            Lufia2UnlockSoundEnabled() ? 1 : 0);
         PersistInt("Lufia2Features", "WrathOfFoomy",
             Lufia2FoomyEnabled() ? 1 : 0);
     }
@@ -1142,10 +1147,8 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     g_config.skip_launcher = ls.skip_launcher != 0;
 
     s_player1_source = PlayerInputSourceFromLauncher(ls.player_src[0]);
-    s_volume_percent = ls.volume;
-    if (s_volume_percent < 0) s_volume_percent = 0;
-    if (s_volume_percent > 100) s_volume_percent = 100;
-    g_config.volume = s_volume_percent;
+    g_config.volume = SDL_clamp(ls.volume, 0, 100);
+    SDL_SetAtomicInt(&s_volume_percent, g_config.volume);
 
     WriteConfigFile("config.ini");
 
@@ -1292,11 +1295,12 @@ static void TryOpenFirstGamepad(void) {
 }
 
 static void ApplyVolume(int16_t *samples, int sample_count) {
-    if (s_volume_percent >= 100)
+    const int volume = SDL_GetAtomicInt(&s_volume_percent);
+    if (volume >= 100)
         return;
 
     for (int i = 0; i < sample_count; i++) {
-        int32_t v = (int32_t)samples[i] * s_volume_percent / 100;
+        int32_t v = (int32_t)samples[i] * volume / 100;
         if (v > 32767) v = 32767;
         if (v < -32768) v = -32768;
         samples[i] = (int16_t)v;
@@ -1327,6 +1331,7 @@ static void SDLCALL AudioStreamCallback(void *userdata,
     const int frames = additional_amount / (2 * (int)sizeof(int16_t));
     if (frames > 0) {
         RtlRenderAudio((int16 *)s_audio_scratch, frames, 2);
+        Lufia2UnlockMix((int16_t *)s_audio_scratch, frames);
         ApplyVolume((int16_t *)s_audio_scratch, frames * 2);
     }
 
@@ -1584,6 +1589,7 @@ static bool InitAudio(void) {
     have = want;
     SDL_GetAudioStreamFormat(s_audio_stream, &have, NULL);
     RtlSetAudioOutputRate(have.freq);
+    Lufia2UnlockSoundInit(have.freq);
 
     if (!SDL_ResumeAudioStreamDevice(s_audio_stream)) {
         fprintf(stderr,
@@ -1594,7 +1600,7 @@ static bool InitAudio(void) {
 
     host_report_breadcrumb(
         "audio ready: %d Hz, %d channel(s), volume=%d%%",
-        have.freq, have.channels, s_volume_percent);
+        have.freq, have.channels, SDL_GetAtomicInt(&s_volume_percent));
     return true;
 }
 
@@ -2533,18 +2539,14 @@ static void HandleHostCommand(int cmd, bool pressed) {
         break;
 
     case kKeys_VolumeUp:
-        s_volume_percent += 5;
-        if (s_volume_percent > 100) s_volume_percent = 100;
-        fprintf(stderr, "[audio] volume %d%%\n", s_volume_percent);
-        Lufia2OverlayUiNoteVolume(s_volume_percent);
+    case kKeys_VolumeDown: {
+        const int change = cmd == kKeys_VolumeUp ? 5 : -5;
+        const int volume = SDL_clamp(SDL_GetAtomicInt(&s_volume_percent) + change, 0, 100);
+        SDL_SetAtomicInt(&s_volume_percent, volume);
+        fprintf(stderr, "[audio] volume %d%%\n", volume);
+        Lufia2OverlayUiNoteVolume(volume);
         break;
-
-    case kKeys_VolumeDown:
-        s_volume_percent -= 5;
-        if (s_volume_percent < 0) s_volume_percent = 0;
-        fprintf(stderr, "[audio] volume %d%%\n", s_volume_percent);
-        Lufia2OverlayUiNoteVolume(s_volume_percent);
-        break;
+    }
 
     case kKeys_DisplayPerf:
         snes_osd_toggle_fps();
@@ -3464,6 +3466,10 @@ int main(int argc, char **argv) {
             break;
 
         if (s_paused) {
+            if (Lufia2UnlockPending() && !PresentFrozenMenu()) {
+                g_fail = true;
+                break;
+            }
             SDL_Delay(10);
             continue;
         }

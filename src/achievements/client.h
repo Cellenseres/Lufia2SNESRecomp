@@ -50,6 +50,7 @@ unsigned Lufia2AchievementsCount(void);
 unsigned Lufia2AchievementsChallenges(void);
 bool Lufia2AchievementsOpenList(void);
 void Lufia2AchievementsCloseList(void);
+void Lufia2AchievementsPreview(unsigned index);
 bool Lufia2AchievementsEntry(unsigned index, Lufia2Achievement *entry);
 
 #ifdef __cplusplus
