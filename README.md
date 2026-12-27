@@ -67,9 +67,9 @@ the US and German releases and Frue Lufia 8.1 and 8.2. You can also play
 with Spanish or Dutch text if you’ve imported the US ROM. Achievements
 aren’t available for the Japanese version yet.
 
-After choosing a save file, press **F11**, then **Tab** to see your progress.
-On a controller, press **Select + R**, then **Y**. To mute the unlock sound,
-turn off **Play achievement sound** in Settings.
+Press **F10** or click the **left stick (L3)** to see your progress, even
+on the title screen. Press the same button again, **Esc** or **B** to close
+the list. To mute the unlock sound, turn off **Play achievement sound** in Settings.
 
 **Remember me** saves a login token in Windows Credential Manager or in a
 private file on Linux. Signing out removes it.
@@ -87,10 +87,12 @@ and for achievement detection. See [Settings](docs/SETTINGS.md) for details.
 
 ## Controls
 
-Keys and buttons can be changed in the launcher. Default hotkeys:
+Change keyboard shortcuts under **Settings > Hotkeys**. The achievement list
+key is under **Settings > RetroAchievements**.
 
-| Key | Action |
+| Default key | Action |
 |---|---|
+| F10 | Achievements (gamepad: L3) |
 | F11 | Save states (gamepad: Select + R) |
 | F12 | Rewind (gamepad: Select + right stick) |
 | Tab | Turbo |

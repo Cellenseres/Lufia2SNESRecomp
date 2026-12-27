@@ -50,6 +50,7 @@
 #include "desktop/display_aspect.h"
 #include "lufia2_game_data.h"
 #include "achievements/client.h"
+#include "achievements/menu.h"
 #include "achievements/unlock.h"
 #include "lufia2_map_names.h"
 #include "lufia2_overlay_ui.h"
@@ -138,6 +139,10 @@ enum {
     LUFIA2_MENU_CLAMP_LAYER_MASK = 0x0d,
 };
 
+typedef enum {
+    MENU_NONE, MENU_SAVE_STATES, MENU_ACHIEVEMENTS, MENU_REWIND
+} MenuRequest;
+
 typedef enum PlayerInputSource {
     PLAYER_INPUT_NONE = 0,
     PLAYER_INPUT_KEYBOARD,
@@ -207,8 +212,7 @@ static PlayerInputSource s_player1_source = PLAYER_INPUT_KEYBOARD;
 static int s_frame_width = SNES_WIDTH;
 static bool s_vsync_enabled = true;
 static bool s_window_resize_pending;
-static bool s_rewind_requested;
-static bool s_savestate_menu_requested;
+static MenuRequest s_menu_requested;
 static uint64_t s_state_generation;
 static uint32_t s_input_release_mask;
 static Lufia2VideoLayout s_last_video_layout = LUFIA2_VIDEO_LAYOUT_COUNT;
@@ -553,6 +557,7 @@ static bool EnsureDefaultConfig(const char *path) {
         "\n"
         "[Lufia2Features]\n"
         "FixSoundMenu = 1\n"
+        "AchievementKey = F10\n"
         "\n"
         "[GamepadMap]\n"
         "EnableGamepad1 = true\n"
@@ -961,6 +966,9 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     Lufia2FrueSelect(has81 && (prefer81 || !has82) ? LUFIA2_FRUE_81 : LUFIA2_FRUE_82);
     Lufia2FrueSetEnabled((has81 || has82) && ReadIniBool(
         "config.ini", "Lufia2Features", "FrueLufia", false));
+    char achievement_key[64];
+    Lufia2AchievementSetKey(ReadIniText("config.ini", "Lufia2Features",
+        "AchievementKey", achievement_key, sizeof(achievement_key)) ? achievement_key : NULL);
     Lufia2UnlockSetSoundEnabled(ReadIniBool(
         "config.ini", "Lufia2Features", "AchievementSound", true));
     Lufia2FoomySetEnabled(ReadIniBool(
@@ -1101,6 +1109,7 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
             Lufia2FrueSelected() == LUFIA2_FRUE_81 ? "8.1" : "8.2");
         PersistInt("Lufia2Features", "FrueLufia",
             Lufia2FrueEnabled() ? 1 : 0);
+        PersistText("Lufia2Features", "AchievementKey", Lufia2AchievementKeyName());
         PersistInt("Lufia2Features", "AchievementSound",
             Lufia2UnlockSoundEnabled() ? 1 : 0);
         PersistInt("Lufia2Features", "WrathOfFoomy",
@@ -2555,11 +2564,11 @@ static void HandleHostCommand(int cmd, bool pressed) {
         break;
 
     case kKeys_Rewind:
-        s_rewind_requested = true;
+        s_menu_requested = MENU_REWIND;
         break;
 
     case kKeys_SaveStateMenu:
-        s_savestate_menu_requested = true;
+        s_menu_requested = MENU_SAVE_STATES;
         break;
 
     case kKeys_ToggleRenderer:
@@ -2587,11 +2596,27 @@ static void HandleHostCommand(int cmd, bool pressed) {
     }
 }
 
+static void HandleGamepadDevice(const SDL_Event *event) {
+    if (event->type == SDL_EVENT_GAMEPAD_ADDED && !s_gamepad) {
+        TryOpenFirstGamepad();
+    } else if (event->type == SDL_EVENT_GAMEPAD_REMOVED && s_gamepad &&
+               SDL_GetGamepadID(s_gamepad) == event->gdevice.which) {
+        SDL_CloseGamepad(s_gamepad);
+        s_gamepad = NULL;
+        TryOpenFirstGamepad();
+    }
+}
+
 static bool HandleEvents(void) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         if (e.type == SDL_EVENT_QUIT)
             return false;
+
+        if (Lufia2AchievementShortcut(&e, s_gamepad)) {
+            s_menu_requested = MENU_ACHIEVEMENTS;
+            continue;
+        }
 
         if (e.type == SDL_EVENT_KEY_DOWN ||
             e.type == SDL_EVENT_KEY_UP) {
@@ -2621,18 +2646,7 @@ static bool HandleEvents(void) {
                 HandleHostCommand(cmd, down);
         }
 
-        if (e.type == SDL_EVENT_GAMEPAD_ADDED && !s_gamepad)
-            TryOpenFirstGamepad();
-
-        if (e.type == SDL_EVENT_GAMEPAD_REMOVED && s_gamepad) {
-            const SDL_JoystickID open_id =
-                SDL_GetGamepadID(s_gamepad);
-            if (open_id == e.gdevice.which) {
-                SDL_CloseGamepad(s_gamepad);
-                s_gamepad = NULL;
-                TryOpenFirstGamepad();
-            }
-        }
+        HandleGamepadDevice(&e);
     }
 
     return true;
@@ -3037,43 +3051,78 @@ static bool PresentFrozenMenu(void) {
     return true;
 }
 
-static bool RunSaveStateMenuLoop(void) {
+static bool RunMenuLoop(MenuRequest menu) {
+    const bool achievements = menu == MENU_ACHIEVEMENTS;
     bool running = true;
+    bool closing = false;
+    int repeat_direction = 0;
+    uint64_t next_repeat = 0;
+    uint32_t previous = ReadKeyboardInput() | ReadGamepadInput();
 
-    while (running && Lufia2SavestateMenuIsOpen()) {
+    HandleHostCommand(kKeys_Turbo, false);
+    while (!closing) {
         Lufia2AchievementsIdle();
         SDL_Event e;
-        while (SDL_PollEvent(&e)) {
+        while (!closing && SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) {
                 running = false;
-                Lufia2SavestateMenuClose();
+                closing = true;
+            } else if (achievements) {
+                closing = Lufia2AchievementShortcut(&e, s_gamepad) ||
+                    (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_ESCAPE);
             } else if (e.type == SDL_EVENT_KEY_DOWN) {
-                Lufia2SavestateMenuHandleKey(
-                    (int)e.key.key, e.key.repeat ? 1 : 0);
-            } else if (e.type == SDL_EVENT_GAMEPAD_ADDED && !s_gamepad) {
-                TryOpenFirstGamepad();
-            } else if (e.type == SDL_EVENT_GAMEPAD_REMOVED && s_gamepad &&
-                       SDL_GetGamepadID(s_gamepad) == e.gdevice.which) {
-                SDL_CloseGamepad(s_gamepad);
-                s_gamepad = NULL;
-                TryOpenFirstGamepad();
+                Lufia2SavestateMenuHandleKey((int)e.key.key, e.key.repeat);
+                closing = !Lufia2SavestateMenuIsOpen();
             }
+            HandleGamepadDevice(&e);
         }
+        if (closing)
+            break;
 
-        Lufia2SavestateMenuPollNav(
-            ReadKeyboardInput() | ReadGamepadInput(),
-            (uint32_t)SDL_GetTicks());
+        uint32_t input = ReadKeyboardInput() | ReadGamepadInput();
+        if (achievements) {
+            const uint8_t *keys = snesrecomp_sdl_get_keyboard_state();
+            if (KeyDown(keys, SDL_SCANCODE_UP)) input |= PAD_UP;
+            if (KeyDown(keys, SDL_SCANCODE_DOWN)) input |= PAD_DOWN;
+        }
+        const int direction = (input & PAD_UP) ? -1 : (input & PAD_DOWN) ? 1 : 0;
+        const uint64_t now = SDL_GetTicks();
+        int move = 0;
+        if (direction && (direction != repeat_direction || now >= next_repeat)) {
+            move = direction;
+            next_repeat = now + (direction == repeat_direction ? 90 : 350);
+        }
+        repeat_direction = direction;
 
-        if (Lufia2SavestateMenuIsOpen() && !PresentFrozenMenu()) {
+        if (achievements) {
+            if ((input & ~previous) & PAD_B)
+                break;
+            if (move)
+                Lufia2AchievementMenuMove(move);
+        } else {
+            Lufia2SavestateMenuPollNav(input, move);
+            if (!Lufia2SavestateMenuIsOpen())
+                break;
+        }
+        previous = input;
+        if (!PresentFrozenMenu()) {
             running = false;
-            Lufia2SavestateMenuClose();
+            break;
         }
         SDL_Delay(8);
     }
 
-    s_input_release_mask |= ReadKeyboardInput() | ReadGamepadInput();
+    if (achievements)
+        Lufia2AchievementMenuClose();
+    else
+        Lufia2SavestateMenuClose();
+    const uint32_t held = ReadKeyboardInput() | ReadGamepadInput();
+    s_input_release_mask |= held;
+    Lufia2SavestateMenuGesturePressed(held);
+    RewindGesturePressed();
     ObserveStateGeneration(true);
-    return running;
+    ResetPresentationTimeline();
+    return running && (!s_paused || PresentFrozenMenu());
 }
 
 static bool RunRewindLoop(void) {
@@ -3099,14 +3148,8 @@ static bool RunRewindLoop(void) {
                     snes_rewind_commit();
                 else if (e.key.key == SDLK_ESCAPE)
                     snes_rewind_close();
-            } else if (e.type == SDL_EVENT_GAMEPAD_ADDED && !s_gamepad) {
-                TryOpenFirstGamepad();
-            } else if (e.type == SDL_EVENT_GAMEPAD_REMOVED && s_gamepad &&
-                       SDL_GetGamepadID(s_gamepad) == e.gdevice.which) {
-                SDL_CloseGamepad(s_gamepad);
-                s_gamepad = NULL;
-                TryOpenFirstGamepad();
             }
+            HandleGamepadDevice(&e);
         }
 
         const uint32_t pad = ReadGamepadInput();
@@ -3440,28 +3483,28 @@ int main(int argc, char **argv) {
         running = HandleEvents();
         ObserveStateGeneration(true);
 
+        if (!running || g_fail)
+            break;
         if (RewindGesturePressed())
-            s_rewind_requested = true;
+            s_menu_requested = MENU_REWIND;
+        if (Lufia2SavestateMenuGesturePressed(ReadKeyboardInput() | ReadGamepadInput()))
+            s_menu_requested = MENU_SAVE_STATES;
 
-        if (s_rewind_requested) {
-            s_rewind_requested = false;
-            if (snes_rewind_open()) {
-                running = RunRewindLoop() && running;
-            } else {
+        const MenuRequest menu = s_menu_requested;
+        s_menu_requested = MENU_NONE;
+        if (menu == MENU_REWIND) {
+            if (snes_rewind_open())
+                running = RunRewindLoop();
+            else
                 Lufia2OverlayUiPush("Rewind history unavailable", 1600);
-            }
-        }
-
-        if (Lufia2SavestateMenuGesturePressed(
-                ReadKeyboardInput() | ReadGamepadInput()))
-            s_savestate_menu_requested = true;
-
-        if (s_savestate_menu_requested) {
-            s_savestate_menu_requested = false;
+        } else if (menu == MENU_SAVE_STATES) {
             if (Lufia2SavestateMenuOpen())
-                running = RunSaveStateMenuLoop() && running;
+                running = RunMenuLoop(menu);
             else
                 Lufia2OverlayUiPush("Load a game save first", 1800);
+        } else if (menu == MENU_ACHIEVEMENTS) {
+            if (Lufia2AchievementMenuOpen())
+                running = RunMenuLoop(menu);
         }
 
         if (!running || g_fail)

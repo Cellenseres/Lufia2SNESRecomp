@@ -1,6 +1,5 @@
 /* Lufia II save-state slot browser. */
 #include "lufia2_savestate_menu.h"
-#include "achievements/client.h"
 #include "lufia2_program.h"
 
 #include <stdio.h>
@@ -20,18 +19,12 @@ extern uint8_t g_ram[0x20000];
 
 enum {
     PAD_B      = 0x001,
-    PAD_Y      = 0x002,
     PAD_SELECT = 0x004,
-    PAD_UP     = 0x010,
-    PAD_DOWN   = 0x020,
     PAD_A      = 0x100,
     PAD_X      = 0x200,
     PAD_R      = 0x800,
 
     OPEN_GESTURE = PAD_SELECT | PAD_R,
-
-    REPEAT_DELAY_MS = 350,
-    REPEAT_RATE_MS  = 90,
 
     WRAM_CURRENT_MAP = 0x05ac,
 
@@ -70,7 +63,6 @@ static uint32_t s_thumbs[LUFIA2_SAVESTATE_SLOTS][THUMB_PIXELS];
 static bool s_open;
 static bool s_scanned;
 static int s_selected;
-static int s_achievement = -1;
 static char s_status[48];
 
 static uint32_t s_live_thumb[THUMB_PIXELS];
@@ -78,8 +70,6 @@ static bool s_have_live_thumb;
 static int s_thumb_countdown;
 
 static uint32_t s_previous_inputs;
-static uint32_t s_repeat_next;
-static int s_repeat_dir;
 
 static int s_game_file = -1;
 /* Named by any transfer, unlocked only by a confirmed one. */
@@ -228,36 +218,13 @@ static void set_status(const char *format, int slot) {
     snprintf(s_status, sizeof(s_status), format, slot);
 }
 
-int Lufia2SavestateMenuAchievement(void) {
-    return s_achievement;
-}
-
-static void toggle_achievements(void) {
-    if (s_achievement >= 0) {
-        Lufia2AchievementsCloseList();
-        s_achievement = -1;
-    } else if (Lufia2AchievementsCount() && Lufia2AchievementsOpenList()) {
-        s_achievement = 0;
-    }
-    s_repeat_dir = 0;
-}
-
 static void move_selection(int delta) {
-    if (s_achievement >= 0) {
-        const int count = (int)Lufia2AchievementsCount();
-        if (count > 0)
-            s_achievement = (s_achievement + delta + count) % count;
-        return;
-    }
     s_selected = (s_selected + delta + LUFIA2_SAVESTATE_SLOTS) %
                  LUFIA2_SAVESTATE_SLOTS;
     s_status[0] = '\0';
 }
 
 static void submit(bool save) {
-    if (s_achievement >= 0)
-        return;
-
     char path[288];
 
     RtlEnsureSaveDir();
@@ -374,15 +341,12 @@ bool Lufia2SavestateMenuOpen(void) {
     if (!s_bound || s_game_file < 0) return false;
     s_open = true;
     s_status[0] = '\0';
-    s_repeat_dir = 0;
     rescan();
     return true;
 }
 
 void Lufia2SavestateMenuClose(void) {
-    if (s_achievement >= 0) toggle_achievements();
     s_open = false;
-    s_repeat_dir = 0;
     s_status[0] = '\0';
 }
 
@@ -394,7 +358,7 @@ bool Lufia2SavestateMenuGesturePressed(uint32_t inputs) {
     return (previous & OPEN_GESTURE) != OPEN_GESTURE;
 }
 
-void Lufia2SavestateMenuPollNav(uint32_t inputs, uint32_t ticks_ms) {
+void Lufia2SavestateMenuPollNav(uint32_t inputs, int move) {
     const uint32_t previous = s_previous_inputs;
     s_previous_inputs = inputs;
     if (!s_open) return;
@@ -405,10 +369,6 @@ void Lufia2SavestateMenuPollNav(uint32_t inputs, uint32_t ticks_ms) {
     if ((pressed & OPEN_GESTURE) &&
         (inputs & OPEN_GESTURE) == OPEN_GESTURE) {
         Lufia2SavestateMenuClose();
-        return;
-    }
-    if ((pressed & PAD_Y) || (s_achievement >= 0 && (pressed & PAD_B))) {
-        toggle_achievements();
         return;
     }
     if (pressed & PAD_B) {
@@ -424,20 +384,8 @@ void Lufia2SavestateMenuPollNav(uint32_t inputs, uint32_t ticks_ms) {
         return;
     }
 
-    const int direction = (inputs & PAD_UP) ? -1
-        : (inputs & PAD_DOWN) ? +1 : 0;
-    if (direction == 0) {
-        s_repeat_dir = 0;
-        return;
-    }
-    if (direction != s_repeat_dir) {
-        move_selection(direction);
-        s_repeat_dir = direction;
-        s_repeat_next = ticks_ms + REPEAT_DELAY_MS;
-    } else if ((int32_t)(ticks_ms - s_repeat_next) >= 0) {
-        move_selection(direction);
-        s_repeat_next = ticks_ms + REPEAT_RATE_MS;
-    }
+    if (move)
+        move_selection(move);
 }
 
 void Lufia2SavestateMenuHandleKey(int key, int repeat) {
@@ -445,7 +393,6 @@ void Lufia2SavestateMenuHandleKey(int key, int repeat) {
     /* No Up/Down: keyboard input also arrives as pad bits through
      * PollNav, and handling both moved the selection twice per press. */
     switch (key) {
-    case SDLK_TAB:    toggle_achievements(); break;
     case SDLK_RETURN: submit(false); break;
     case SDLK_s:      submit(true); break;
     case SDLK_ESCAPE: Lufia2SavestateMenuClose(); break;

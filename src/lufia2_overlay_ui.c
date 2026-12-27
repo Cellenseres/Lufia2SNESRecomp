@@ -11,6 +11,7 @@
 #include "host_paths.h"
 #include "lufia2_savestate_menu.h"
 #include "achievements/client.h"
+#include "achievements/menu.h"
 #include "achievements/unlock.h"
 #include "lufia2_ui_assets.h"
 #include "snes_osd.h"
@@ -100,7 +101,7 @@ static Lufia2OverlayUiNineSlice s_rom_panel;
 static uint32_t *s_asset_panel_pixels;
 static uint32_t *s_rom_panel_pixels;
 static bool s_theme_ready, s_panel_ready, s_assets_attempted, s_user_scale_ready;
-static UiImage s_rewind, s_fps, s_toast, s_volume, s_savestate, s_challenge, s_unlock;
+static UiImage s_rewind, s_fps, s_toast, s_volume, s_menu, s_challenge, s_unlock;
 static SnesRecompOverlayLayer s_layers[7];
 static SnesRecompOverlayFrame s_frame;
 static char s_toast_text[96];
@@ -720,7 +721,7 @@ static int wrapped_text(UiImage *image, const char *value, int x, int y, int pix
 }
 
 static void achievement_text(const char *value, int y, int lines, uint32_t colour) {
-    wrapped_text(&s_savestate, value, 12, y, s_savestate.width - 24, lines, 11, colour);
+    wrapped_text(&s_menu, value, 12, y, s_menu.width - 24, lines, 11, colour);
 }
 
 static void unlock_badge(UiImage *image, const uint32_t *badge) {
@@ -783,7 +784,7 @@ static void achievement_panel(int selected) {
         if (!Lufia2AchievementsEntry(i, &item)) continue;
         int y = 28 + (i - first) * 14;
         if (i == selected)
-            rect(&s_savestate, 8, y - 3, s_savestate.width - 16, 13, s_theme.track);
+            rect(&s_menu, 8, y - 3, s_menu.width - 16, 13, s_theme.track);
         snprintf(label, sizeof(label), "%c %s", item.unlocked ? '+' : ' ', item.title);
         achievement_text(label, y, 1, i == selected ? s_theme.accent : s_theme.text);
         if (i == selected) {
@@ -793,11 +794,12 @@ static void achievement_panel(int selected) {
             achievement_text(item.description, 119, 5, s_theme.text);
         }
     }
-    achievement_text("UP/DOWN  SELECT    B  BACK", 181, 1, s_theme.muted);
+    achievement_text("UP/DOWN  SELECT    ESC/B  CLOSE", 181, 1, s_theme.muted);
 }
 
-static bool savestate_panel(int max_width) {
-    if (!Lufia2SavestateMenuIsOpen()) return false;
+static bool menu_panel(int max_width) {
+    const int achievement = Lufia2AchievementMenuSelected();
+    if (achievement < 0 && !Lufia2SavestateMenuIsOpen()) return false;
 
     int panel_w = tile_aligned(max_width - 16);
     if (panel_w > max_width) panel_w = max_width;
@@ -806,10 +808,9 @@ static bool savestate_panel(int max_width) {
     int rows_h = SSM_ROWS * SSM_ROW_H + (SSM_ROWS - 1) * SSM_ROW_GAP;
     int panel_h = tile_aligned(
         SSM_PAD * 2 + SSM_HEADER_H + SSM_FOOTER_H + rows_h);
-    if (!image_resize(&s_savestate, panel_w, panel_h)) return false;
+    if (!image_resize(&s_menu, panel_w, panel_h)) return false;
 
-    nine_slice(&s_savestate);
-    int achievement = Lufia2SavestateMenuAchievement();
+    nine_slice(&s_menu);
     if (achievement >= 0) {
         achievement_panel(achievement);
         return true;
@@ -817,13 +818,13 @@ static bool savestate_panel(int max_width) {
     char heading[40];
     snprintf(heading, sizeof(heading), "SAVE STATES  FILE %d",
              Lufia2SavestateMenuGameSlot() + 1);
-    text(&s_savestate, SSM_PAD + 4, SSM_PAD, heading, s_theme.text);
+    text(&s_menu, SSM_PAD + 4, SSM_PAD, heading, s_theme.text);
 
     const char *status = Lufia2SavestateMenuStatus();
     if (status && status[0] &&
         text_width(status) <=
             panel_w - SSM_PAD * 2 - 8 - text_width(heading) - 8)
-        text(&s_savestate, panel_w - SSM_PAD - 4 - text_width(status),
+        text(&s_menu, panel_w - SSM_PAD - 4 - text_width(status),
              SSM_PAD, status, s_theme.accent);
 
     int selected = Lufia2SavestateMenuSelected();
@@ -832,24 +833,20 @@ static bool savestate_panel(int max_width) {
     for (int i = 0; i < SSM_ROWS; i++) {
         int index = first + i;
         int row_y = SSM_PAD + SSM_HEADER_H + i * (SSM_ROW_H + SSM_ROW_GAP);
-        slot_row(&s_savestate, SSM_PAD, row_y, row_w, index,
+        slot_row(&s_menu, SSM_PAD, row_y, row_w, index,
                  index == selected);
         if (i + 1 < SSM_ROWS)
-            rect(&s_savestate, SSM_PAD, row_y + SSM_ROW_H + 1, row_w, 1,
+            rect(&s_menu, SSM_PAD, row_y + SSM_ROW_H + 1, row_w, 1,
                  s_theme.track);
     }
 
     int footer_y = SSM_PAD + SSM_HEADER_H + rows_h + 8;
-    button(&s_savestate, SSM_PAD + 10, footer_y, 'A');
-    text(&s_savestate, SSM_PAD + 19, footer_y - 3, "LOAD", s_theme.text);
-    button(&s_savestate, SSM_PAD + 62, footer_y, 'X');
-    text(&s_savestate, SSM_PAD + 71, footer_y - 3, "SAVE", s_theme.text);
-    button(&s_savestate, SSM_PAD + 114, footer_y, 'B');
-    text(&s_savestate, SSM_PAD + 123, footer_y - 3, "BACK", s_theme.text);
-    if (Lufia2AchievementsCount()) {
-        button(&s_savestate, SSM_PAD + 166, footer_y, 'Y');
-        text(&s_savestate, SSM_PAD + 175, footer_y - 3, "RA", s_theme.accent);
-    }
+    button(&s_menu, SSM_PAD + 10, footer_y, 'A');
+    text(&s_menu, SSM_PAD + 19, footer_y - 3, "LOAD", s_theme.text);
+    button(&s_menu, SSM_PAD + 62, footer_y, 'X');
+    text(&s_menu, SSM_PAD + 71, footer_y - 3, "SAVE", s_theme.text);
+    button(&s_menu, SSM_PAD + 114, footer_y, 'B');
+    text(&s_menu, SSM_PAD + 123, footer_y - 3, "BACK", s_theme.text);
     return true;
 }
 
@@ -938,12 +935,13 @@ const SnesRecompOverlayFrame *Lufia2OverlayUiBuild(
     int bottom = margin;
     int fps_right_margin = margin;
 
-    if (savestate_panel(dw)) {
-        float scale = match_game ? 1.0f : fit(preferred, &s_savestate, aw, ah);
+    const bool menu_open = menu_panel(dw);
+    if (menu_open) {
+        float scale = match_game ? 1.0f : fit(preferred, &s_menu, aw, ah);
         if (scale > 0.0f) {
-            int w = scaled(s_savestate.width, scale);
-            int h = scaled(s_savestate.height, scale);
-            layer(&s_savestate, (dw - w) / 2, (dh - h) / 2, scale);
+            int w = scaled(s_menu.width, scale);
+            int h = scaled(s_menu.height, scale);
+            layer(&s_menu, (dw - w) / 2, (dh - h) / 2, scale);
         }
     }
 
@@ -971,7 +969,7 @@ const SnesRecompOverlayFrame *Lufia2OverlayUiBuild(
         s_toast_text[0] = 0;
     }
     unsigned challenges = Lufia2AchievementsChallenges();
-    if (challenges && !Lufia2SavestateMenuIsOpen() && !include_rewind) {
+    if (challenges && !menu_open && !include_rewind) {
         char label[32];
         snprintf(label, sizeof(label), "RA  %u ACTIVE", challenges);
         if (compact_text_panel(&s_challenge, label, s_theme.accent))
@@ -1018,11 +1016,11 @@ const SnesRecompOverlayFrame *Lufia2OverlayUiBuild(
 void Lufia2OverlayUiShutdown(void) {
     free(s_rewind.pixels); free(s_fps.pixels);
     free(s_toast.pixels); free(s_volume.pixels);
-    free(s_savestate.pixels);
+    free(s_menu.pixels);
     free(s_challenge.pixels); free(s_unlock.pixels);
     s_rewind = (UiImage){0}; s_fps = (UiImage){0};
     s_toast = (UiImage){0}; s_volume = (UiImage){0};
-    s_savestate = (UiImage){0};
+    s_menu = (UiImage){0};
     s_challenge = (UiImage){0}; s_unlock = (UiImage){0};
     free(s_asset_panel_pixels);
     s_asset_panel_pixels = NULL;

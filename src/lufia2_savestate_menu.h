@@ -36,7 +36,7 @@ void Lufia2SavestateMenuClose(void);
 /* Edge on Select + R, so either button may be held first. */
 bool Lufia2SavestateMenuGesturePressed(uint32_t inputs);
 
-void Lufia2SavestateMenuPollNav(uint32_t inputs, uint32_t ticks_ms);
+void Lufia2SavestateMenuPollNav(uint32_t inputs, int move);
 void Lufia2SavestateMenuHandleKey(int key, int repeat);
 
 /* Composed game pixels; ignored while the menu is open. */
@@ -44,7 +44,6 @@ void Lufia2SavestateMenuNoteFrame(
     const uint32_t *pixels, int width, int height);
 
 int Lufia2SavestateMenuSelected(void);
-int Lufia2SavestateMenuAchievement(void);
 const Lufia2SavestateSlot *Lufia2SavestateMenuSlot(int index);
 const char *Lufia2SavestateMenuStatus(void);
 

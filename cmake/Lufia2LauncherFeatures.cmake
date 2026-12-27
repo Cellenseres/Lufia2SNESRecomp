@@ -130,16 +130,24 @@ function(lufia2_target_launcher_features target)
         message(FATAL_ERROR "The pinned recomp-ui artwork context changed")
     endif()
     string(REPLACE "${_reserve}" "${_reserve}\n        reserve += px(46.0f);" _source "${_source}")
+    set(_capture "            if (try_capture(m, ev)) continue;")
+    string(FIND "${_source}" "${_capture}" _pos)
+    if(_pos EQUAL -1)
+        message(FATAL_ERROR "The pinned recomp-ui input capture context changed")
+    endif()
+    string(REPLACE "${_capture}"
+        "            if (Lufia2AchievementCaptureKey(&ev)) continue;\n${_capture}"
+        _source "${_source}")
     set(_reset "            launcher_model_restore_defaults(m);")
     string(FIND "${_source}" "${_reset}" _pos)
     if(_pos EQUAL -1)
         message(FATAL_ERROR "The pinned recomp-ui Defaults context changed")
     endif()
     string(REPLACE "${_reset}"
-        "${_reset}\n            Lufia2SoundMenuSetFixEnabled(true);\n            Lufia2LanguageSelect(\"\");\n            Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);\n            Lufia2FrueSelect(Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY, LUFIA2_FRUE_82) ? LUFIA2_FRUE_82 : LUFIA2_FRUE_81);\n            Lufia2FrueSetEnabled(false);\n            Lufia2FoomySetEnabled(false);\n            Lufia2UnlockSetSoundEnabled(true);"
+        "${_reset}\n            Lufia2SoundMenuSetFixEnabled(true);\n            Lufia2LanguageSelect(\"\");\n            Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);\n            Lufia2FrueSelect(Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY, LUFIA2_FRUE_82) ? LUFIA2_FRUE_82 : LUFIA2_FRUE_81);\n            Lufia2FrueSetEnabled(false);\n            Lufia2FoomySetEnabled(false);\n            Lufia2UnlockSetSoundEnabled(true);\n            Lufia2AchievementSetKey(nullptr);"
         _source "${_source}")
     file(WRITE "${_overlay}"
-        "#include \"patches/lufia2_sound_menu.h\"\n#include \"src/lufia2_game_data.h\"\n#include \"src/achievements/client.h\"\n#include \"src/achievements/unlock.h\"\n${_source}")
+        "#include \"patches/lufia2_sound_menu.h\"\n#include \"src/lufia2_game_data.h\"\n#include \"src/achievements/client.h\"\n#include \"src/achievements/menu.h\"\n#include \"src/achievements/unlock.h\"\n${_source}")
     lufia2_target_game_data(${target})
     lufia2_target_achievements(${target})
 endfunction()
