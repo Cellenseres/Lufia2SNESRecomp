@@ -10,6 +10,7 @@ function(lufia2_add_japanese_program target sources_var)
             "${Python3_EXECUTABLE}" "${_script}" "${_image}" "${_output}"
         DEPENDS "${_script}" "${CMAKE_SOURCE_DIR}/scripts/native_continuations.py"
             "${CMAKE_SOURCE_DIR}/scripts/cfg65816.py" "${CMAKE_SOURCE_DIR}/scripts/port_routines.py"
+            "${CMAKE_SOURCE_DIR}/scripts/frue_routines.py"
             "${_image}"
         COMMENT "Generating the native Japanese program"
         VERBATIM)

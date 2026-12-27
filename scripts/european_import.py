@@ -303,12 +303,12 @@ def convert_credits(image, rom):
     image.write(offset(CREDITS), names)
 
 
-def room_scripts(data):
+def room_scripts(data, first=ROOM_SCRIPTS):
     """Start and end of the script of every room."""
-    table = offset(ROOM_SCRIPTS)
+    table = offset(first)
     distances = [int.from_bytes(data[table + 3 * i:table + 3 * i + 3], "little")
                  for i in range(SCENE_COUNT)]
-    starts = [None if distance == 0xFFFFFF else offset(ROOM_SCRIPTS + distance)
+    starts = [None if distance == 0xFFFFFF else offset(first + distance)
               for distance in distances]
     known = sorted({start for start in starts if start is not None})
     ends = dict(zip(known, known[1:] + [known[-1] + LAST_ROOM_SCRIPT_SIZE]))

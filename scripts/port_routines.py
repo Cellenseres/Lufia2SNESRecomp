@@ -11,6 +11,7 @@ from cfg65816 import OPCODES, OPERAND_LEN, LoRom
 
 RELATIVE = "rel"
 IMMEDIATE = ("imm_m", "imm_x")
+RELEASES = ("usa", "japan")
 
 
 class Routine(NamedTuple):
@@ -18,6 +19,7 @@ class Routine(NamedTuple):
     site: int
     # (instruction, addressing mode, operand[, width]) or a label.
     code: tuple
+    releases: tuple = RELEASES
 
 
 PORT_ROUTINES = (
@@ -76,6 +78,15 @@ def _length(line):
     return 1 + (line[3] if mode in IMMEDIATE else OPERAND_LEN[mode])
 
 
+def _operand(value, address):
+    """Banks from C0 on only hold data of the port, at the same place for all."""
+    if value >= 0xc00000:
+        return value
+    if value >> 17 == 0x3f:
+        return 0x7e0000 + address(value & 0x1ffff)
+    return address(value)
+
+
 def assemble(routine, start, address):
     opcodes = {form: opcode for opcode, form in enumerate(OPCODES)}
     labels, pc = {}, start
@@ -93,7 +104,7 @@ def assemble(routine, start, address):
         if mode == RELATIVE:
             operand = labels[operand] - pc - length
         elif mode in ("abs", "long"):
-            operand = address(operand)
+            operand = _operand(operand, address)
             if mode == "abs" and operand >> 16 not in (0, start >> 16):
                 raise ValueError(f"{name} at {routine.site:06x} leaves its bank")
         size = length - 1
@@ -103,21 +114,27 @@ def assemble(routine, start, address):
     return bytes(result)
 
 
-def place(rom, executed, address):
-    """Put every routine into its bank and return (site, start) pairs."""
-    placed, free = [], {}
-    for routine in PORT_ROUTINES:
-        site = address(routine.site)
-        bank = site & 0xff0000
-        if bank not in free:
-            ends = sorted({pc for pc in executed if pc & 0xff0000 == bank})
-            free[bank] = max(zip(ends, ends[1:]), key=lambda gap: gap[1] - gap[0])
-        # Leaves room for the operands of the instruction in front of the gap.
-        start = free[bank][0] + 8
-        code = assemble(routine, start, address)
-        if start + len(code) + 8 > free[bank][1]:
-            raise ValueError(f"No room for the port routine at {site:06x}")
-        rom.placed.update((start + index, value) for index, value in enumerate(code))
-        free[bank] = start + len(code), free[bank][1]
-        placed.append((site, start))
-    return placed
+def place(rom, executed, program, groups):
+    """Put every routine into its bank and return (site, start) pairs per group."""
+    result, free = [], {}
+    for routines in groups:
+        placed = []
+        for routine in routines:
+            if program.name not in routine.releases:
+                continue
+            site = program.address(routine.site)
+            bank = site & 0xff0000
+            if bank not in free:
+                ends = sorted({pc for pc in executed if pc & 0xff0000 == bank})
+                # Leaves room for the operands of the instruction in front of a gap.
+                free[bank] = [[start + 8, end - 8] for start, end in zip(ends, ends[1:])]
+            gap = max(free[bank], key=lambda gap: gap[1] - gap[0])
+            start = gap[0]
+            code = assemble(routine, start, program.address)
+            gap[0] += len(code)
+            if gap[0] > gap[1]:
+                raise ValueError(f"No room for the port routine at {site:06x}")
+            rom.placed.update((start + index, value) for index, value in enumerate(code))
+            placed.append((site, start))
+        result.append(placed)
+    return result

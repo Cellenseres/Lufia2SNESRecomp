@@ -39,6 +39,9 @@ typedef struct NativeProgram {
     /* The place in the game and the routine that replaces it. */
     const NativeCall *port_routines;
     size_t port_routine_count;
+    /* The same for the changes of Frue Lufia. */
+    const NativeCall *frue_routines;
+    size_t frue_routine_count;
 } NativeProgram;
 
 extern const NativeProgram lufia2_usa_program;

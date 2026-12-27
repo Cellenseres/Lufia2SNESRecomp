@@ -9,7 +9,8 @@ import re
 from typing import NamedTuple
 
 from cfg65816 import CONDITIONAL, IMM_M, IMM_X, OPCODES, OPERAND_LEN
-from port_routines import PortRom, place
+from frue_routines import FRUE_ROUTINES
+from port_routines import PORT_ROUTINES, PortRom, place
 
 MODES = ((0, 0), (0, 1), (1, 0), (1, 1))
 INLINE_TABLE_CALL = 0x828028
@@ -75,7 +76,7 @@ class Code:
         self.states = set()
         self.indirect = set()
         self.pushed = set()
-        self.routines = []
+        self.routines = [[], []]
 
     def word(self, pc):
         low = self.rom.byte(pc)
@@ -183,8 +184,9 @@ class Code:
             entries -= known
 
     def add_port_routines(self):
-        self.routines = place(self.rom, {pc for pc, _, _ in self.states}, self.program.address)
-        self.entries = {start for _, start in self.routines}
+        self.routines = place(self.rom, {pc for pc, _, _ in self.states}, self.program,
+                              (PORT_ROUTINES, FRUE_ROUTINES))
+        self.entries = {start for group in self.routines for _, start in group}
         self.explore()
 
 
@@ -416,9 +418,10 @@ class Emitter:
             lines += ["static const NativeRamRange kRamAddresses[] = {"]
             lines += [f"    {{0x{first:05x}u, 0x{last:05x}u, {shift}}},"
                       for first, last, shift in program.ram_addresses] + ["};", ""]
-        lines += ["static const NativeCall kPortRoutines[] = {"]
-        lines += [f"    {{0x{site:06x}u, 0x{start:06x}u}}," for site, start in self.code.routines]
-        return lines + ["};", ""]
+        for name, routines in zip(("kPortRoutines", "kFrueRoutines"), self.code.routines):
+            lines += [f"static const NativeCall {name}[] = {{"]
+            lines += [f"    {{0x{site:06x}u, 0x{start:06x}u}}," for site, start in routines] + ["};", ""]
+        return lines
 
     def program_table(self):
         program = self.code.program
@@ -431,7 +434,7 @@ class Emitter:
                 *pointer("kRanges", True), "    kDispatch,", f"    {{{banks}}},", *pointer("kCalls", True),
                 *pointer("kCodeAddresses", program.code_addresses),
                 *pointer("kRamAddresses", program.ram_addresses),
-                *pointer("kPortRoutines", True), "};", ""]
+                *pointer("kPortRoutines", True), *pointer("kFrueRoutines", True), "};", ""]
 
     def generate(self):
         regions = list(self.regions())

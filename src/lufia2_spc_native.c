@@ -31,6 +31,8 @@ enum {
 
 /* FNV-1a over the uploaded driver code and data ($90:C000 image). */
 #define DRIVER_SIGNATURE 0x86d4aea6972c9d3aull
+/* Frue Lufia points five entries of the effect tables to other effects. */
+#define FRUE_DRIVER_SIGNATURE 0xee2ddc21c284addaull
 
 /* Hardware access the original makes later. */
 typedef enum AccessKind {
@@ -186,7 +188,7 @@ static bool DriverUploaded(const Apu *apu) {
     uint64_t hash = Fnv(&apu->ram[DRIVER_CODE], DRIVER_CODE_END - DRIVER_CODE,
                         0xcbf29ce484222325ull);
     hash = Fnv(&apu->ram[DRIVER_DATA], DRIVER_DATA_END - DRIVER_DATA, hash);
-    return hash == DRIVER_SIGNATURE;
+    return hash == DRIVER_SIGNATURE || hash == FRUE_DRIVER_SIGNATURE;
 }
 
 static void RunDriver(Apu *apu) {

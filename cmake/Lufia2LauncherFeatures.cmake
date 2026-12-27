@@ -27,6 +27,29 @@ function(lufia2_target_launcher_features target)
             }
             ImGui::EndCombo();
         }
+        static bool frue_rejected = false;
+        const bool frue_available = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY);
+        bool frue = Lufia2FrueEnabled() && frue_available;
+        if (ImGui::Checkbox("Frue Lufia Experience", &frue)) {
+            Lufia2FrueSetEnabled(frue);
+            if (frue && !frue_available) {
+                Lufia2FrueSetEnabled(false);
+                ui_pick_file(m, "Select Frue Lufia 8.2", {"*.zip", "*.ips"},
+                             "Frue Lufia 8.2 (ZIP or IPS)", [](const char *path) {
+                    if (!path)
+                        return;
+                    frue_rejected = !Lufia2FrueImport(LUFIA2_GAME_DATA_DIRECTORY, path);
+                    Lufia2FrueSetEnabled(!frue_rejected);
+                });
+            }
+        }
+        ImGui::TextWrapped(
+            "Balance changes and fixes of the Frue Lufia 8.2 patch by Artemis. "
+            "English also gets its new translation.");
+        if (frue_rejected)
+            ImGui::TextWrapped("This file is not Frue Lufia 8.2.");
+        else if (!frue_available)
+            ImGui::TextWrapped("Asks once for the patch, as ZIP or IPS file.");
     }
     end_panel();
     ImGui::Spacing();
@@ -43,7 +66,7 @@ function(lufia2_target_launcher_features target)
         message(FATAL_ERROR "The pinned recomp-ui Defaults context changed")
     endif()
     string(REPLACE "${_reset}"
-        "${_reset}\n            Lufia2SoundMenuSetFixEnabled(true);\n            Lufia2LanguageSelect(\"\");\n            Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);"
+        "${_reset}\n            Lufia2SoundMenuSetFixEnabled(true);\n            Lufia2LanguageSelect(\"\");\n            Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);\n            Lufia2FrueSetEnabled(false);"
         _source "${_source}")
     file(WRITE "${_overlay}"
         "#include \"patches/lufia2_sound_menu.h\"\n#include \"src/lufia2_game_data.h\"\n${_source}")

@@ -1,5 +1,7 @@
 #include "port_routines.h"
 
+#include <stdbool.h>
+
 #include "lufia2_program.h"
 #include "native_program.h"
 #include "snes/interp_bridge.h"
@@ -86,12 +88,27 @@ static void CorrectMapCells(CpuState *cpu, uint32_t pc) {
     }
 }
 
+static bool EnterRoutineAt(const NativeCall *routines, size_t count, uint32_t pc) {
+    for (size_t i = 0; i < count; ++i)
+        if (routines[i].site == pc) {
+            interp_bridge_pre_opcode_redirect(routines[i].target);
+            return true;
+        }
+    return false;
+}
+
 static void EnterPortRoutine(CpuState *cpu, uint32_t pc) {
     (void)cpu;
     const NativeProgram *program = lufia2_native_program;
-    for (size_t i = 0; i < program->port_routine_count; ++i)
-        if (program->port_routines[i].site == (pc | 0x800000u))
-            interp_bridge_pre_opcode_redirect(program->port_routines[i].target);
+    pc |= 0x800000u;
+    if (!EnterRoutineAt(program->port_routines, program->port_routine_count, pc))
+        EnterRoutineAt(program->frue_routines, program->frue_routine_count, pc);
+}
+
+void Lufia2FrueRoutinesInstall(void) {
+    const NativeProgram *program = lufia2_native_program;
+    for (size_t i = 0; i < program->frue_routine_count; ++i)
+        interp_bridge_set_pre_opcode_hook(program->frue_routines[i].site, EnterPortRoutine);
 }
 
 void Lufia2PortRoutinesInstall(uint8_t *rom, size_t size) {

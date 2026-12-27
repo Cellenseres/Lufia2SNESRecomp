@@ -14,6 +14,19 @@ Most settings are in the launcher. These are easier to change in `config.ini`:
 `OutputMethod` picks the renderer: `SDL`, `SDL-Software`, `OpenGL` or `Vulkan`.
 If one can't start, the game falls back to the next simpler one.
 
+## Frue Lufia Experience
+
+Adds the changes of [Frue Lufia 8.2](https://www.romhacking.net/) by Artemis:
+balance, equipment effects, more variety in the Ancient Cave and several fixes.
+English also gets the new translation, the other languages keep their text.
+
+Turn it on in the launcher and choose the downloaded ZIP or IPS file. This is
+needed once, for all languages. The patch is not part of this project.
+
+- Existing saves keep working.
+- The quick action on L is off, as in Frue Lufia.
+- The MSU-1 variant and "The Wrath of Foomy" are not supported.
+
 ## Build options
 
 Pass these to CMake as `-D<option>=ON` or `OFF`:

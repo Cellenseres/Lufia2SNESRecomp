@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <SDL3/SDL.h>
+
 #include "common/crc32.h"
 #include "common/ips_patch.h"
 
@@ -20,6 +22,7 @@ enum {
     TYPE_TEXT = 1,
     TYPE_COUNT = LUFIA2_GAME_DATA_FILE_COUNT + 1,
     TYPE_JAPANESE = TYPE_COUNT,
+    TYPE_OVERLAY,
     FORMAT_VERSION = 1,
     HEADER_SIZE = 20,
     RANGE_SIZE = 8,
@@ -27,7 +30,18 @@ enum {
     LANGUAGE_LIMIT = 16,
     LANGUAGE_NAME_CAPACITY = 24,
     REPORT_LIMIT = 32,
+    COPIER_HEADER = 512,
+    ZIP_ENTRY_SIZE = 46,
+    ZIP_LOCAL_SIZE = 30,
+    INFLATE_MARGIN = 8,
+    ZIP_DEFLATED = 8,
 };
+
+/* The overlay range is a place in the image under it. */
+#define RANGE_COPY 0x80000000u
+#define FRUE_CRC 0x7dd0fe18u
+#define FRUE_HEADERED_CRC 0xa8f36847u
+#define FRUE_SIZE 695093u
 
 #include "lufia2_import_patches.h"
 #include "lufia2_game_data_layout.h"
@@ -36,6 +50,7 @@ static const char *const kFileNames[TYPE_COUNT] = {
     NULL, "text.dat", "font.dat", "graphics.dat", "music.dat", "maps.dat", "tables.dat",
 };
 static const char kJapanese[] = "ja";
+static const char kFrueFile[] = "frue-lufia.ips";
 static const char kMagic[4] = {'L', '2', 'G', 'D'};
 
 typedef struct DataFile {
@@ -57,6 +72,15 @@ static uint32_t s_image_size;
 static char s_languages[LANGUAGE_LIMIT][LANGUAGE_NAME_CAPACITY];
 static int s_language_count;
 static char s_selected[LANGUAGE_NAME_CAPACITY];
+static bool s_frue_enabled;
+
+/* From the stb_image of the platform. */
+extern int stbi_zlib_decode_noheader_buffer(char *output, int capacity,
+                                            const char *input, int size);
+
+static unsigned Read16(const uint8_t *p) {
+    return p[0] | (unsigned)p[1] << 8;
+}
 
 static uint32_t Read32(const uint8_t *p) {
     return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
@@ -197,11 +221,14 @@ static bool ParseDataFile(DataFile *file, size_t size) {
     file->payload_size = size - HEADER_SIZE - (size_t)file->range_count * RANGE_SIZE;
     for (uint32_t i = 0; i < file->range_count; ++i) {
         const uint32_t offset = Read32(file->ranges + i * RANGE_SIZE);
-        const uint32_t length = Read32(file->ranges + i * RANGE_SIZE + 4);
+        const uint32_t code = Read32(file->ranges + i * RANGE_SIZE + 4);
+        const bool copy = file->type == TYPE_OVERLAY && (code & RANGE_COPY);
+        const uint32_t length = copy ? code & ~RANGE_COPY : code;
+        const uint32_t stored = copy ? 4u : length;
         if (offset > file->image_size || length > file->image_size - offset ||
-            length > file->payload_size - total)
+            stored > file->payload_size - total)
             return false;
-        total += length;
+        total += stored;
     }
     return total == file->payload_size;
 }
@@ -218,6 +245,11 @@ static bool OpenDataFile(const char *path, DataFile *file) {
     return false;
 }
 
+static void MarkPresent(uint32_t offset, uint32_t length) {
+    for (uint32_t at = offset; at < offset + length; ++at)
+        s_present[at >> 3] |= (uint8_t)(1u << (at & 7u));
+}
+
 static void PutDataFile(const DataFile *file, uint8_t *image) {
     const uint8_t *body = file->payload;
 
@@ -225,8 +257,7 @@ static void PutDataFile(const DataFile *file, uint8_t *image) {
         const uint32_t offset = Read32(file->ranges + i * RANGE_SIZE);
         const uint32_t length = Read32(file->ranges + i * RANGE_SIZE + 4);
         memcpy(image + offset, body, length);
-        for (uint32_t at = offset; at < offset + length; ++at)
-            s_present[at >> 3] |= (uint8_t)(1u << (at & 7u));
+        MarkPresent(offset, length);
         body += length;
     }
 }
@@ -404,6 +435,163 @@ bool Lufia2GameDataApplyLanguage(const char *path, uint8_t **image, uint32_t *si
     PutDataFile(&file, *image);
     free(file.bytes);
     return true;
+}
+
+/* A patch for a ROM with a copier header counts from that header. */
+static bool RemoveCopierHeader(uint8_t *patch, size_t size) {
+    size_t at = 5;
+
+    while (at + 5 <= size && memcmp(patch + at, "EOF", 3) != 0) {
+        const uint32_t offset =
+            (uint32_t)patch[at] << 16 | (uint32_t)patch[at + 1] << 8 | patch[at + 2];
+        const unsigned length = (unsigned)patch[at + 3] << 8 | patch[at + 4];
+        if (offset < COPIER_HEADER)
+            return false;
+        patch[at] = (uint8_t)((offset - COPIER_HEADER) >> 16);
+        patch[at + 1] = (uint8_t)((offset - COPIER_HEADER) >> 8);
+        at += 5u + (length ? length : 3u);
+    }
+    return true;
+}
+
+static bool KeepFrue(const char *directory, uint8_t *patch, size_t size) {
+    char path[1024];
+    uint32_t crc = recompui_crc32_compute(patch, size);
+
+    if (crc == FRUE_HEADERED_CRC && RemoveCopierHeader(patch, size))
+        crc = recompui_crc32_compute(patch, size);
+    return crc == FRUE_CRC && MakeDirectory(directory) &&
+           FilePath(path, sizeof path, directory, kFrueFile) && WriteWholeFile(path, patch, size);
+}
+
+/* Finds the patch in a ZIP file by its checksum. */
+static uint8_t *UnpackFrue(const uint8_t *zip, size_t size) {
+    for (size_t at = 0; at + ZIP_ENTRY_SIZE <= size; ++at) {
+        const uint8_t *entry = zip + at;
+        if (memcmp(entry, "PK\1\2", 4) != 0 || Read32(entry + 24) != FRUE_SIZE ||
+            (Read32(entry + 16) != FRUE_CRC && Read32(entry + 16) != FRUE_HEADERED_CRC))
+            continue;
+        const unsigned method = Read16(entry + 10);
+        const size_t packed = Read32(entry + 20), local = Read32(entry + 42);
+        if (local > size || size - local < ZIP_LOCAL_SIZE)
+            return NULL;
+        const size_t start =
+            local + ZIP_LOCAL_SIZE + Read16(zip + local + 26) + Read16(zip + local + 28);
+        if (start > size || packed > size - start)
+            return NULL;
+        uint8_t *patch = (uint8_t *)malloc(FRUE_SIZE);
+        if (!patch)
+            return NULL;
+        if (method == 0 && packed == FRUE_SIZE) {
+            memcpy(patch, zip + start, packed);
+            return patch;
+        }
+        /* The decoder gives up on a last code that ends with its input. The ZIP
+         * directory always follows, so let it read a few bytes further. */
+        if (method == ZIP_DEFLATED && size - start - packed >= INFLATE_MARGIN &&
+            stbi_zlib_decode_noheader_buffer((char *)patch, (int)FRUE_SIZE,
+                                             (const char *)zip + start,
+                                             (int)(packed + INFLATE_MARGIN)) == (int)FRUE_SIZE)
+            return patch;
+        free(patch);
+        return NULL;
+    }
+    return NULL;
+}
+
+bool Lufia2FrueImport(const char *directory, const char *path) {
+    size_t size = 0;
+    uint8_t *file = (uint8_t *)SDL_LoadFile(path, &size);
+    bool ok = false;
+
+    if (file && size == FRUE_SIZE) {
+        ok = KeepFrue(directory, file, size);
+    } else if (file) {
+        uint8_t *patch = UnpackFrue(file, size);
+        ok = patch && KeepFrue(directory, patch, FRUE_SIZE);
+        free(patch);
+    }
+    SDL_free(file);
+    return ok;
+}
+
+bool Lufia2FrueAvailable(const char *directory) {
+    char path[1024];
+    SDL_PathInfo info;
+
+    return FilePath(path, sizeof path, directory, kFrueFile) && SDL_GetPathInfo(path, &info) &&
+           info.size == FRUE_SIZE;
+}
+
+bool Lufia2FrueEnabled(void) {
+    return s_frue_enabled;
+}
+
+void Lufia2FrueSetEnabled(bool enabled) {
+    s_frue_enabled = enabled;
+}
+
+static bool PutOverlay(const DataFile *file, uint8_t **image, uint32_t *size) {
+    const uint8_t *body = file->payload;
+    uint8_t *result = (uint8_t *)malloc(file->image_size);
+
+    if (!result || file->image_size < *size) {
+        free(result);
+        return false;
+    }
+    memcpy(result, *image, *size);
+    memset(result + *size, LUFIA2_GAME_DATA_GAP, file->image_size - *size);
+    for (uint32_t i = 0; i < file->range_count; ++i) {
+        const uint32_t offset = Read32(file->ranges + i * RANGE_SIZE);
+        const uint32_t code = Read32(file->ranges + i * RANGE_SIZE + 4);
+        const uint32_t length = code & ~RANGE_COPY;
+        if (code & RANGE_COPY) {
+            const uint32_t source = Read32(body);
+            if (source > *size || length > *size - source) {
+                free(result);
+                return false;
+            }
+            memcpy(result + offset, *image + source, length);
+            body += 4;
+        } else {
+            memcpy(result + offset, body, length);
+            body += length;
+        }
+    }
+    for (uint32_t i = 0; i < file->range_count; ++i)
+        MarkPresent(Read32(file->ranges + i * RANGE_SIZE),
+                    Read32(file->ranges + i * RANGE_SIZE + 4) & ~RANGE_COPY);
+    free(*image);
+    *image = result;
+    *size = file->image_size;
+    s_image_size = file->image_size;
+    return true;
+}
+
+bool Lufia2GameDataApplyFrue(const char *directory, uint8_t **image, uint32_t *size) {
+    const uint8_t *recipe = kLufia2FrueEurope;
+    size_t recipe_size = sizeof kLufia2FrueEurope, patch_size = 0, overlay_size = 0;
+    char path[1024];
+    DataFile overlay = {0};
+    uint8_t *patch;
+    bool ok;
+
+    if (Lufia2LanguageIsJapanese()) {
+        recipe = kLufia2FrueJapan;
+        recipe_size = sizeof kLufia2FrueJapan;
+    } else if (!s_selected[0]) {
+        recipe = kLufia2FrueEnglish;
+        recipe_size = sizeof kLufia2FrueEnglish;
+    }
+    patch = FilePath(path, sizeof path, directory, kFrueFile)
+        ? ReadWholeFile(path, &patch_size) : NULL;
+    ok = patch && bps_apply(patch, patch_size, recipe, recipe_size,
+                            &overlay.bytes, &overlay_size) &&
+         ParseDataFile(&overlay, overlay_size) && overlay.type == TYPE_OVERLAY &&
+         PutOverlay(&overlay, image, size);
+    free(overlay.bytes);
+    free(patch);
+    return ok;
 }
 
 void Lufia2GameDataCheckRead(const uint8_t *rom, const uint8_t *byte, uint32_t address) {

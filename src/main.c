@@ -923,6 +923,8 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
         Lufia2LanguageSelect(language);
         Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);
     }
+    Lufia2FrueSetEnabled(ReadIniBool(
+        "config.ini", "Lufia2Features", "FrueLufia", false));
     {
         char visibility[32];
         Lufia2MapWidescreenCheckVisibilityConfig(
@@ -1050,6 +1052,8 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
             Lufia2SoundMenuFixEnabled() ? 1 : 0);
         PersistText("Lufia2Features", "Language",
             Lufia2LanguageSelected());
+        PersistInt("Lufia2Features", "FrueLufia",
+            Lufia2FrueEnabled() ? 1 : 0);
     }
 
     if (action == RECOMP_LAUNCHER_RESULT_UNAVAILABLE) {
@@ -3197,6 +3201,11 @@ int main(int argc, char **argv) {
             !Lufia2LanguageAvailable(""))
             return 1;
     }
+    const bool frue = Lufia2FrueEnabled() &&
+        Lufia2GameDataApplyFrue(LUFIA2_GAME_DATA_DIRECTORY, &rom_data, &rom_size);
+    if (Lufia2FrueEnabled() && !frue)
+        fprintf(stderr, "[frue-lufia] choose the patch file in the launcher first; "
+                        "the game runs without it\n");
 
     {
         Lufia2UiPanelAsset rom_panel = {0};
@@ -3286,6 +3295,8 @@ int main(int argc, char **argv) {
     Lufia2CaveEggsInstall();
     Lufia2CaveStairsInstall();
     Lufia2PortRoutinesInstall(rom_data, rom_size);
+    if (frue)
+        Lufia2FrueRoutinesInstall();
 
     Snes *snes = SnesInit(rom_data, (int)rom_size);
     if (!snes) {

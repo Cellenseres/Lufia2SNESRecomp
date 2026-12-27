@@ -1352,6 +1352,7 @@ const NmiClockHost lufia2_nmi_clock_host = {
                             ${_continuation_bridges}
                         DEPENDS "${_continuation_script}" "${CMAKE_SOURCE_DIR}/scripts/cfg65816.py"
                             "${CMAKE_SOURCE_DIR}/scripts/decomp_manifest.py" "${CMAKE_SOURCE_DIR}/scripts/port_routines.py"
+                            "${CMAKE_SOURCE_DIR}/scripts/frue_routines.py"
                             "${_aot_call_manifest}" "${LUFIA2_ROM}" "${_continuation_functions}" ${_continuation_inputs}
                         COMMENT "Generating native Lufia II continuations"
                         VERBATIM)

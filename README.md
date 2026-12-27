@@ -52,6 +52,7 @@ copy `saves` and `gamedata` over.
 - MSU-1 audio, see [msu/README.md](msu/README.md)
 - Switchable text language and custom translations, see
   [TRANSLATIONS.md](scripts/TRANSLATIONS.md)
+- Optional Frue Lufia Experience, see [SETTINGS.md](docs/SETTINGS.md)
 
 ## Controls
 
