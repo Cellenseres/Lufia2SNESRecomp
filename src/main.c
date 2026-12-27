@@ -1556,7 +1556,7 @@ static bool InitVideo(void) {
     return true;
 }
 
-static bool InitAudio(void) {
+static bool InitAudio(const uint8_t *image, size_t size) {
     if (!g_config.enable_audio)
         return true;
 
@@ -1589,7 +1589,9 @@ static bool InitAudio(void) {
     have = want;
     SDL_GetAudioStreamFormat(s_audio_stream, &have, NULL);
     RtlSetAudioOutputRate(have.freq);
-    Lufia2UnlockSoundInit(have.freq);
+    if ((Lufia2AchievementsUser() || Lufia2AchievementsSigningIn()) &&
+        !Lufia2UnlockSoundInit(have.freq, image, size))
+        fprintf(stderr, "[audio] Could not load the achievement sound from game data.\n");
 
     if (!SDL_ResumeAudioStreamDevice(s_audio_stream)) {
         fprintf(stderr,
@@ -3384,7 +3386,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    if (!InitAudio()) {
+    if (!InitAudio(rom_data, rom_size)) {
         fprintf(stderr,
             "[audio] continuing without host playback; "
             "emulated APU still runs.\n");

@@ -1,8 +1,9 @@
 #include "unlock.h"
+#include "effect.h"
 
 #include <SDL3/SDL.h>
 
-enum { MAX_RATE = 48000, DURATION_MS = 900 };
+enum { MAX_RATE = 48000, DURATION_MS = 800 };
 static int16_t s_chime[MAX_RATE * DURATION_MS / 1000];
 static int s_length, s_position;
 static SDL_AtomicInt s_pending;
@@ -16,25 +17,32 @@ void Lufia2UnlockSetSoundEnabled(bool enabled) {
     s_enabled = enabled;
 }
 
-static float Bell(float t) {
-    if (t <= 0.0f)
-        return 0.0f;
-    const float phase = t * 2.0f * SDL_PI_F;
-    const float attack = SDL_min(t * 250.0f, 1.0f);
-    return attack * (SDL_sinf(phase * 1046.0f) * SDL_expf(-7.5f * t) +
-                     SDL_sinf(phase * 1569.0f) * SDL_expf(-10.0f * t) * 0.55f +
-                     SDL_sinf(phase * 2711.0f) * SDL_expf(-17.0f * t) * 0.32f);
-}
-
-void Lufia2UnlockSoundInit(int rate) {
-    s_length = rate > 0 && rate <= MAX_RATE ? rate * DURATION_MS / 1000 : 0;
-    s_position = s_length;
+bool Lufia2UnlockSoundInit(int rate, const uint8_t *image, size_t size) {
+    s_length = s_position = 0;
     SDL_SetAtomicInt(&s_pending, 0);
-    for (int i = 0; i < s_length; ++i) {
-        const float t = (float)i / rate;
-        const float shimmer = Bell(t - 0.025f) + 0.65f * Bell((t - 0.098f) * 1.502f);
-        s_chime[i] = (int16_t)(shimmer * 4100.0f * (1.0f - t / 0.9f));
+    if (!s_enabled)
+        return true;
+    if (rate <= 0 || rate > MAX_RATE)
+        return false;
+
+    int16_t mono[LUFIA2_EFFECT_FRAMES];
+    if (!Lufia2RenderUnlockEffect(image, size, mono))
+        return false;
+    const SDL_AudioSpec source = {SDL_AUDIO_S16, 1, LUFIA2_EFFECT_RATE};
+    const SDL_AudioSpec target = {SDL_AUDIO_S16, 1, rate};
+    Uint8 *converted = NULL;
+    int bytes = 0;
+    if (!SDL_ConvertAudioSamples(&source, (const Uint8 *)mono, sizeof(mono),
+                                 &target, &converted, &bytes))
+        return false;
+    const int lead = rate / 50;
+    if (bytes > 0 && (size_t)bytes <= sizeof(s_chime) - lead * sizeof(*s_chime)) {
+        SDL_memset(s_chime, 0, lead * sizeof(*s_chime));
+        SDL_memcpy(s_chime + lead, converted, bytes);
+        s_length = s_position = lead + bytes / (int)sizeof(*s_chime);
     }
+    SDL_free(converted);
+    return s_length > 0;
 }
 
 void Lufia2UnlockPlaySound(void) {
@@ -49,7 +57,7 @@ void Lufia2UnlockMix(int16_t *stereo, int frames) {
         s_position = 0;
     for (int i = 0; i < frames && s_position < s_length; ++i, ++s_position) {
         const float progress = (float)s_position / s_length;
-        const float duck = SDL_min(1.0f, SDL_min(progress * 36.0f, (1.0f - progress) * 1.5f));
+        const float duck = SDL_min(1.0f, SDL_min(progress * 40.0f, (1.0f - progress) * 1.6f));
         for (int channel = 0; channel < 2; ++channel) {
             const int sample = *stereo * (1.0f - 0.58f * duck) + s_chime[s_position];
             *stereo++ = (int16_t)SDL_clamp(sample, INT16_MIN, INT16_MAX);

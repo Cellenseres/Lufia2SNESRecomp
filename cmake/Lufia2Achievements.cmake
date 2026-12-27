@@ -81,9 +81,11 @@ function(lufia2_target_achievements target)
         src/achievements/credentials.c
         src/achievements/http.c
         src/achievements/unlock.c
-        src/achievements/sound.c)
+        src/achievements/sound.c
+        src/achievements/effect.c)
     target_include_directories(lufia2_achievements PRIVATE src "${SNESRECOMP_ROOT}/runner/src")
-    target_link_libraries(lufia2_achievements PRIVATE rcheevos CURL::libcurl SDL3::SDL3)
+    target_link_libraries(lufia2_achievements PRIVATE rcheevos CURL::libcurl SDL3::SDL3
+        Lufia2::Decomp snesrecomp::snes_dsp)
     target_sources(${target} PRIVATE src/achievements/settings.cpp)
     set_property(SOURCE src/lufia2_runtime.c APPEND PROPERTY COMPILE_DEFINITIONS LUFIA2_HAVE_ACHIEVEMENTS)
     target_link_libraries(${target} PRIVATE lufia2_achievements)

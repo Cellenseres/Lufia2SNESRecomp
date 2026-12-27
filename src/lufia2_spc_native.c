@@ -2,6 +2,7 @@
  * Busy time defers later hardware accesses; state lives here. */
 
 #include "lufia2_spc_native.h"
+#include "lufia2_spc_image.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -20,19 +21,10 @@ static bool s_transfer_vars_readonly;
 
 enum {
     DRIVER_ENTRY = 0x0300,
-    DRIVER_CODE = 0x0300,
-    DRIVER_CODE_END = 0x0603,
-    DRIVER_DATA = 0x09D2,
-    DRIVER_DATA_END = 0x43FA,
     STATE_MAGIC = 0x4453324Cu, /* "L2SD" */
     STATE_VERSION = 1,
     QUEUE_LIMIT = 8192,
 };
-
-/* FNV-1a over the uploaded driver code and data ($90:C000 image). */
-#define DRIVER_SIGNATURE 0x86d4aea6972c9d3aull
-/* Frue Lufia points five entries of the effect tables to other effects. */
-#define FRUE_DRIVER_SIGNATURE 0xee2ddc21c284addaull
 
 /* Hardware access the original makes later. */
 typedef enum AccessKind {
@@ -160,6 +152,9 @@ static uint8_t ReadTimer(void *context, unsigned timer) {
 /* Called by the checked consumer overlay, never by standalone decomp. */
 void Lufia2SpcHostAramAccess(const Lufia2SpcDriver *driver, uint16_t address,
                             uint32_t count, int writable) {
+    /* Offline effects use private ARAM and have no live APU transport. */
+    if (driver != &s_driver)
+        return;
     /* Kind 2 is a mutable SpcVariables borrow. Only the reviewed transfer
      * certificate narrows it; every explicit byte write remains writable. */
     if (writable == 2) writable = !s_transfer_vars_readonly;
@@ -178,17 +173,8 @@ static void Bind(Apu *apu) {
 
 /* ---- the APU program ---- */
 
-static uint64_t Fnv(const uint8_t *data, size_t size, uint64_t hash) {
-    for (size_t i = 0; i < size; ++i)
-        hash = (hash ^ data[i]) * 0x100000001b3ull;
-    return hash;
-}
-
 static bool DriverUploaded(const Apu *apu) {
-    uint64_t hash = Fnv(&apu->ram[DRIVER_CODE], DRIVER_CODE_END - DRIVER_CODE,
-                        0xcbf29ce484222325ull);
-    hash = Fnv(&apu->ram[DRIVER_DATA], DRIVER_DATA_END - DRIVER_DATA, hash);
-    return hash == DRIVER_SIGNATURE || hash == FRUE_DRIVER_SIGNATURE;
+    return Lufia2SpcImageSupported(apu->ram);
 }
 
 static void RunDriver(Apu *apu) {

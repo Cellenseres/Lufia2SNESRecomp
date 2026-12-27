@@ -1,13 +1,14 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-enum { LUFIA2_BADGE_SIZE = 32, LUFIA2_UNLOCK_MS = 5000 };
+enum { LUFIA2_BADGE_SIZE = 24, LUFIA2_UNLOCK_MS = 5000 };
 
 typedef struct {
     char title[128];
@@ -26,7 +27,7 @@ void Lufia2UnlockClear(void);
 
 bool Lufia2UnlockSoundEnabled(void);
 void Lufia2UnlockSetSoundEnabled(bool enabled);
-void Lufia2UnlockSoundInit(int rate);
+bool Lufia2UnlockSoundInit(int rate, const uint8_t *image, size_t size);
 void Lufia2UnlockPlaySound(void);
 void Lufia2UnlockMix(int16_t *stereo, int frames);
 

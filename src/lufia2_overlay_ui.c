@@ -695,7 +695,7 @@ static void slot_row(UiImage *image, int x, int y, int width, int index,
 }
 
 static int wrapped_text(UiImage *image, const char *value, int x, int y, int pixels,
-                        int lines, uint32_t colour) {
+                        int lines, int line_height, uint32_t colour) {
     char line[128];
     int width = pixels / (s_theme.font->advance * s_theme.font_scale);
     if (width < 4) return y;
@@ -714,18 +714,18 @@ static int wrapped_text(UiImage *image, const char *value, int x, int y, int pix
         if (image) text(image, x, y, line, colour);
         value += n;
         while (*value == ' ') ++value;
-        y += 11;
+        y += line_height;
     }
     return y;
 }
 
 static void achievement_text(const char *value, int y, int lines, uint32_t colour) {
-    wrapped_text(&s_savestate, value, 12, y, s_savestate.width - 24, lines, colour);
+    wrapped_text(&s_savestate, value, 12, y, s_savestate.width - 24, lines, 11, colour);
 }
 
 static void unlock_badge(UiImage *image, const uint32_t *badge) {
     const int size = LUFIA2_BADGE_SIZE;
-    const int x = 10, y = (image->height - size) / 2;
+    const int x = 8, y = (image->height - size) / 2;
     const uint32_t gold = 0xffefb546, light = 0xffffe798;
     stroke(image, x - 2, y - 2, size + 4, size + 4, 0xff4a3110);
     stroke(image, x - 1, y - 1, size + 2, size + 2, gold);
@@ -736,34 +736,40 @@ static void unlock_badge(UiImage *image, const uint32_t *badge) {
         return;
     }
     rect(image, x, y, size, size, 0xff192345);
-    stroke(image, x + 5, y + 8, 22, 7, gold);
-    rect(image, x + 9, y + 6, 14, 10, gold);
-    rect(image, x + 11, y + 16, 10, 2, gold);
-    rect(image, x + 14, y + 18, 4, 5, gold);
-    rect(image, x + 10, y + 23, 12, 3, gold);
-    rect(image, x + 8, y + 5, 16, 2, light);
-    rect(image, x + 11, y + 7, 2, 7, light);
-    rect(image, x + 11, y + 22, 10, 1, light);
+    stroke(image, x + 3, y + 6, 18, 6, gold);
+    rect(image, x + 6, y + 5, 12, 8, gold);
+    rect(image, x + 8, y + 13, 8, 2, gold);
+    rect(image, x + 11, y + 15, 2, 4, gold);
+    rect(image, x + 7, y + 19, 10, 2, gold);
+    rect(image, x + 5, y + 4, 14, 2, light);
+    rect(image, x + 8, y + 6, 2, 5, light);
+    rect(image, x + 8, y + 18, 8, 1, light);
 }
 
 static bool unlock_panel(const Lufia2Unlock *card) {
-    enum { WIDTH = 232, LEFT = 49, SPACE = WIDTH - LEFT - 8 };
-    const int description_y = wrapped_text(NULL, card->title, 0, 23, SPACE, 2, 0) + 2;
-    const int end = wrapped_text(NULL, card->description, 0, description_y, SPACE, 3, 0);
-    if (!image_resize(&s_unlock, WIDTH, SDL_max(52, end + 5)))
+    enum { WIDTH = 168, LEFT = 38, SPACE = WIDTH - LEFT - 7, LINE = 10 };
+    char points[24];
+    snprintf(points, sizeof(points), "%u %s", card->points, card->points == 1 ? "PT" : "PTS");
+    const char *label = card->preview ? "PREVIEW" : points;
+    const int title_x = LEFT + (card->preview ? 0 : 10);
+    const int label_x = LEFT + SPACE - text_width(label);
+    const int title_width = label_x - title_x - 5;
+    const int description_y = wrapped_text(NULL, card->title, 0, 7, title_width, 2, LINE, 0) + 2;
+    const int end = wrapped_text(NULL, card->description, 0, description_y, SPACE, 3, LINE, 0);
+    if (!image_resize(&s_unlock, WIDTH, SDL_max(40, end + 4)))
         return false;
     compact_nine_slice(&s_unlock);
     unlock_badge(&s_unlock, card->badge);
-    char points[24];
-    snprintf(points, sizeof(points), "%u %s", card->points, card->points == 1 ? "PT" : "PTS");
-    rect(&s_unlock, LEFT - 3, 6, SPACE + 6, 13, 0xff202748);
-    const char *heading = card->preview ? "ACHIEVEMENT PREVIEW" : "ACHIEVEMENT UNLOCKED";
-    if (text_width(heading) + text_width(points) + 6 > SPACE)
-        heading = card->preview ? "PREVIEW" : "UNLOCKED";
-    text(&s_unlock, LEFT, 9, heading, 0xffffd66b);
-    text(&s_unlock, LEFT + SPACE - text_width(points), 9, points, 0xfffff4d0);
-    wrapped_text(&s_unlock, card->title, LEFT, 23, SPACE, 2, s_theme.accent);
-    wrapped_text(&s_unlock, card->description, LEFT, description_y, SPACE, 3, s_theme.text);
+    rect(&s_unlock, LEFT - 3, 5, SPACE + 5, description_y - 9, 0xff202748);
+    if (!card->preview) {
+        for (int i = 0; i < 3; ++i)
+            rect(&s_unlock, LEFT + i, 10 + i, 1, 2, 0xffffd66b);
+        for (int i = 1; i <= 5; ++i)
+            rect(&s_unlock, LEFT + 2 + i, 12 - i, 1, 2, 0xffffd66b);
+    }
+    wrapped_text(&s_unlock, card->title, title_x, 7, title_width, 2, LINE, 0xffffd66b);
+    text(&s_unlock, label_x, 7, label, 0xfffff4d0);
+    wrapped_text(&s_unlock, card->description, LEFT, description_y, SPACE, 3, LINE, s_theme.text);
     return true;
 }
 
