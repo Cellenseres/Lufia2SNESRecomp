@@ -44,6 +44,7 @@ void Lufia2SavestateMenuNoteFrame(
     const uint32_t *pixels, int width, int height);
 
 int Lufia2SavestateMenuSelected(void);
+int Lufia2SavestateMenuAchievement(void);
 const Lufia2SavestateSlot *Lufia2SavestateMenuSlot(int index);
 const char *Lufia2SavestateMenuStatus(void);
 

@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/Lufia2Achievements.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/Lufia2GameData.cmake")
 
 # Keep fetched UI sources untouched.
@@ -45,6 +46,12 @@ function(lufia2_target_launcher_features target)
         ImGui::TextWrapped("Foomy replaces the last boss and is much harder. Needs Frue Lufia.");
         if (!frue_installed || !foomy_installed)
             ImGui::TextWrapped("Install the patch on the main page first.");
+    }
+    end_panel();
+    ImGui::Spacing();
+    if (begin_panel("lufia2_achievements")) {
+        eyebrow("RETROACHIEVEMENTS");
+        Lufia2AchievementsDrawSettings();
     }
     end_panel();
     ImGui::Spacing();
@@ -107,6 +114,7 @@ function(lufia2_target_launcher_features target)
         "${_reset}\n            Lufia2SoundMenuSetFixEnabled(true);\n            Lufia2LanguageSelect(\"\");\n            Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);\n            Lufia2FrueSetEnabled(false);\n            Lufia2FoomySetEnabled(false);"
         _source "${_source}")
     file(WRITE "${_overlay}"
-        "#include \"patches/lufia2_sound_menu.h\"\n#include \"src/lufia2_game_data.h\"\n${_source}")
+        "#include \"patches/lufia2_sound_menu.h\"\n#include \"src/lufia2_game_data.h\"\n#include \"src/achievements/client.h\"\n${_source}")
     lufia2_target_game_data(${target})
+    lufia2_target_achievements(${target})
 endfunction()

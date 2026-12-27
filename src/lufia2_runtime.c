@@ -9,6 +9,9 @@
 #include <string.h>
 
 #include "lufia2_runtime.h"
+#ifdef LUFIA2_HAVE_ACHIEVEMENTS
+#include "achievements/client.h"
+#endif
 #include "common_rtl.h"
 #include "common_cpu_infra.h"
 #include "cpu_state.h"
@@ -258,6 +261,9 @@ void Lufia2SaveExecutionState(SaveLoadInfo *sli) {
 #endif
     Lufia2SavePpuPorts(sli);
     Lufia2SaveMovieMark(sli);
+#ifdef LUFIA2_HAVE_ACHIEVEMENTS
+    Lufia2AchievementsSave(sli);
+#endif
 }
 
 void Lufia2LoadExecutionState(SaveLoadInfo *sli, uint32_t version) {
@@ -272,10 +278,16 @@ void Lufia2LoadExecutionState(SaveLoadInfo *sli, uint32_t version) {
 #endif
     s_loaded_execution_valid = Lufia2LoadPpuPorts(sli) && s_loaded_execution_valid;
     Lufia2LoadMovieMark(sli);
+#ifdef LUFIA2_HAVE_ACHIEVEMENTS
+    Lufia2AchievementsLoad(sli);
+#endif
 }
 
 void Lufia2ApplyExecutionState(uint32_t version) {
     (void)version;
+#ifdef LUFIA2_HAVE_ACHIEVEMENTS
+    Lufia2AchievementsApply(s_loaded_execution_valid && s_loaded_msu_valid);
+#endif
     if (!s_loaded_execution_valid || !s_loaded_msu_valid) {
         fprintf(stderr,
             "[savestate] Lufia execution extension is missing or "
@@ -481,6 +493,9 @@ static bool Lufia2RunInterrupt(uint32_t vector_pc) {
 #endif
 #if defined(LUFIA2_HAVE_NATIVE_RESET_ENTRY)
     if (result == LUFIA2_INTERRUPT_RESET_HANDOFF) {
+#ifdef LUFIA2_HAVE_ACHIEVEMENTS
+        Lufia2AchievementsReset();
+#endif
         s_resume_pc = LUFIA2_RESET_PC;
         s_last_boundary_was_wai = false;
         s_warm_reset_active = true;

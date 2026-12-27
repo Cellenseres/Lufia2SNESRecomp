@@ -54,6 +54,20 @@ copy `saves` and `gamedata` over.
   [TRANSLATIONS.md](scripts/TRANSLATIONS.md)
 - Optional Frue Lufia Experience, see below
 
+## RetroAchievements
+
+Sign in under **Settings > RetroAchievements** in the launcher. For an older
+`gamedata` folder, select the original ROM once more to identify it.
+The [existing set](https://retroachievements.org/game/1005/hashes) supports
+the US and German originals. Spanish and Dutch text can use the same set
+when applied to imported US game data. The Japanese program needs its own
+supported hash. Frue Lufia 8.2 and Foomy disable achievements.
+
+Only Casual mode is available. Press F11, then Tab (gamepad Select + R, then Y)
+to browse achievements after choosing a save file. “Remember me” stores a
+login token in Windows Credential Manager or a user-only file on Linux.
+Sign out in Settings to remove it. Report port issues [here](https://github.com/Cellenseres/Lufia2SNESRecomp/issues).
+
 ## Frue Lufia Experience
 
 [Frue Lufia](https://www.romhacking.net/) by Artemis changes the balance, fixes
@@ -128,7 +142,7 @@ sudo apt install build-essential cmake ninja-build pkg-config python3 \
   libgl1-mesa-dev libegl1-mesa-dev libx11-dev libxext-dev libxrandr-dev \
   libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
   libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev \
-  libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
+  libasound2-dev libpulse-dev libudev-dev libdbus-1-dev libcurl4-openssl-dev
 ```
 
 ```bash

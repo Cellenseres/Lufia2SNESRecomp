@@ -104,6 +104,8 @@ jobs:
           cargo +1.97.1 --version
 
       - name: Configure
+        env:
+          LUFIA2_RELEASE_TAG: ${{ inputs.release_tag }}
         shell: pwsh
         run: |
           cmake --preset windows-release -B build/windows `
@@ -178,7 +180,7 @@ jobs:
             libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
             libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libwayland-dev \
             libdecor-0-dev libudev-dev libdbus-1-dev libibus-1.0-dev libpipewire-0.3-dev \
-            libvulkan-dev glslc
+            libvulkan-dev glslc libcurl4-openssl-dev
 
       - name: Install native analyzer toolchain
         shell: bash
@@ -188,6 +190,8 @@ jobs:
           cargo +1.97.1 --version
 
       - name: Configure
+        env:
+          LUFIA2_RELEASE_TAG: ${{ inputs.release_tag }}
         shell: bash
         run: |
           set -euo pipefail

@@ -30,6 +30,9 @@ bool Lufia2GameDataImport(const char *directory, const uint8_t *rom, size_t size
  * Japanese file is an image of its own. */
 bool Lufia2GameDataLoad(const char *directory, uint8_t **image, uint32_t *size);
 
+/* Identifies the verified shared data before applying a text overlay. */
+bool Lufia2GameDataUsesUSBase(void);
+
 /* Puts a language file over the US text. The image may move and grow. */
 bool Lufia2GameDataApplyLanguage(const char *path, uint8_t **image, uint32_t *size);
 

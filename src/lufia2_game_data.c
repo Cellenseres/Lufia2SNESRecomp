@@ -74,6 +74,7 @@ typedef struct DataFile {
 /* One bit per image byte that a file provided. */
 static uint8_t s_present[IMAGE_LIMIT / 8];
 static bool s_checks_reads;
+static bool s_us_base;
 static uint32_t s_image_size;
 
 static char s_languages[LANGUAGE_LIMIT][LANGUAGE_NAME_CAPACITY];
@@ -293,6 +294,7 @@ static bool LoadFiles(const char *directory, bool european, uint8_t *image) {
             return false;
     }
     s_checks_reads = true;
+    s_us_base = !european;
     s_image_size = image_size;
     return true;
 }
@@ -334,8 +336,13 @@ static bool LoadShared(const char *directory, uint8_t **image_out, uint32_t *siz
 }
 
 bool Lufia2GameDataLoad(const char *directory, uint8_t **image, uint32_t *size) {
+    s_us_base = false;
     return Lufia2LanguageIsJapanese() ? LoadJapanese(directory, image, size)
                                       : LoadShared(directory, image, size);
+}
+
+bool Lufia2GameDataUsesUSBase(void) {
+    return s_us_base;
 }
 
 static size_t DataFileSize(const uint8_t *bytes, size_t limit) {

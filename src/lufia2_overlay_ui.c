@@ -10,6 +10,7 @@
 #include "desktop/sdl_compat.h"
 #include "host_paths.h"
 #include "lufia2_savestate_menu.h"
+#include "achievements/client.h"
 #include "lufia2_ui_assets.h"
 #include "snes_osd.h"
 #include "snes_rewind.h"
@@ -47,7 +48,7 @@ _Static_assert(SSM_ROWS <= LUFIA2_SAVESTATE_SLOTS, "more rows than slots");
 
 /* Data-driven 5x7 font. A game can replace it through the theme. */
 static const char kFontChars[] =
-    " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-.:/%+!?()";
+    " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-.:/%+!?()',";
 static const uint8_t kFontRows[][7] = {
     {0,0,0,0,0,0,0},
     {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},
@@ -73,6 +74,7 @@ static const uint8_t kFontRows[][7] = {
     {17,2,4,8,17,0,0},{0,4,4,31,4,4,0},
     {4,4,4,4,4,0,4},{14,17,1,2,4,0,4},
     {2,4,8,8,8,4,2},{8,4,2,2,2,4,8},
+    {4,4,2,0,0,0,0},{0,0,0,0,0,4,2},
 };
 static const Lufia2OverlayUiFont kDefaultFont = {
     kFontChars, &kFontRows[0][0],
@@ -97,8 +99,8 @@ static Lufia2OverlayUiNineSlice s_rom_panel;
 static uint32_t *s_asset_panel_pixels;
 static uint32_t *s_rom_panel_pixels;
 static bool s_theme_ready, s_panel_ready, s_assets_attempted, s_user_scale_ready;
-static UiImage s_rewind, s_fps, s_toast, s_volume, s_savestate;
-static SnesRecompOverlayLayer s_layers[5];
+static UiImage s_rewind, s_fps, s_toast, s_volume, s_savestate, s_challenge;
+static SnesRecompOverlayLayer s_layers[6];
 static SnesRecompOverlayFrame s_frame;
 static char s_toast_text[96];
 static uint32_t s_toast_expire, s_volume_expire;
@@ -691,6 +693,55 @@ static void slot_row(UiImage *image, int x, int y, int width, int index,
         text(image, text_x, y + 7 + line * 2, value, s_theme.muted);
 }
 
+static void achievement_text(const char *value, int y, int lines, uint32_t colour) {
+    char line[128];
+    int width = (s_savestate.width - 24) / (s_theme.font->advance * s_theme.font_scale);
+    if (width < 4) return;
+    if (width >= (int)sizeof(line)) width = (int)sizeof(line) - 1;
+    while (*value && lines-- > 0) {
+        int n = 0;
+        while (value[n] && n < width) ++n;
+        if (value[n] && lines > 0) {
+            int space = n;
+            while (space && value[space] != ' ') --space;
+            if (space) n = space;
+        }
+        memcpy(line, value, n);
+        line[n] = 0;
+        if (value[n] && !lines) memcpy(line + n - 3, "...", 3);
+        text(&s_savestate, 12, y, line, colour);
+        value += n;
+        while (*value == ' ') ++value;
+        y += 11;
+    }
+}
+
+static void achievement_panel(int selected) {
+    const int count = (int)Lufia2AchievementsCount();
+    char label[80];
+    snprintf(label, sizeof(label), "RETROACHIEVEMENTS  %d/%d", selected + 1, count);
+    achievement_text(label, 10, 1, s_theme.accent);
+    int first = selected - 2;
+    if (first > count - 5) first = count - 5;
+    if (first < 0) first = 0;
+    for (int i = first; i < first + 5 && i < count; ++i) {
+        Lufia2Achievement item;
+        if (!Lufia2AchievementsEntry(i, &item)) continue;
+        int y = 28 + (i - first) * 14;
+        if (i == selected)
+            rect(&s_savestate, 8, y - 3, s_savestate.width - 16, 13, s_theme.track);
+        snprintf(label, sizeof(label), "%c %s", item.unlocked ? '+' : ' ', item.title);
+        achievement_text(label, y, 1, i == selected ? s_theme.accent : s_theme.text);
+        if (i == selected) {
+            snprintf(label, sizeof(label), "%u PTS  %s  %s", item.points,
+                     item.unlocked ? "UNLOCKED" : "LOCKED", item.progress);
+            achievement_text(label, 104, 1, s_theme.accent);
+            achievement_text(item.description, 119, 5, s_theme.text);
+        }
+    }
+    achievement_text("UP/DOWN  SELECT    B  BACK", 181, 1, s_theme.muted);
+}
+
 static bool savestate_panel(int max_width) {
     if (!Lufia2SavestateMenuIsOpen()) return false;
 
@@ -704,6 +755,11 @@ static bool savestate_panel(int max_width) {
     if (!image_resize(&s_savestate, panel_w, panel_h)) return false;
 
     nine_slice(&s_savestate);
+    int achievement = Lufia2SavestateMenuAchievement();
+    if (achievement >= 0) {
+        achievement_panel(achievement);
+        return true;
+    }
     char heading[40];
     snprintf(heading, sizeof(heading), "SAVE STATES  FILE %d",
              Lufia2SavestateMenuGameSlot() + 1);
@@ -736,6 +792,10 @@ static bool savestate_panel(int max_width) {
     text(&s_savestate, SSM_PAD + 71, footer_y - 3, "SAVE", s_theme.text);
     button(&s_savestate, SSM_PAD + 114, footer_y, 'B');
     text(&s_savestate, SSM_PAD + 123, footer_y - 3, "BACK", s_theme.text);
+    if (Lufia2AchievementsCount()) {
+        button(&s_savestate, SSM_PAD + 166, footer_y, 'Y');
+        text(&s_savestate, SSM_PAD + 175, footer_y - 3, "RA", s_theme.accent);
+    }
     return true;
 }
 
@@ -856,6 +916,13 @@ const SnesRecompOverlayFrame *Lufia2OverlayUiBuild(
     } else if (s_toast_text[0] && (int32_t)(s_toast_expire - now) <= 0) {
         s_toast_text[0] = 0;
     }
+    unsigned challenges = Lufia2AchievementsChallenges();
+    if (challenges && !Lufia2SavestateMenuIsOpen() && !include_rewind) {
+        char label[32];
+        snprintf(label, sizeof(label), "RA  %u ACTIVE", challenges);
+        if (compact_text_panel(&s_challenge, label, s_theme.accent))
+            layer(&s_challenge, margin, margin, fit(preferred, &s_challenge, aw, ah));
+    }
     char fps[48] = "";
     if (snes_osd_fps_visible())
         snprintf(fps, sizeof(fps), "%d FPS%s", (int)(snes_osd_fps() + 0.5f),
@@ -882,9 +949,11 @@ void Lufia2OverlayUiShutdown(void) {
     free(s_rewind.pixels); free(s_fps.pixels);
     free(s_toast.pixels); free(s_volume.pixels);
     free(s_savestate.pixels);
+    free(s_challenge.pixels);
     s_rewind = (UiImage){0}; s_fps = (UiImage){0};
     s_toast = (UiImage){0}; s_volume = (UiImage){0};
     s_savestate = (UiImage){0};
+    s_challenge = (UiImage){0};
     free(s_asset_panel_pixels);
     s_asset_panel_pixels = NULL;
     s_asset_panel = (Lufia2OverlayUiNineSlice){0};

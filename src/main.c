@@ -49,6 +49,7 @@
 #include "widescreen.h"
 #include "desktop/display_aspect.h"
 #include "lufia2_game_data.h"
+#include "achievements/client.h"
 #include "lufia2_map_names.h"
 #include "lufia2_overlay_ui.h"
 #include "lufia2_battle_ui.h"
@@ -781,14 +782,18 @@ static bool LoadGameImage(char *path, size_t capacity,
         return false;
     }
     Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);
+    char hash[33];
+    Lufia2AchievementsHashRom(hash, *image, *size);
     const char *language = NULL;
     const bool imported = Lufia2GameDataImport(
         LUFIA2_GAME_DATA_DIRECTORY, *image, *size, &language);
     if (language) {
         free(*image);
         *image = NULL;
-        if (imported)
+        if (imported) {
+            Lufia2AchievementsStoreHash(language, hash);
             SelectNewLanguage(language);
+        }
         if (!imported || !GameDataPath(exported, sizeof(exported)) ||
             !Lufia2GameDataLoad(LUFIA2_GAME_DATA_DIRECTORY, image, size)) {
             fprintf(stderr, "[game-data] could not write the data files\n");
@@ -806,6 +811,7 @@ static bool LoadGameImage(char *path, size_t capacity,
         GameDataPath(exported, sizeof(exported))) {
         uint8_t *data = NULL;
         uint32_t data_size = 0;
+        Lufia2AchievementsStoreHash("", hash);
         SelectNewLanguage("");
         if (Lufia2GameDataLoad(LUFIA2_GAME_DATA_DIRECTORY, &data, &data_size)) {
             free(*image);
@@ -866,6 +872,14 @@ static PlayerInputSource PlayerInputSourceFromLauncher(int source) {
     default:
         return PLAYER_INPUT_KEYBOARD;
     }
+}
+
+static void LauncherFrame(void *context, void *model, void *platform, unsigned phase) {
+    (void)context;
+    (void)model;
+    (void)platform;
+    if (phase == 0)
+        Lufia2AchievementsIdle();
 }
 
 static bool ResolveRomWithLauncher(int argc, char **argv,
@@ -941,6 +955,11 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     s_vsync_enabled = ReadIniBool(
         "platform.ini", "Video", "VSync", true);
 
+    const char *no_launcher = getenv("SNESRECOMP_NO_LAUNCHER");
+    bool want_launcher = !(no_launcher && *no_launcher);
+    if (want_launcher)
+        Lufia2AchievementsRestoreLogin();
+
     if (positional_abs[0]) {
         snprintf(rom_path, rom_cap, "%s", positional_abs);
         return true;
@@ -955,9 +974,6 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
             CachedRomIsValid(exported))
             snprintf(cached, sizeof(cached), "%s", exported);
     }
-
-    const char *no_launcher = getenv("SNESRECOMP_NO_LAUNCHER");
-    bool want_launcher = !(no_launcher && *no_launcher);
 
     if (want_launcher && g_config.skip_launcher && !force_launcher &&
         cached[0] && CachedRomIsValid(cached)) {
@@ -1037,6 +1053,7 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
 
     host_report_breadcrumb("launcher: opening recomp-ui");
 
+    recomp_launcher_set_host_frame_hook(LauncherFrame, NULL);
     const int action = recomp_launcher_run_window(
         "Lufia II: Rise of the Sinistrals — Launcher",
         &ls,
@@ -1045,6 +1062,8 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
         cached[0] ? cached : NULL,
         rom_path,
         rom_cap);
+    recomp_launcher_set_host_frame_hook(NULL, NULL);
+    Lufia2AchievementsClearPassword();
 
     host_report_breadcrumb("launcher: action=%d rom=%s",
         action, rom_path[0] ? rom_path : "(none)");
@@ -2983,7 +3002,7 @@ static bool PresentFrozenMenu(void) {
         .overlay = overlay,
     };
     if (!snesrecomp_presenter_present(s_presenter, &frame)) {
-        fprintf(stderr, "Save-state menu present failed: %s\n",
+        fprintf(stderr, "Overlay present failed: %s\n",
             snesrecomp_presenter_last_error(s_presenter));
         return false;
     }
@@ -2995,6 +3014,7 @@ static bool RunSaveStateMenuLoop(void) {
     bool running = true;
 
     while (running && Lufia2SavestateMenuIsOpen()) {
+        Lufia2AchievementsIdle();
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) {
@@ -3036,6 +3056,7 @@ static bool RunRewindLoop(void) {
     uint32_t repeat_direction = 0;
 
     while (running && snes_rewind_is_open()) {
+        Lufia2AchievementsIdle();
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) {
@@ -3172,6 +3193,7 @@ int main(int argc, char **argv) {
 #endif
 #endif
 
+    atexit(Lufia2AchievementsShutdown);
     if (!ResolveRomWithLauncher(
             argc, argv, rom_path, sizeof(rom_path))) {
         return 0;
@@ -3188,6 +3210,7 @@ int main(int argc, char **argv) {
     if (!LoadGameImage(rom_path, sizeof(rom_path), &rom_data, &rom_size))
         return 1;
     const bool japanese = IsGameData(rom_path) && Lufia2LanguageIsJapanese();
+    const char *source_language = Lufia2LanguageSelected();
     Lufia2SelectJapaneseProgram(japanese);
     /* Its saves have another layout. */
     if (japanese)
@@ -3201,9 +3224,11 @@ int main(int argc, char **argv) {
         snprintf(language, sizeof(language),
                  LUFIA2_GAME_DATA_DIRECTORY "/text-%s.dat",
                  Lufia2LanguageSelected());
-        if (!Lufia2GameDataApplyLanguage(language, &rom_data, &rom_size) &&
-            !Lufia2LanguageAvailable(""))
-            return 1;
+        if (!Lufia2GameDataApplyLanguage(language, &rom_data, &rom_size)) {
+            if (!Lufia2LanguageAvailable(""))
+                return 1;
+            source_language = "";
+        }
     }
     const bool frue = Lufia2FrueEnabled() &&
         Lufia2GameDataApplyFrue(LUFIA2_GAME_DATA_DIRECTORY, &rom_data, &rom_size);
@@ -3334,6 +3359,8 @@ int main(int argc, char **argv) {
 
     TryOpenFirstGamepad();
 
+    Lufia2AchievementsStart(source_language, Lufia2GameDataUsesUSBase(), frue, g_ram, g_sram,
+                            g_sram_size > 0 ? (size_t)g_sram_size : 0, Lufia2OverlayUiPush);
     snes_rewind_configure();
     Lufia2SavestateMenuInstall();
     {
@@ -3356,7 +3383,25 @@ int main(int argc, char **argv) {
     bool running = true;
     uint32_t frame_counter = 0;
 
+    /* Allow the set to activate before the first guest frame, even when
+     * resuming a save. A slow connection can finish in the background. */
+    if (Lufia2AchievementsConnecting()) {
+        const Uint64 deadline = SDL_GetTicks() + 2000;
+        Lufia2OverlayUiPush("Connecting to RetroAchievements", 2000);
+        while (running && Lufia2AchievementsConnecting() && SDL_GetTicks() < deadline) {
+            running = HandleEvents();
+            Lufia2AchievementsIdle();
+            if (running && !PresentFrozenMenu()) {
+                g_fail = true;
+                break;
+            }
+            SDL_Delay(4);
+        }
+        ResetPresentationTimeline();
+    }
+
     while (running && !g_fail) {
+        Lufia2AchievementsIdle();
         running = HandleEvents();
         ObserveStateGeneration(true);
 
@@ -3432,6 +3477,8 @@ int main(int argc, char **argv) {
             Lufia2BattleUiFinish(s_pixels, (size_t)s_frame_width * 4);
             Lufia2InterpNoteFrame(ppu_flags);
             Lufia2EndMapRenderOverlay(g_ppu);
+            if (!g_fail && !g_watchdog_tripped)
+                Lufia2AchievementsFrame();
             L2CaptureFrameEnd();
             ObserveHandoffRaster();
             Lufia2IntroWidescreenObserve(g_ppu);
@@ -3503,6 +3550,7 @@ int main(int argc, char **argv) {
 #endif
 
     RtlWriteSram();
+    Lufia2AchievementsShutdown();
     free(s_power_on_state);
     snes_rewind_shutdown();
     Lufia2SavestateMenuShutdown();
