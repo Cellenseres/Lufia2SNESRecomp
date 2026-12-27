@@ -6,6 +6,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "achievements/client.h"
 #include "common/crc32.h"
 #include "common/ips_patch.h"
 
@@ -49,14 +50,31 @@ static const char *const kFileNames[TYPE_COUNT] = {
 static const char kJapanese[] = "ja";
 typedef struct FruePatch {
     const char *file;
-    uint32_t size, crc, headered_crc;
+    uint32_t size, crc, headered_crc, image_crc;
 } FruePatch;
 
-/* The Wrath of Foomy is Frue Lufia with another last boss. */
-enum { FRUE_LUFIA, WRATH_OF_FOOMY, FRUE_PATCHES };
-static const FruePatch kFruePatches[FRUE_PATCHES] = {
-    {"frue-lufia.ips", 695093u, 0x7dd0fe18u, 0xa8f36847u},
-    {"wrath-of-foomy.ips", 698771u, 0xf1a49c80u, 0xcd1f27bbu},
+/* Valid BPS files all have the same CRC including the final checksum. */
+static const FruePatch kFruePatches[] = {
+    [LUFIA2_FRUE_81] = {"frue-lufia-81.bps", 166901u, 0x2144df1cu, 0, 0xef2fe777u},
+    [LUFIA2_FRUE_82] = {"frue-lufia.ips", 695093u, 0x7dd0fe18u, 0xa8f36847u, 0x1ea82f02u},
+    [LUFIA2_FRUE_FOOMY] = {"wrath-of-foomy.ips", 698771u, 0xf1a49c80u, 0xcd1f27bbu, 0x12689217u},
+};
+
+typedef struct FrueRecipe {
+    const uint8_t *bytes;
+    size_t size;
+} FrueRecipe;
+
+#define RECIPE(name) {kLufia2##name, sizeof kLufia2##name}
+static const FrueRecipe kRecipes[][3] = {
+    [LUFIA2_FRUE_81] = {RECIPE(Frue81English), RECIPE(Frue81Europe), RECIPE(Frue81Japan)},
+    [LUFIA2_FRUE_82] = {RECIPE(FrueEnglish), RECIPE(FrueEurope), RECIPE(FrueJapan)},
+    [LUFIA2_FRUE_FOOMY] = {RECIPE(FoomyEnglish), RECIPE(FoomyEurope), RECIPE(FoomyJapan)},
+};
+#undef RECIPE
+
+static const char *const kFrue81Files[] = {
+    "frue-81-english.dat", "frue-81-europe.dat", "frue-81-japan.dat",
 };
 static const char kMagic[4] = {'L', '2', 'G', 'D'};
 
@@ -80,6 +98,7 @@ static uint32_t s_image_size;
 static char s_languages[LANGUAGE_LIMIT][LANGUAGE_NAME_CAPACITY];
 static int s_language_count;
 static char s_selected[LANGUAGE_NAME_CAPACITY];
+static Lufia2FruePatch s_frue_version = LUFIA2_FRUE_82;
 static bool s_frue_enabled;
 static bool s_foomy_enabled;
 
@@ -469,13 +488,19 @@ static bool RemoveCopierHeader(uint8_t *patch, size_t size) {
     return true;
 }
 
+static bool ValidFruePatch(const FruePatch *wanted, const uint8_t *patch, size_t size) {
+    if (size != wanted->size || recompui_crc32_compute(patch, size) != wanted->crc)
+        return false;
+    return wanted != &kFruePatches[LUFIA2_FRUE_81] ||
+           (memcmp(patch, "BPS1", 4) == 0 && Read32(patch + size - 4) == 0x70125e1eu);
+}
+
 static bool KeepFrue(const char *directory, const FruePatch *wanted, uint8_t *patch) {
     char path[1024];
-    uint32_t crc = recompui_crc32_compute(patch, wanted->size);
-
-    if (crc == wanted->headered_crc && RemoveCopierHeader(patch, wanted->size))
-        crc = recompui_crc32_compute(patch, wanted->size);
-    return crc == wanted->crc && MakeDirectory(directory) &&
+    if (wanted->headered_crc && recompui_crc32_compute(patch, wanted->size) == wanted->headered_crc &&
+        !RemoveCopierHeader(patch, wanted->size))
+        return false;
+    return ValidFruePatch(wanted, patch, wanted->size) && MakeDirectory(directory) &&
            FilePath(path, sizeof path, directory, wanted->file) &&
            WriteWholeFile(path, patch, wanted->size);
 }
@@ -520,7 +545,7 @@ bool Lufia2FrueImport(const char *directory, const char *path) {
     uint8_t *file = (uint8_t *)SDL_LoadFile(path, &size);
     bool found = false;
 
-    for (unsigned i = 0; file && i < FRUE_PATCHES; ++i) {
+    for (unsigned i = LUFIA2_FRUE_81; file && i <= LUFIA2_FRUE_FOOMY; ++i) {
         const FruePatch *wanted = &kFruePatches[i];
         if (size == wanted->size) {
             found |= KeepFrue(directory, wanted, file);
@@ -531,23 +556,79 @@ bool Lufia2FrueImport(const char *directory, const char *path) {
         }
     }
     SDL_free(file);
+    if (found && !Lufia2FrueAvailable(directory, s_frue_version))
+        Lufia2FrueSelect(Lufia2FrueAvailable(directory, LUFIA2_FRUE_81)
+                         ? LUFIA2_FRUE_81 : LUFIA2_FRUE_82);
     return found;
 }
 
-static bool FruePatchAvailable(const char *directory, unsigned index) {
+bool Lufia2FrueAvailable(const char *directory, Lufia2FruePatch patch) {
     char path[1024];
     SDL_PathInfo info;
 
-    return FilePath(path, sizeof path, directory, kFruePatches[index].file) &&
-           SDL_GetPathInfo(path, &info) && info.size == kFruePatches[index].size;
+    return patch >= LUFIA2_FRUE_81 && patch <= LUFIA2_FRUE_FOOMY &&
+           FilePath(path, sizeof path, directory, kFruePatches[patch].file) &&
+           SDL_GetPathInfo(path, &info) && info.size == kFruePatches[patch].size;
 }
 
-bool Lufia2FrueAvailable(const char *directory) {
-    return FruePatchAvailable(directory, FRUE_LUFIA);
+void Lufia2FrueSelect(Lufia2FruePatch version) {
+    s_frue_version = version == LUFIA2_FRUE_81 ? LUFIA2_FRUE_81 : LUFIA2_FRUE_82;
 }
 
-bool Lufia2FoomyAvailable(const char *directory) {
-    return FruePatchAvailable(directory, WRATH_OF_FOOMY);
+Lufia2FruePatch Lufia2FrueSelected(void) {
+    return s_frue_version;
+}
+
+/* The 8.1 BPS needs the original US ROM. Keep only the three native overlays
+ * so later runs can switch languages without retaining the patched image. */
+static bool ExportFrue81(const char *directory, const uint8_t *rom, size_t size) {
+    for (unsigned i = 0; i < 3; ++i) {
+        const FrueRecipe *recipe = &kRecipes[LUFIA2_FRUE_81][i];
+        char path[1024];
+        uint8_t *bytes = NULL;
+        size_t length = 0;
+        const bool ok = FilePath(path, sizeof path, directory, kFrue81Files[i]) &&
+            bps_apply(rom, size, recipe->bytes, recipe->size, &bytes, &length) &&
+            WriteWholeFile(path, bytes, length);
+        free(bytes);
+        if (!ok)
+            return false;
+    }
+    return true;
+}
+
+bool Lufia2Frue81Ready(const char *directory) {
+    char path[1024];
+    for (unsigned i = 0; i < 3; ++i)
+        if (!FilePath(path, sizeof path, directory, kFrue81Files[i]) || !SDL_GetPathInfo(path, NULL))
+            return false;
+    return true;
+}
+
+bool Lufia2FruePrepare(const char *directory, const uint8_t *usa, size_t size) {
+    if (!usa || size != 0x280000 || recompui_crc32_compute(usa, size) != 0x20f2ac29u)
+        return false;
+    bool ok = true;
+    for (unsigned i = LUFIA2_FRUE_81; i <= LUFIA2_FRUE_FOOMY; ++i) {
+        if (!Lufia2FrueAvailable(directory, i))
+            continue;
+        const FruePatch *wanted = &kFruePatches[i];
+        char path[1024];
+        size_t length = 0, patched_size = 0;
+        uint8_t *patched = NULL;
+        uint8_t *patch = FilePath(path, sizeof path, directory, wanted->file)
+            ? ReadWholeFile(path, &length) : NULL;
+        if (!patch || !ValidFruePatch(wanted, patch, length) ||
+            !rom_patch_apply(usa, size, patch, length, &patched, &patched_size) ||
+            patched_size != IMAGE_LIMIT ||
+            recompui_crc32_compute(patched, patched_size) != wanted->image_crc ||
+            (i == LUFIA2_FRUE_81 && !ExportFrue81(directory, patched, patched_size)) ||
+            !Lufia2AchievementsIdentifyPatch(i, patched, patched_size))
+            ok = false;
+        free(patched);
+        free(patch);
+    }
+    return ok;
 }
 
 bool Lufia2FrueEnabled(void) {
@@ -603,40 +684,34 @@ static bool PutOverlay(const DataFile *file, uint8_t **image, uint32_t *size) {
     return true;
 }
 
-static bool ApplyFruePatch(const char *directory, unsigned index, uint8_t **image,
-                           uint32_t *size) {
-    static const struct {
-        const uint8_t *bytes;
-        size_t size;
-    } recipes[FRUE_PATCHES][3] = {
-        {{kLufia2FrueEnglish, sizeof kLufia2FrueEnglish},
-         {kLufia2FrueEurope, sizeof kLufia2FrueEurope},
-         {kLufia2FrueJapan, sizeof kLufia2FrueJapan}},
-        {{kLufia2FoomyEnglish, sizeof kLufia2FoomyEnglish},
-         {kLufia2FoomyEurope, sizeof kLufia2FoomyEurope},
-         {kLufia2FoomyJapan, sizeof kLufia2FoomyJapan}},
-    };
+Lufia2FruePatch Lufia2GameDataApplyFrue(const char *directory, uint8_t **image, uint32_t *size) {
     const unsigned release = Lufia2LanguageIsJapanese() ? 2u : s_selected[0] ? 1u : 0u;
+    Lufia2FruePatch variant = s_frue_version;
+    if (variant == LUFIA2_FRUE_82 && s_foomy_enabled &&
+        Lufia2FrueAvailable(directory, LUFIA2_FRUE_FOOMY))
+        variant = LUFIA2_FRUE_FOOMY;
+
+    const FruePatch *wanted = &kFruePatches[variant];
+    const FrueRecipe *recipe = &kRecipes[variant][release];
     size_t patch_size = 0, overlay_size = 0;
     char path[1024];
     DataFile overlay = {0};
-    uint8_t *patch;
-    bool ok;
-
-    patch = FilePath(path, sizeof path, directory, kFruePatches[index].file)
+    uint8_t *patch = FilePath(path, sizeof path, directory, wanted->file)
         ? ReadWholeFile(path, &patch_size) : NULL;
-    ok = patch && bps_apply(patch, patch_size, recipes[index][release].bytes,
-                            recipes[index][release].size, &overlay.bytes, &overlay_size) &&
-         ParseDataFile(&overlay, overlay_size) && overlay.type == TYPE_OVERLAY &&
+    bool ok = patch && ValidFruePatch(wanted, patch, patch_size);
+    if (ok && variant == LUFIA2_FRUE_81) {
+        if (FilePath(path, sizeof path, directory, kFrue81Files[release]))
+            overlay.bytes = ReadWholeFile(path, &overlay_size);
+        ok = overlay.bytes && recompui_crc32_compute(overlay.bytes, overlay_size) ==
+             Read32(recipe->bytes + recipe->size - 8);
+    } else if (ok) {
+        ok = bps_apply(patch, patch_size, recipe->bytes, recipe->size, &overlay.bytes, &overlay_size);
+    }
+    ok = ok && ParseDataFile(&overlay, overlay_size) && overlay.type == TYPE_OVERLAY &&
          PutOverlay(&overlay, image, size);
     free(overlay.bytes);
     free(patch);
-    return ok;
-}
-
-bool Lufia2GameDataApplyFrue(const char *directory, uint8_t **image, uint32_t *size) {
-    return (s_foomy_enabled && ApplyFruePatch(directory, WRATH_OF_FOOMY, image, size)) ||
-           ApplyFruePatch(directory, FRUE_LUFIA, image, size);
+    return ok ? variant : LUFIA2_FRUE_NONE;
 }
 
 void Lufia2GameDataCheckRead(const uint8_t *rom, const uint8_t *byte, uint32_t address) {

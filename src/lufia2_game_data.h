@@ -36,13 +36,24 @@ bool Lufia2GameDataUsesUSBase(void);
 /* Puts a language file over the US text. The image may move and grow. */
 bool Lufia2GameDataApplyLanguage(const char *path, uint8_t **image, uint32_t *size);
 
-/* Keeps Frue Lufia 8.2 and The Wrath of Foomy, from the ZIP or an IPS file. */
+typedef enum Lufia2FruePatch {
+    LUFIA2_FRUE_NONE,
+    LUFIA2_FRUE_81,
+    LUFIA2_FRUE_82,
+    LUFIA2_FRUE_FOOMY,
+} Lufia2FruePatch;
+
+/* The RetroAchievements 8.1 BPS and the 8.2 IPS files can coexist. */
 bool Lufia2FrueImport(const char *directory, const char *path);
-bool Lufia2FrueAvailable(const char *directory);
-bool Lufia2FoomyAvailable(const char *directory);
+bool Lufia2FrueAvailable(const char *directory, Lufia2FruePatch patch);
+void Lufia2FrueSelect(Lufia2FruePatch version);
+Lufia2FruePatch Lufia2FrueSelected(void);
+bool Lufia2Frue81Ready(const char *directory);
+bool Lufia2FruePrepare(const char *directory, const uint8_t *usa, size_t size);
+bool Lufia2FruePrepareFromFile(const char *path);
 
 /* Puts Frue Lufia over the complete image, which may move and grow. */
-bool Lufia2GameDataApplyFrue(const char *directory, uint8_t **image, uint32_t *size);
+Lufia2FruePatch Lufia2GameDataApplyFrue(const char *directory, uint8_t **image, uint32_t *size);
 
 bool Lufia2FrueEnabled(void);
 void Lufia2FrueSetEnabled(bool enabled);

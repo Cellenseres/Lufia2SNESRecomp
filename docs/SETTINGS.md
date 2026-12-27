@@ -16,22 +16,26 @@ If one can't start, the game falls back to the next simpler one.
 
 ## Frue Lufia Experience
 
-Adds the changes of [Frue Lufia 8.2](https://www.romhacking.net/) by Artemis:
-balance, equipment effects, more variety in the Ancient Cave and several fixes.
-English also gets the new translation, the other languages keep their text.
+Install either or both versions from the launcher. Each works with all
+five languages. Only English uses the new translation by Artemis.
 
-Click Install next to "Frue Lufia" on the main page of the launcher and choose
-the downloaded ZIP or IPS file. After that it can be turned on and off in the
-settings, for all languages. The patch is not part of this project.
+- **8.1** accepts the [RetroAchievements compatibility ZIP](https://retroachievements.org/game/1005/hashes)
+  or its BPS file.
+- **8.2** accepts the original ZIP or IPS. The ZIP also installs the optional
+  harder final boss, **The Wrath of Foomy**.
+
+After installing patches, click **US ROM** and choose the unchanged US release
+once. This builds the 8.1 data and identifies each patched image for
+RetroAchievements. You can skip this step for 8.2 without achievements.
+The launcher keeps no copy of the ROM. Repeat this step to repair missing data.
+
+Enable **Frue Lufia Experience** in Settings. When both versions are installed,
+**Frue version** switches between them. The Foomy switch applies only to 8.2.
 
 - Existing saves keep working.
 - The quick action on L is off, as in Frue Lufia.
 - MSU-1 packs work with it as usual, see [msu/README.md](../msu/README.md). The
   separate MSU-1 patch is not needed.
-
-"The Wrath of Foomy" is the bonus of the same download. It replaces the last boss
-with a much harder one and has its own switch below Frue Lufia. If the launcher
-shows "8.2 without Foomy", click Install and choose the ZIP again.
 
 ## Build options
 

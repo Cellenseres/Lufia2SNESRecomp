@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Makes the patches that turn the Frue Lufia 8.2 patch into data files.
+"""Builds the import recipes for Frue Lufia 8.1 and 8.2.
 
-The game applies patches/data/frue_<image>.bps to the IPS file of the player, or
-foomy_<image>.bps to the one of The Wrath of Foomy, which is Frue Lufia with
-another last boss.
+For 8.1 the input is the US image after applying the RetroAchievements BPS.
+For 8.2 the recipes read the player's IPS file directly, including the optional
+Wrath of Foomy variant.
 The result lies over the data of the English, a European or the Japanese
 release. A range either brings bytes or copies some of the image under it. The
 patches hold addresses and table values, but no content of Frue Lufia. Only
@@ -29,7 +29,7 @@ from text_tool import (
     address, offset, word, write_table)
 
 USA_CRC = 0x20F2AC29
-PATCHES = {0x7DD0FE18: "frue", 0xF1A49C80: "foomy"}
+PATCHES = {0xEF2FE777: "frue81", 0x7DD0FE18: "frue", 0xF1A49C80: "foomy"}
 KIND = 8
 COPY = 0x80000000
 
@@ -102,11 +102,18 @@ CONTEXT = 24
 JAPANESE_ROOM_SCRIPTS = 0x8E8000
 
 
-class IpsRom:
-    """The ROM with the patch, and where the patch file has each byte."""
+class FrueRom:
+    """The patched ROM and the position of each byte in the recipe input."""
 
-    def __init__(self, rom, patch, foomy=False):
-        self.foomy = foomy
+    def __init__(self, rom, patch, version):
+        self.foomy = version == "foomy"
+        self.has_sound_table = version != "frue81"
+        if version == "frue81":
+            if len(patch) != IMAGE_LIMIT:
+                raise TextError("expected the headerless Frue Lufia 8.1 image")
+            self.data = patch
+            self.places = numpy.arange(IMAGE_LIMIT)
+            return
         self.data = bytearray(rom).ljust(IMAGE_LIMIT, b"\0")
         self.places = numpy.full(IMAGE_LIMIT, -1, numpy.int64)
         at = 5
@@ -218,7 +225,8 @@ class Target:
             numpy.frombuffer(bytes(self.data), numpy.uint8)
             == numpy.frombuffer(self.frue.data, numpy.uint8))
         for start, end in runs_of(same):
-            if start and changed[start - 1] and changed[end] and end - start < LONG_GAP and \
+            if start and end < IMAGE_LIMIT and changed[start - 1] and changed[end] and \
+                    end - start < LONG_GAP and \
                     self.places[start - 1] == self.frue.places[start] - 1:
                 changed[start:end] = True
                 self.places[start:end] = self.frue.places[start:end]
@@ -567,6 +575,8 @@ def write_rooms(target, usa, first=ROOM_SCRIPTS):
 
 def write_own_tables(target, japanese_names=False):
     for source, place, size in OWN_TABLES:
+        if place == SOUNDS and not target.frue.has_sound_table:
+            continue
         target.write_frue(offset(place), offset(source), size)
     target.write(offset(SCRIPT_END), b"\0")
     if target.frue.foomy:
@@ -665,8 +675,8 @@ def build(folder, european_folder, usa_path, patch_path, output, report):
     patch = patch_path.read_bytes()
     prefix = PATCHES.get(zlib.crc32(patch))
     if not prefix:
-        raise TextError(f"{patch_path} is not a headerless patch of Frue Lufia 8.2")
-    frue = IpsRom(usa, patch, prefix == "foomy")
+        raise TextError(f"{patch_path} is not a supported Frue Lufia input")
+    frue = FrueRom(usa, patch, prefix)
     japan = Image.__new__(Image)
     japan.data, japan.present = bytearray(IMAGE_LIMIT), bytearray(IMAGE_LIMIT)
     japan.apply(european_folder / "text-ja.dat", 7)
@@ -688,7 +698,7 @@ def main():
                         help="files of the German, Spanish, Dutch and Japanese ROM")
     parser.add_argument("usa", type=Path, help="USA ROM")
     parser.add_argument("patch", type=Path,
-                        help="Frue_Lufia_v8-2_headerless.ips or TheWrathOfFoomy_v8-2_headerless.ips")
+                        help="Patched 8.1 US image or headerless 8.2 IPS (Frue or Foomy)")
     parser.add_argument("--output", type=Path,
                         default=Path(__file__).resolve().parent.parent / "patches/data")
     parser.add_argument("--report", action="store_true", help="list the new bytes")

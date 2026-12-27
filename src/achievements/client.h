@@ -1,5 +1,7 @@
 #pragma once
 
+#include "lufia2_game_data.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -22,7 +24,10 @@ void Lufia2AchievementsClearPassword(void);
 
 void Lufia2AchievementsHashRom(char hash[33], const uint8_t *rom, size_t size);
 void Lufia2AchievementsStoreHash(const char *language, const char hash[33]);
-void Lufia2AchievementsStart(const char *language, bool us_base, bool frue, const uint8_t *wram,
+bool Lufia2AchievementsHasPatchHash(Lufia2FruePatch variant);
+bool Lufia2AchievementsIdentifyPatch(Lufia2FruePatch variant, const uint8_t *rom, size_t size);
+void Lufia2AchievementsStart(const char *language, bool us_base, Lufia2FruePatch variant,
+                            const uint8_t *wram,
                             const uint8_t *sram, size_t sram_size, void (*notify)(const char *, int));
 bool Lufia2AchievementsConnecting(void);
 void Lufia2AchievementsIdle(void);

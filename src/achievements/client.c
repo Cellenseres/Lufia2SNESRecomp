@@ -265,7 +265,30 @@ static bool ReadHash(const char *path, char out[33]) {
     return true;
 }
 
-void Lufia2AchievementsStart(const char *language, bool us_base, bool frue, const uint8_t *wram,
+static const char *PatchHashPath(Lufia2FruePatch variant) {
+    switch (variant) {
+    case LUFIA2_FRUE_81: return LUFIA2_GAME_DATA_DIRECTORY "/ra-frue-81.hash";
+    case LUFIA2_FRUE_82: return LUFIA2_GAME_DATA_DIRECTORY "/ra-frue-82.hash";
+    case LUFIA2_FRUE_FOOMY: return LUFIA2_GAME_DATA_DIRECTORY "/ra-foomy-82.hash";
+    default: return NULL;
+    }
+}
+
+bool Lufia2AchievementsHasPatchHash(Lufia2FruePatch variant) {
+    const char *path = PatchHashPath(variant);
+    char hash[33];
+    return path && ReadHash(path, hash);
+}
+
+bool Lufia2AchievementsIdentifyPatch(Lufia2FruePatch variant, const uint8_t *rom, size_t size) {
+    const char *path = PatchHashPath(variant);
+    char hash[33];
+    Lufia2AchievementsHashRom(hash, rom, size);
+    return path && hash[0] && SDL_SaveFile(path, hash, 32);
+}
+
+void Lufia2AchievementsStart(const char *language, bool us_base, Lufia2FruePatch variant,
+                            const uint8_t *wram,
                             const uint8_t *sram, size_t sram_size, void (*notify)(const char *, int)) {
     if (!s_client)
         return;
@@ -275,18 +298,25 @@ void Lufia2AchievementsStart(const char *language, bool us_base, bool frue, cons
             Notify("RA  Not signed in");
         return;
     }
-    const char *path = HashPath(language);
-    if (frue || !path) {
-        Notify("RA off for this patch");
+    const bool patched = variant != LUFIA2_FRUE_NONE;
+    /* The Japanese program has a separate RAM layout. The US patch hash
+     * only describes the program used by the Western releases. */
+    if (patched && !strcmp(language, "ja")) {
+        Notify("RA  Japanese Frue not supported");
+        return;
+    }
+    const char *path = patched ? PatchHashPath(variant) : HashPath(language);
+    if (!path) {
+        Notify("RA  Unknown game data");
         return;
     }
     /* ES and NL can be text overlays on a verified US export. A separate
      * Japanese program or a European-only install must use its own hash. */
-    if (us_base && (!strcmp(language, "es") || !strcmp(language, "nl")))
+    if (!patched && us_base && (!strcmp(language, "es") || !strcmp(language, "nl")))
         ReadHash(HashPath(""), s_us_hash);
     if (!ReadHash(path, s_hash)) {
         if (!s_us_hash[0]) {
-            Notify("RA  Select original ROM again");
+            Notify(patched ? "RA  Select US ROM for Frue" : "RA  Select original ROM again");
             return;
         }
         memcpy(s_hash, s_us_hash, sizeof(s_hash));

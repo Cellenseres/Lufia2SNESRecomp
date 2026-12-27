@@ -61,7 +61,9 @@ Sign in under **Settings > RetroAchievements** in the launcher. For an older
 The [existing set](https://retroachievements.org/game/1005/hashes) supports
 the US and German originals. Spanish and Dutch text can use the same set
 when applied to imported US game data. The Japanese program needs its own
-supported hash. Frue Lufia 8.2 and Foomy disable achievements.
+supported hash. With Frue Lufia, the launcher identifies the patched US image
+for each version separately. RetroAchievements currently lists 8.1. The
+Japanese program cannot use the US patch set.
 
 Only Casual mode is available. Press F11, then Tab (gamepad Select + R, then Y)
 to browse achievements after choosing a save file. “Remember me” stores a
@@ -71,13 +73,13 @@ Sign out in Settings to remove it. Report port issues [here](https://github.com/
 ## Frue Lufia Experience
 
 [Frue Lufia](https://www.romhacking.net/) by Artemis changes the balance, fixes
-bugs and has a new English translation. Version 8.2 can be used with all
-supported ROMs. The new translation is only available in English.
+bugs and has a new English translation. Install 8.1 and 8.2 side by side
+and switch versions in Settings. Other languages keep their original text.
 
-The patch is not included. Download it, click Install next to "Frue Lufia" in the
-launcher and select the ZIP or IPS file. Then turn on "Frue Lufia Experience" in
-the settings. The bonus "The Wrath of Foomy" from the same ZIP has its own switch,
-and MSU-1 packs work as usual. More details are in [SETTINGS.md](docs/SETTINGS.md).
+Click **Install** next to **Frue Lufia**. Choose the [RetroAchievements 8.1
+patch](https://retroachievements.org/game/1005/hashes) (ZIP or BPS) or the
+8.2 download (ZIP or IPS). Use **US ROM** once after installation for 8.1
+and for achievement detection. See [Settings](docs/SETTINGS.md) for details.
 
 ## Controls
 

@@ -9,7 +9,7 @@ import re
 from typing import NamedTuple
 
 from cfg65816 import CONDITIONAL, IMM_M, IMM_X, OPCODES, OPERAND_LEN
-from frue_routines import FRUE_ROUTINES
+from frue_routines import FRUE_ROUTINES, Since82
 from port_routines import PORT_ROUTINES, PortRom, place
 
 MODES = ((0, 0), (0, 1), (1, 0), (1, 1))
@@ -77,6 +77,7 @@ class Code:
         self.indirect = set()
         self.pushed = set()
         self.routines = [[], []]
+        self.frue81_count = 0
 
     def word(self, pc):
         low = self.rom.byte(pc)
@@ -186,6 +187,11 @@ class Code:
     def add_port_routines(self):
         self.routines = place(self.rom, {pc for pc, _, _ in self.states}, self.program,
                               (PORT_ROUTINES, FRUE_ROUTINES))
+        # Order the hook table after placement so existing routine addresses stay stable.
+        added = {self.program.address(r.site) for r in FRUE_ROUTINES
+                 if isinstance(r, Since82) and self.program.name in r.releases}
+        self.routines[1].sort(key=lambda pair: pair[0] in added)
+        self.frue81_count = len(self.routines[1]) - len(added)
         self.entries = {start for group in self.routines for _, start in group}
         self.explore()
 
@@ -434,7 +440,8 @@ class Emitter:
                 *pointer("kRanges", True), "    kDispatch,", f"    {{{banks}}},", *pointer("kCalls", True),
                 *pointer("kCodeAddresses", program.code_addresses),
                 *pointer("kRamAddresses", program.ram_addresses),
-                *pointer("kPortRoutines", True), *pointer("kFrueRoutines", True), "};", ""]
+                *pointer("kPortRoutines", True), *pointer("kFrueRoutines", True),
+                f"    {self.code.frue81_count}u,", "};", ""]
 
     def generate(self):
         regions = list(self.regions())

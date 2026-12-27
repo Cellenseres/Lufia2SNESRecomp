@@ -1,4 +1,4 @@
-"""The code changes of Frue Lufia 8.2 by Artemis and the authors it names.
+"""The code changes of Frue Lufia 8.1 and 8.2 by Artemis and the authors it names.
 
 The port installs them only for the Frue Lufia Experience. The tables they read
 come from the patch file of the player, see frue_import.py. Changes that the
@@ -21,10 +21,14 @@ SOUND_LENGTHS = (0x375, 0x30)
 USA = ("usa",)
 
 
+class Since82(Routine):
+    """Hooks added after Frue Lufia 8.1."""
+
+
 def _start_music(site, back):
     """The chest jingles are uploaded once, next to the sound program."""
     first, second = SOUNDS, SOUNDS + SOUND_LENGTHS[0]
-    return Routine(site, (
+    return Since82(site, (
         ("PHP", "imp"),
         ("REP", "imm8", 0x10),
         ("LDY", "imm_x", 0x539c, 2),
@@ -48,7 +52,7 @@ def _start_music(site, back):
 
 
 def _jingle(site, sound):
-    return Routine(site, (
+    return Since82(site, (
         ("LDA", "imm_m", sound, 1),
         ("JSL", "long", 0x80953b),
         ("JMP", "abs", 0x8ec272),
@@ -81,16 +85,16 @@ FRUE_ROUTINES = (
     _jingle(0x8ec253, 0x4b),
     _jingle(0x8ec268, 0x43),
     _jingle(0x8ec26c, 0x4c),
-    Routine(0x8ec2bc, (("JMP", "abs", 0x8ec2c0),)),
+    Since82(0x8ec2bc, (("JMP", "abs", 0x8ec2c0),)),
     # A payment the party cannot afford leaves no gold.
     Routine(0x80bf65, (("STZ", "abs", 0x0a8a), ("JMP", "abs", 0x80bf68))),
     Routine(0x80bf6a, (("STZ", "abs", 0x0a8c), ("JMP", "abs", 0x80bf6d))),
-    Routine(0x80917f, (
+    Since82(0x80917f, (
         ("STA", "long", 0x7e3800),
         *_SHUFFLE,
         ("RTL", "imp"),
     ), USA),
-    Routine(0x8091ce, (
+    Since82(0x8091ce, (
         ("AND", "imm_m", 0x0f, 1),
         ("STA", "[dp],y", 0x60),
         *_SHUFFLE,
@@ -265,7 +269,7 @@ FRUE_ROUTINES = (
         ("JMP", "abs", 0x839459),
     )),
     # Nothing is placed on the stairs or on the party.
-    Routine(0x8399d3, (
+    Since82(0x8399d3, (
         ("PHX", "imp"),
         ("LDA", "abs", 0xe6a9),
         ("SEC", "imp"),
@@ -339,7 +343,7 @@ FRUE_ROUTINES = (
         ("RTS", "imp"),
     )),
     Routine(0x839c7b, (("JMP", "abs", 0x839be7),)),
-    Routine(0x839e75, (
+    Since82(0x839e75, (
         ("PHP", "imp"),
         ("SEP", "imm8", 0x30),
         ("LDA", "imm_m", 0xff, 1),
@@ -392,7 +396,7 @@ FRUE_ROUTINES = (
         ("JMP", "abs", 0x83fbb0),
     )),
     # The message window has one more row, which kept old letters.
-    Routine(0x8599b3, (
+    Since82(0x8599b3, (
         ("LDA", "imm_m", 8, 2),
         "row",
         ("JSR", "abs", 0x859a71),
@@ -400,7 +404,7 @@ FRUE_ROUTINES = (
         ("BNE", RELATIVE, "row"),
         ("JMP", "abs", 0x8599da),
     ), USA),
-    Routine(0x859d88, (("LDA", "imm_m", 0x0200, 2), ("JMP", "abs", 0x859d8b)), USA),
+    Since82(0x859d88, (("LDA", "imm_m", 0x0200, 2), ("JMP", "abs", 0x859d8b)), USA),
     # The names of Foomy's attacks.
     Routine(0x859550, (
         ("CPX", "imm_x", 2 * FIRST_FOOMY_ATTACK, 2),
@@ -471,4 +475,15 @@ FRUE_ROUTINES = (
     _wish(0x82c55a, 0, 0x82c55e),
     _wish(0x82c55f, 2, 0x82c563),
     _wish(0x82c572, 0, 0x82c576),
+    # Preserve the menu layers during a special capsule monster evolution.
+    Since82(0x82ccda, (
+        ("JSR", "abs", 0x829353),
+        ("JSR", "abs", 0x828345),
+        ("JMP", "abs", 0x82ccdd),
+    )),
+    Since82(0x82ccf3, (
+        ("JSL", "long", 0x8093fe),
+        ("JSR", "abs", 0x82836a),
+        ("JMP", "abs", 0x82ccf7),
+    )),
 )

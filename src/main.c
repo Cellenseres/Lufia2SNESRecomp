@@ -703,6 +703,16 @@ static bool LoadVerifiedRom(const char *path,
     return true;
 }
 
+bool Lufia2FruePrepareFromFile(const char *path) {
+    uint8_t *rom = NULL;
+    uint32_t size = 0;
+    if (!LoadVerifiedRom(path, &rom, &size, true))
+        return false;
+    const bool ok = Lufia2FruePrepare(LUFIA2_GAME_DATA_DIRECTORY, rom, size);
+    free(rom);
+    return ok;
+}
+
 /* One of the exported files stands for the whole set in the launcher. The
  * Japanese release brings only one. */
 static const char *const kGameDataMarkers[] = {
@@ -802,6 +812,11 @@ static bool LoadGameImage(char *path, size_t capacity,
         snprintf(path, capacity, "%s", exported);
         return true;
     }
+    if ((Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY, LUFIA2_FRUE_81) ||
+         Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY, LUFIA2_FRUE_82) ||
+         Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY, LUFIA2_FRUE_FOOMY)) &&
+        !Lufia2FruePrepare(LUFIA2_GAME_DATA_DIRECTORY, *image, *size))
+        fprintf(stderr, "[frue-lufia] could not prepare all installed patches\n");
     if (!Lufia2ShrineGraphicsApply(image, size)) {
         fprintf(stderr, "[rom] Could not repair the US shrine graphics.\n");
         free(*image);
@@ -937,7 +952,13 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
         Lufia2LanguageSelect(language);
         Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);
     }
-    Lufia2FrueSetEnabled(ReadIniBool(
+    char version[16];
+    const bool prefer81 = ReadIniText("config.ini", "Lufia2Features", "FrueVersion",
+                                     version, sizeof(version)) && !strcmp(version, "8.1");
+    const bool has81 = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY, LUFIA2_FRUE_81);
+    const bool has82 = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY, LUFIA2_FRUE_82);
+    Lufia2FrueSelect(has81 && (prefer81 || !has82) ? LUFIA2_FRUE_81 : LUFIA2_FRUE_82);
+    Lufia2FrueSetEnabled((has81 || has82) && ReadIniBool(
         "config.ini", "Lufia2Features", "FrueLufia", false));
     Lufia2FoomySetEnabled(ReadIniBool(
         "config.ini", "Lufia2Features", "WrathOfFoomy", false));
@@ -1073,6 +1094,8 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
             Lufia2SoundMenuFixEnabled() ? 1 : 0);
         PersistText("Lufia2Features", "Language",
             Lufia2LanguageSelected());
+        PersistText("Lufia2Features", "FrueVersion",
+            Lufia2FrueSelected() == LUFIA2_FRUE_81 ? "8.1" : "8.2");
         PersistInt("Lufia2Features", "FrueLufia",
             Lufia2FrueEnabled() ? 1 : 0);
         PersistInt("Lufia2Features", "WrathOfFoomy",
@@ -3227,14 +3250,22 @@ int main(int argc, char **argv) {
         if (!Lufia2GameDataApplyLanguage(language, &rom_data, &rom_size)) {
             if (!Lufia2LanguageAvailable(""))
                 return 1;
+            Lufia2LanguageSelect("");
             source_language = "";
         }
     }
-    const bool frue = Lufia2FrueEnabled() &&
-        Lufia2GameDataApplyFrue(LUFIA2_GAME_DATA_DIRECTORY, &rom_data, &rom_size);
-    if (Lufia2FrueEnabled() && !frue)
-        fprintf(stderr, "[frue-lufia] install the patch in the launcher first; "
-                        "the game runs without it\n");
+    const Lufia2FruePatch frue = Lufia2FrueEnabled()
+        ? Lufia2GameDataApplyFrue(LUFIA2_GAME_DATA_DIRECTORY, &rom_data, &rom_size)
+        : LUFIA2_FRUE_NONE;
+    if (Lufia2FrueEnabled() && !frue) {
+        const char *help = "Select US ROM next to Frue Lufia in the launcher. "
+                           "If the patch is damaged, install it again.";
+        fprintf(stderr, "[frue-lufia] %s\n", help);
+        if (!getenv("SNESRECOMP_NO_LAUNCHER"))
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Frue Lufia", help, NULL);
+        free(rom_data);
+        return 1;
+    }
 
     {
         Lufia2UiPanelAsset rom_panel = {0};
@@ -3325,7 +3356,7 @@ int main(int argc, char **argv) {
     Lufia2CaveStairsInstall();
     Lufia2PortRoutinesInstall(rom_data, rom_size);
     if (frue)
-        Lufia2FrueRoutinesInstall();
+        Lufia2FrueRoutinesInstall(frue == LUFIA2_FRUE_81);
 
     Snes *snes = SnesInit(rom_data, (int)rom_size);
     if (!snes) {

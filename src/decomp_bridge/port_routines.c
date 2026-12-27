@@ -105,9 +105,10 @@ static void EnterPortRoutine(CpuState *cpu, uint32_t pc) {
         EnterRoutineAt(program->frue_routines, program->frue_routine_count, pc);
 }
 
-void Lufia2FrueRoutinesInstall(void) {
+void Lufia2FrueRoutinesInstall(bool version81) {
     const NativeProgram *program = lufia2_native_program;
-    for (size_t i = 0; i < program->frue_routine_count; ++i)
+    const size_t count = version81 ? program->frue81_routine_count : program->frue_routine_count;
+    for (size_t i = 0; i < count; ++i)
         interp_bridge_set_pre_opcode_hook(program->frue_routines[i].site, EnterPortRoutine);
 }
 

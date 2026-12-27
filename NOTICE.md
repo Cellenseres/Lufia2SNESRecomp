@@ -16,7 +16,7 @@
 `lib/snesrecomp-platform` is a separate repository included as a submodule and
 carries its own license and third-party attribution.
 
-**Frue Lufia 8.2**, used by the optional Frue Lufia Experience
+**Frue Lufia 8.1 and 8.2**, used by the optional Frue Lufia Experience
 
 - By Artemis and the contributors named in its documentation
 - `scripts/frue_routines.py` follows its code changes. Its text and graphics are

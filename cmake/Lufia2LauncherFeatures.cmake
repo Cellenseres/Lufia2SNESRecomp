@@ -28,24 +28,37 @@ function(lufia2_target_launcher_features target)
             }
             ImGui::EndCombo();
         }
-        const bool frue_installed = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY);
-        bool frue = Lufia2FrueEnabled() && frue_installed;
-        ImGui::BeginDisabled(!frue_installed);
+        const bool has81 = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY, LUFIA2_FRUE_81);
+        const bool has82 = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY, LUFIA2_FRUE_82);
+        if (has81 && has82 &&
+            ImGui::BeginCombo("Frue version", Lufia2FrueSelected() == LUFIA2_FRUE_81 ? "8.1" : "8.2")) {
+            if (ImGui::Selectable("8.1", Lufia2FrueSelected() == LUFIA2_FRUE_81))
+                Lufia2FrueSelect(LUFIA2_FRUE_81);
+            if (ImGui::Selectable("8.2", Lufia2FrueSelected() == LUFIA2_FRUE_82))
+                Lufia2FrueSelect(LUFIA2_FRUE_82);
+            ImGui::EndCombo();
+        }
+        const bool version81 = Lufia2FrueSelected() == LUFIA2_FRUE_81;
+        const bool installed = version81 ? has81 : has82;
+        const bool ready = !version81 || Lufia2Frue81Ready(LUFIA2_GAME_DATA_DIRECTORY);
+        bool frue = Lufia2FrueEnabled() && installed;
+        ImGui::BeginDisabled(!installed || (!ready && !frue));
         if (ImGui::Checkbox("Frue Lufia Experience", &frue))
             Lufia2FrueSetEnabled(frue);
         ImGui::EndDisabled();
-        ImGui::TextWrapped(
-            "Balance changes and fixes of the Frue Lufia 8.2 patch by Artemis. "
-            "English also gets its new translation.");
-        const bool foomy_installed = Lufia2FoomyAvailable(LUFIA2_GAME_DATA_DIRECTORY);
-        bool foomy = Lufia2FoomyEnabled() && foomy_installed;
-        ImGui::BeginDisabled(!frue || !foomy_installed);
-        if (ImGui::Checkbox("The Wrath of Foomy", &foomy))
-            Lufia2FoomySetEnabled(foomy);
-        ImGui::EndDisabled();
-        ImGui::TextWrapped("Foomy replaces the last boss and is much harder. Needs Frue Lufia.");
-        if (!frue_installed || !foomy_installed)
-            ImGui::TextWrapped("Install the patch on the main page first.");
+        if (installed && !ready)
+            ImGui::TextWrapped("Select US ROM next to Frue Lufia on the main page to finish installing 8.1.");
+        else
+            ImGui::TextWrapped("Balance changes and fixes by Artemis. English also gets a new translation.");
+        if (!version81) {
+            const bool bonus = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY, LUFIA2_FRUE_FOOMY);
+            bool foomy = Lufia2FoomyEnabled() && bonus;
+            ImGui::BeginDisabled(!frue || !bonus);
+            if (ImGui::Checkbox("The Wrath of Foomy", &foomy))
+                Lufia2FoomySetEnabled(foomy);
+            ImGui::EndDisabled();
+            ImGui::TextWrapped("Foomy replaces the last boss. Install the full 8.2 ZIP to add it.");
+        }
     }
     end_panel();
     ImGui::Spacing();
@@ -66,32 +79,44 @@ function(lufia2_target_launcher_features target)
     set(_frue_row [=[
         draw_save_row(m, th);
     }
-    static bool frue_rejected = false;
-    const bool frue_installed = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY);
-    const bool frue_complete = frue_installed &&
-        Lufia2FoomyAvailable(LUFIA2_GAME_DATA_DIRECTORY);
+    static const char *frue_error = nullptr;
+    const bool has81 = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY, LUFIA2_FRUE_81);
+    const bool has82 = Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY, LUFIA2_FRUE_82);
+    const bool needs_rom = has81 && !Lufia2Frue81Ready(LUFIA2_GAME_DATA_DIRECTORY);
     ImGui::Dummy(ImVec2(0, px(4)));
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(col(th.text_muted), "Frue Lufia");
     ImGui::SameLine(px(110));
-    if (frue_complete)
-        ImGui::TextColored(col(th.good), "8.2 installed");
-    else if (frue_rejected)
-        ImGui::TextColored(col(th.warn), "not Frue Lufia 8.2");
-    else if (frue_installed)
-        ImGui::TextColored(col(th.good), "8.2 without Foomy");
+    if (frue_error)
+        ImGui::TextColored(col(th.warn), "%s", frue_error);
+    else if (needs_rom)
+        ImGui::TextColored(col(th.warn), "8.1 needs ROM");
+    else if (has81 || has82)
+        ImGui::TextColored(col(th.good), "%s", has81 && has82 ? "8.1 + 8.2" : has81 ? "8.1" : "8.2");
     else
         ImGui::TextColored(col(th.text_muted), "not installed");
-    if (!frue_complete) {
-        const float width = px(84);
-        ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - width);
-        if (ImGui::Button("Install", ImVec2(width, px(30))))
-            ui_pick_file(m, "Select Frue Lufia 8.2", {"*.zip", "*.ips"},
-                         "Frue Lufia 8.2 (ZIP or IPS)", [](const char *path) {
+    const float width = px(84);
+    const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+    if (has81 || has82) {
+        ImGui::SameLine(right - width * 2 - px(8));
+        if (ImGui::Button("US ROM", ImVec2(width, px(30))))
+            ui_pick_file(m, "Select the original US ROM", {"*.sfc", "*.smc"},
+                         "Lufia II (USA)", [](const char *path) {
                 if (path)
-                    frue_rejected = !Lufia2FrueImport(LUFIA2_GAME_DATA_DIRECTORY, path);
+                    frue_error = Lufia2FruePrepareFromFile(path) ? nullptr : "Check US ROM";
             });
+        ImGui::SetItemTooltip("Select the original US ROM once for 8.1 and achievement detection.");
     }
+    ImGui::SameLine(right - width);
+    if (ImGui::Button("Install", ImVec2(width, px(30))))
+        ui_pick_file(m, "Select Frue Lufia", {"*.zip", "*.ips", "*.bps"},
+                     "Frue Lufia 8.1 (BPS) or 8.2 (IPS), ZIP accepted", [m](const char *path) {
+            if (!path)
+                return;
+            frue_error = Lufia2FrueImport(LUFIA2_GAME_DATA_DIRECTORY, path) ? nullptr : "Check patch";
+            if (!frue_error && m->rom_full[0])
+                Lufia2FruePrepareFromFile(m->rom_full);
+        });
     end_panel();]=])
     string(FIND "${_source}" "${_game_card_end}" _pos)
     if(_pos EQUAL -1)
@@ -111,7 +136,7 @@ function(lufia2_target_launcher_features target)
         message(FATAL_ERROR "The pinned recomp-ui Defaults context changed")
     endif()
     string(REPLACE "${_reset}"
-        "${_reset}\n            Lufia2SoundMenuSetFixEnabled(true);\n            Lufia2LanguageSelect(\"\");\n            Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);\n            Lufia2FrueSetEnabled(false);\n            Lufia2FoomySetEnabled(false);"
+        "${_reset}\n            Lufia2SoundMenuSetFixEnabled(true);\n            Lufia2LanguageSelect(\"\");\n            Lufia2LanguageRefresh(LUFIA2_GAME_DATA_DIRECTORY);\n            Lufia2FrueSelect(Lufia2FrueAvailable(LUFIA2_GAME_DATA_DIRECTORY, LUFIA2_FRUE_82) ? LUFIA2_FRUE_82 : LUFIA2_FRUE_81);\n            Lufia2FrueSetEnabled(false);\n            Lufia2FoomySetEnabled(false);"
         _source "${_source}")
     file(WRITE "${_overlay}"
         "#include \"patches/lufia2_sound_menu.h\"\n#include \"src/lufia2_game_data.h\"\n#include \"src/achievements/client.h\"\n${_source}")
