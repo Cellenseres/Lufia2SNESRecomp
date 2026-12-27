@@ -52,7 +52,17 @@ copy `saves` and `gamedata` over.
 - MSU-1 audio, see [msu/README.md](msu/README.md)
 - Switchable text language and custom translations, see
   [TRANSLATIONS.md](scripts/TRANSLATIONS.md)
-- Optional Frue Lufia Experience, see [SETTINGS.md](docs/SETTINGS.md)
+- Optional Frue Lufia Experience, see below
+
+## Frue Lufia Experience
+
+[Frue Lufia](https://www.romhacking.net/) by Artemis changes the balance, fixes
+bugs and has a new English translation. Version 8.2 can be used with all
+supported ROMs. The new translation is only available in English.
+
+The patch is not included. Download it, click Install next to "Frue Lufia" in the
+launcher and select the ZIP or IPS file. Then turn on "Frue Lufia Experience" in
+the settings. More details are in [SETTINGS.md](docs/SETTINGS.md).
 
 ## Controls
 
@@ -84,6 +94,7 @@ The following bugs of the original game are fixed:
 - Missing message for some item drops
 - Play time wrapped around after 99 hours
 - Leftover letters in equipment names
+- Wrong wall and walking flags on six maps
 
 For known issues see [ISSUES.md](ISSUES.md).
 
