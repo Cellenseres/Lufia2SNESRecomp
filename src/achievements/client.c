@@ -68,7 +68,7 @@ static void RC_CCONV OnEvent(const rc_client_event_t *event, rc_client_t *client
     char message[96];
     switch (event->type) {
     case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED:
-        Lufia2UnlockEnqueue(achievement, false);
+        Lufia2UnlockEnqueue(achievement);
         break;
     case RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW:
         ++s_challenges;
@@ -488,12 +488,6 @@ bool Lufia2AchievementsEntry(unsigned index, Lufia2Achievement *entry) {
     entry->points = item->points;
     entry->unlocked = item->unlocked != RC_CLIENT_ACHIEVEMENT_UNLOCKED_NONE;
     return true;
-}
-
-void Lufia2AchievementsPreview(unsigned index) {
-    const rc_client_achievement_t *item = ListItem(index);
-    if (item && item->unlocked != RC_CLIENT_ACHIEVEMENT_UNLOCKED_NONE)
-        Lufia2UnlockEnqueue(item, true);
 }
 
 void Lufia2AchievementsShutdown(void) {

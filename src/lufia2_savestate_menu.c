@@ -255,11 +255,9 @@ static void move_selection(int delta) {
 }
 
 static void submit(bool save) {
-    if (s_achievement >= 0) {
-        if (!save)
-            Lufia2AchievementsPreview(s_achievement);
+    if (s_achievement >= 0)
         return;
-    }
+
     char path[288];
 
     RtlEnsureSaveDir();

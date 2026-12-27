@@ -16,11 +16,10 @@ typedef struct {
     const uint32_t *badge;
     unsigned points;
     unsigned elapsed_ms;
-    bool preview;
 } Lufia2Unlock;
 
 struct rc_client_achievement_t;
-void Lufia2UnlockEnqueue(const struct rc_client_achievement_t *achievement, bool preview);
+void Lufia2UnlockEnqueue(const struct rc_client_achievement_t *achievement);
 bool Lufia2UnlockPending(void);
 const Lufia2Unlock *Lufia2UnlockCurrent(void);
 void Lufia2UnlockClear(void);

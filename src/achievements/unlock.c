@@ -84,11 +84,11 @@ static Badge *RequestBadge(const rc_client_achievement_t *achievement) {
     return NULL;
 }
 
-void Lufia2UnlockEnqueue(const rc_client_achievement_t *achievement, bool preview) {
-    if (s_count == QUEUE_SIZE || (preview && s_count))
+void Lufia2UnlockEnqueue(const rc_client_achievement_t *achievement) {
+    if (s_count == QUEUE_SIZE)
         return;
     Notification *item = &s_queue[(s_first + s_count++) % QUEUE_SIZE];
-    item->card = (Lufia2Unlock){.points = achievement->points, .preview = preview};
+    item->card = (Lufia2Unlock){.points = achievement->points};
     SDL_strlcpy(item->card.title, achievement->title, sizeof(item->card.title));
     SDL_strlcpy(item->card.description, achievement->description, sizeof(item->card.description));
     item->badge = RequestBadge(achievement);

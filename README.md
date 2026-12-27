@@ -48,6 +48,7 @@ copy `saves` and `gamedata` over.
 - Frame interpolation for high refresh rates
 - HD Mode 7
 - Save states and rewind
+- [RetroAchievements](#retroachievements) in Casual mode
 - SDL, OpenGL and Vulkan renderers, GLSL shader presets with OpenGL
 - MSU-1 audio, see [msu/README.md](msu/README.md)
 - Switchable text language and custom translations, see
@@ -56,22 +57,22 @@ copy `saves` and `gamedata` over.
 
 ## RetroAchievements
 
-Sign in under **Settings > RetroAchievements** in the launcher. For an older
-`gamedata` folder, select the original ROM once more to identify it.
-The [existing set](https://retroachievements.org/game/1005/hashes) supports
-the US and German originals. Spanish and Dutch text can use the same set
-when applied to imported US game data. For Frue Lufia 8.1 and 8.2, the launcher
-identifies each patched US image separately. The Japanese version needs its
-own supported hash.
+You can earn [RetroAchievements](https://retroachievements.org/game/1005)
+in Casual mode on Windows and Linux. Sign in under **Settings > RetroAchievements**
+in the launcher. If you’re updating from an older version, select your original
+ROM once more so the launcher can identify it.
 
-Achievements use Casual mode. After choosing a save file, press F11, then Tab
-(gamepad Select + R, then Y) to browse them. Press Enter or A on an earned
-achievement to preview its notification. Turn off **Play achievement sound**
-in Settings to keep game audio unchanged.
+The [Lufia II set](https://retroachievements.org/game/1005/hashes) supports
+the US and German releases and Frue Lufia 8.1 and 8.2. You can also play
+with Spanish or Dutch text if you’ve imported the US ROM. Achievements
+aren’t available for the Japanese version yet.
 
-“Remember me” stores a login token in Windows Credential Manager or a
-user-only file on Linux.
-Sign out in Settings to remove it. Report port issues [here](https://github.com/Cellenseres/Lufia2SNESRecomp/issues).
+After choosing a save file, press **F11**, then **Tab** to see your progress.
+On a controller, press **Select + R**, then **Y**. To mute the unlock sound,
+turn off **Play achievement sound** in Settings.
+
+**Remember me** saves a login token in Windows Credential Manager or in a
+private file on Linux. Signing out removes it.
 
 ## Frue Lufia Experience
 

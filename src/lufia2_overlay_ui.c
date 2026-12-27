@@ -750,10 +750,9 @@ static bool unlock_panel(const Lufia2Unlock *card) {
     enum { WIDTH = 168, LEFT = 38, SPACE = WIDTH - LEFT - 7, LINE = 10 };
     char points[24];
     snprintf(points, sizeof(points), "%u %s", card->points, card->points == 1 ? "PT" : "PTS");
-    const char *label = card->preview ? "PREVIEW" : points;
-    const int title_x = LEFT + (card->preview ? 0 : 10);
-    const int label_x = LEFT + SPACE - text_width(label);
-    const int title_width = label_x - title_x - 5;
+    const int title_x = LEFT + 10;
+    const int points_x = LEFT + SPACE - text_width(points);
+    const int title_width = points_x - title_x - 5;
     const int description_y = wrapped_text(NULL, card->title, 0, 7, title_width, 2, LINE, 0) + 2;
     const int end = wrapped_text(NULL, card->description, 0, description_y, SPACE, 3, LINE, 0);
     if (!image_resize(&s_unlock, WIDTH, SDL_max(40, end + 4)))
@@ -761,14 +760,12 @@ static bool unlock_panel(const Lufia2Unlock *card) {
     compact_nine_slice(&s_unlock);
     unlock_badge(&s_unlock, card->badge);
     rect(&s_unlock, LEFT - 3, 5, SPACE + 5, description_y - 9, 0xff202748);
-    if (!card->preview) {
-        for (int i = 0; i < 3; ++i)
-            rect(&s_unlock, LEFT + i, 10 + i, 1, 2, 0xffffd66b);
-        for (int i = 1; i <= 5; ++i)
-            rect(&s_unlock, LEFT + 2 + i, 12 - i, 1, 2, 0xffffd66b);
-    }
+    for (int i = 0; i < 3; ++i)
+        rect(&s_unlock, LEFT + i, 10 + i, 1, 2, 0xffffd66b);
+    for (int i = 1; i <= 5; ++i)
+        rect(&s_unlock, LEFT + 2 + i, 12 - i, 1, 2, 0xffffd66b);
     wrapped_text(&s_unlock, card->title, title_x, 7, title_width, 2, LINE, 0xffffd66b);
-    text(&s_unlock, label_x, 7, label, 0xfffff4d0);
+    text(&s_unlock, points_x, 7, points, 0xfffff4d0);
     wrapped_text(&s_unlock, card->description, LEFT, description_y, SPACE, 3, LINE, s_theme.text);
     return true;
 }
@@ -778,7 +775,6 @@ static void achievement_panel(int selected) {
     char label[80];
     snprintf(label, sizeof(label), "RETROACHIEVEMENTS  %d/%d", selected + 1, count);
     achievement_text(label, 10, 1, s_theme.accent);
-    bool preview = false;
     int first = selected - 2;
     if (first > count - 5) first = count - 5;
     if (first < 0) first = 0;
@@ -794,12 +790,10 @@ static void achievement_panel(int selected) {
             snprintf(label, sizeof(label), "%u PTS  %s  %s", item.points,
                      item.unlocked ? "UNLOCKED" : "LOCKED", item.progress);
             achievement_text(label, 104, 1, s_theme.accent);
-            preview = item.unlocked;
             achievement_text(item.description, 119, 5, s_theme.text);
         }
     }
-    achievement_text(preview ? "UP/DOWN SELECT  A PREVIEW  B BACK" : "UP/DOWN  SELECT    B  BACK",
-                     181, 1, s_theme.muted);
+    achievement_text("UP/DOWN  SELECT    B  BACK", 181, 1, s_theme.muted);
 }
 
 static bool savestate_panel(int max_width) {
