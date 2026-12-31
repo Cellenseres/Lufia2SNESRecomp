@@ -1,0 +1,113 @@
+name: Build Android APK
+run-name: Build Android ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit SHA, branch or tag to build
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Android arm64 and armv7
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.13"
+          cache-disabled: true
+
+      # The runner sets ANDROID_NDK_HOME to a different NDK.
+      - name: Install Android SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A here-string answers the licence prompts without a broken pipe.
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" <<< "$(printf 'y\n%.0s' {1..20})"
+          test -d "$ANDROID_HOME/ndk/28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Install native analyzer toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.1 --profile minimal
+          cargo +1.97.1 --version
+
+      # Without the secrets the APK gets a one-time key: it installs, but does
+      # not update an app that was signed with another key.
+      - name: Prepare signing key
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          keystore="$RUNNER_TEMP/lufia2.keystore"
+          if [[ -n "$KEYSTORE_BASE64" ]]; then
+            base64 -d <<< "$KEYSTORE_BASE64" > "$keystore"
+          else
+            echo "::notice::No signing secrets, using a one-time key"
+            KEYSTORE_PASSWORD=$(openssl rand -hex 16)
+            KEY_ALIAS=test
+            echo "::add-mask::$KEYSTORE_PASSWORD"
+            keytool -genkeypair -keystore "$keystore" -storepass "$KEYSTORE_PASSWORD" \
+              -alias "$KEY_ALIAS" -dname "CN=Lufia2Recomp test" -keyalg RSA -keysize 2048 -validity 365
+          fi
+          {
+            echo "LUFIA2_KEYSTORE=$keystore"
+            echo "LUFIA2_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "LUFIA2_KEY_ALIAS=$KEY_ALIAS"
+          } >> "$GITHUB_ENV"
+
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          JOBS=$(nproc) ports/android/build.sh
+          cp build/android/app-release.apk Lufia2Recomp-android.apk
+
+      - name: Check package
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --verbose Lufia2Recomp-android.apk
+          "$tools/zipalign" -c -P 16 4 Lufia2Recomp-android.apk
+          unzip -Z1 Lufia2Recomp-android.apk > files.txt
+          for file in lib/{arm64-v8a,armeabi-v7a}/lib{main,SDL3}.so \
+              assets/assets/widescreen/lufia2.l2rooms assets/assets/widescreen/lufia2.l2mp \
+              assets/assets/ui/battle_layout.l2ui; do
+            grep -Fxq "$file" files.txt || { echo "Missing in package: $file"; exit 1; }
+          done
+
+      - name: Upload Android build
+        uses: actions/upload-artifact@v7
+        with:
+          path: Lufia2Recomp-android.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
