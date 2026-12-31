@@ -62,12 +62,14 @@ function(lufia2_target_launcher_features target)
     }
     end_panel();
     ImGui::Spacing();
+#ifndef LUFIA2_NO_ACHIEVEMENTS
     if (begin_panel("lufia2_achievements")) {
         eyebrow("RETROACHIEVEMENTS");
         Lufia2AchievementsDrawSettings();
     }
     end_panel();
     ImGui::Spacing();
+#endif
     if (hotkeys_p && !stacked_hotkeys) hotkeys_p->draw(m, &th);
 ]=])
     string(FIND "${_source}" "${_anchor}" _pos)
