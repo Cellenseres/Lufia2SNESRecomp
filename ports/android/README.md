@@ -14,6 +14,10 @@ The controls appear on the screen. **≡** opens the save states and **»** is
 turbo while you hold it. Controllers work as soon as they are connected and hide
 the touch controls. The back gesture asks before it quits the game.
 
+Saves, settings and MSU-1 packs are listed as **Lufia II Recompiled** in the
+system's file manager. To copy a save from or to the PC, close the game and
+exchange `saves/save.srm`. MSU-1 packs go to `msu`.
+
 RetroAchievements, HD Mode 7 and shader presets are only in the desktop version
 for now.
 
