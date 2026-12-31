@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quit_title">Spiel beenden?</string>
+    <string name="quit_message">Der Fortschritt seit dem letzten Speichern geht verloren.</string>
+    <string name="quit">Beenden</string>
+    <string name="resume">Weiterspielen</string>
+</resources>

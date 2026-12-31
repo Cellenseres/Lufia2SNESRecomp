@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lufia II Recompiled</string>
+    <string name="quit_title">Quit the game?</string>
+    <string name="quit_message">Progress since your last save is lost.</string>
+    <string name="quit">Quit</string>
+    <string name="resume">Keep playing</string>
+</resources>

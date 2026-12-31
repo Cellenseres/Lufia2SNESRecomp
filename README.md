@@ -160,6 +160,10 @@ cmake --build build/linux --parallel
 
 For build options (Vulkan etc.) see [docs/SETTINGS.md](docs/SETTINGS.md).
 
+### Android
+
+See [ports/android](ports/android/README.md).
+
 ## License
 
 [PolyForm Noncommercial 1.0.0](LICENSE.md), see also [NOTICE.md](NOTICE.md).

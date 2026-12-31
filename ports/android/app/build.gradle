@@ -1,0 +1,56 @@
+plugins {
+    id "com.android.application"
+}
+
+layout.buildDirectory.set(file("${outputDir}/app"))
+
+android {
+    namespace "com.cellenseres.lufia2recomp"
+    compileSdk 36
+    buildToolsVersion "36.0.0"
+
+    defaultConfig {
+        applicationId "com.cellenseres.lufia2recomp"
+        minSdk 26
+        targetSdk 35
+        versionCode providers.gradleProperty("versionCode").getOrElse("1").toInteger()
+        versionName providers.gradleProperty("versionName").getOrElse("test")
+    }
+
+    sourceSets.main {
+        // SDL's Java side has to match the native library, so take both from one tree.
+        java.srcDirs += "${sdlDir}/android-project/app/src/main/java"
+        jniLibs.srcDirs = ["${nativeDir}/lib"]
+        assets.srcDirs = ["${nativeDir}/assets"]
+    }
+
+    signingConfigs {
+        release {
+            def keystore = System.getenv("LUFIA2_KEYSTORE")
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv("LUFIA2_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("LUFIA2_KEY_ALIAS")
+                keyPassword System.getenv("LUFIA2_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release.storeFile ? signingConfigs.release : null
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    packagingOptions.jniLibs.keepDebugSymbols += "**/*.so"
+
+    lint {
+        checkReleaseBuilds false
+    }
+}
