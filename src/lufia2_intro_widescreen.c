@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "lufia2_intro_margins.h"
 #include "lufia2_intro_trees.h"
@@ -28,6 +29,7 @@ enum {
 
 typedef struct IntroWidescreen {
     bool active;
+    bool splash;
     bool trees_active;
     bool layer_borrowed;
     bool window_borrowed;
@@ -225,6 +227,7 @@ bool Lufia2IntroWidescreenPrepare(
         PpuSetExtraSpace(ppu, (uint8_t)margin);
         PpuSetWidescreenLayerMask(
             ppu, (uint8_t)(ppu->screenEnabled[0] & SCENE_BG_MASK));
+        s_state.splash = true;
         return true;
     }
     if (!Lufia2IntroWidescreenIsPainted(ppu, runtime_map)) {
@@ -288,9 +291,29 @@ Lufia2IntroPostState Lufia2IntroWidescreenGetPostState(void) {
         s_state.line_scroll_x, s_state.lines};
 }
 
+/* Past its flat border the layer wraps and shows the logo again. */
+static void ExtendBorders(
+    uint8_t *frame, size_t width, size_t height, size_t margin) {
+    enum { PIXEL_BYTES = 4 };
+    if (!frame || width < NATIVE_WIDTH + 2u * margin)
+        return;
+    for (size_t y = 0; y < height; y++) {
+        uint8_t *line = frame + y * width * PIXEL_BYTES;
+        const uint8_t *left = line + margin * PIXEL_BYTES;
+        const uint8_t *right = left + (NATIVE_WIDTH - 1) * PIXEL_BYTES;
+        for (size_t x = 0; x < margin; x++) {
+            memcpy(line + x * PIXEL_BYTES, left, PIXEL_BYTES);
+            memcpy(line + (margin + NATIVE_WIDTH + x) * PIXEL_BYTES,
+                   right, PIXEL_BYTES);
+        }
+    }
+}
+
 void Lufia2IntroWidescreenPaint(
     const Ppu *ppu, uint8_t *frame, size_t width, size_t height,
     unsigned margin) {
+    if (s_state.splash)
+        ExtendBorders(frame, width, height, margin);
     if (!s_state.active)
         return;
     Lufia2IntroMarginsApply(
@@ -304,6 +327,7 @@ void Lufia2IntroWidescreenPaint(
 }
 
 void Lufia2IntroWidescreenRelease(Ppu *ppu) {
+    s_state.splash = false;
     if (!ppu || (!s_state.layer_borrowed && !s_state.window_borrowed))
         return;
     if (s_state.layer_borrowed) {
