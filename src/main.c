@@ -102,6 +102,9 @@
 #include "lufia2_video_handoff.h"
 #include "lufia2_video_policy.h"
 #include "desktop_glue.h"
+#if defined(__ANDROID__)
+#include "android_host.h"
+#endif
 
 enum {
     SNES_WIDTH = 256,
@@ -166,7 +169,9 @@ enum { LUFIA2_ROM_COUNT = sizeof(kLufia2Sha1) / sizeof(kLufia2Sha1[0]) };
 enum {
     LUFIA2_LAUNCHER_RENDERER_SDL = 0,
     LUFIA2_LAUNCHER_RENDERER_SDL_SOFTWARE,
+#if !defined(__ANDROID__)
     LUFIA2_LAUNCHER_RENDERER_OPENGL,
+#endif
 #if SNESRECOMP_PLATFORM_HAS_VULKAN
     LUFIA2_LAUNCHER_RENDERER_VULKAN,
 #endif
@@ -176,7 +181,9 @@ enum {
 static const char *const kLufia2LauncherRendererLabels[] = {
     "SDL Accelerated",
     "SDL Software",
+#if !defined(__ANDROID__)
     "OpenGL 3.3",
+#endif
 #if SNESRECOMP_PLATFORM_HAS_VULKAN
     "Vulkan",
 #endif
@@ -531,13 +538,21 @@ static bool EnsureDefaultConfig(const char *path) {
         "\n"
         "[Graphics]\n"
         "WindowScale = 3\n"
+#if defined(__ANDROID__)
+        "Fullscreen = 1\n"
+#else
         "Fullscreen = 0\n"
+#endif
         "IgnoreAspectRatio = 0\n"
         "DisplayAspect = 4:3\n"
         "# OutputMethod: SDL, SDL-Software, OpenGL, Vulkan.\n"
         "# Vulkan needs a build configured with LUFIA2_ENABLE_VULKAN=ON;\n"
         "# it falls back to OpenGL when it cannot start.\n"
+#if defined(__ANDROID__)
+        "OutputMethod = SDL\n"
+#else
         "OutputMethod = OpenGL\n"
+#endif
         "LinearFiltering = 0\n"
         "Shader =\n"
         "VisualPreset = CleanHD\n"
@@ -858,8 +873,10 @@ static int LauncherRendererFromOutputMethod(int output_method) {
     switch (output_method) {
     case kOutputMethod_SDLSoftware:
         return LUFIA2_LAUNCHER_RENDERER_SDL_SOFTWARE;
+#if !defined(__ANDROID__)
     case kOutputMethod_OpenGL:
         return LUFIA2_LAUNCHER_RENDERER_OPENGL;
+#endif
     case kOutputMethod_SDL:
     default:
         return LUFIA2_LAUNCHER_RENDERER_SDL;
@@ -878,8 +895,10 @@ static uint8 OutputMethodFromLauncherRenderer(int renderer) {
     switch (renderer) {
     case LUFIA2_LAUNCHER_RENDERER_SDL_SOFTWARE:
         return kOutputMethod_SDLSoftware;
+#if !defined(__ANDROID__)
     case LUFIA2_LAUNCHER_RENDERER_OPENGL:
         return kOutputMethod_OpenGL;
+#endif
     case LUFIA2_LAUNCHER_RENDERER_SDL:
     default:
         return kOutputMethod_SDL;
@@ -1082,8 +1101,11 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
     gi.has_renderer = 1;
     gi.renderer_labels = kLufia2LauncherRendererLabels;
     gi.num_renderers = LUFIA2_LAUNCHER_RENDERER_COUNT;
+#if !defined(__ANDROID__)
+    /* Both need the OpenGL or Vulkan presenter. */
     gi.has_sharp_filter = 1;
     gi.has_affine_filter = 1;
+#endif
     gi.has_frame_interp = 1;
 
     host_report_breadcrumb("launcher: opening recomp-ui");
@@ -1227,11 +1249,23 @@ static uint32_t ReadKeyboardInput(void) {
     return p;
 }
 
-static uint32_t ReadGamepadInput(void) {
-    if (s_player1_source != PLAYER_INPUT_GAMEPAD || !s_gamepad)
-        return 0;
+/* A phone has no keyboard to choose instead, so a connected pad just works. */
+static bool GamepadSelected(void) {
+#if defined(__ANDROID__)
+    return true;
+#else
+    return s_player1_source == PLAYER_INPUT_GAMEPAD;
+#endif
+}
 
+/* On Android this includes the touch controls. */
+static uint32_t ReadGamepadInput(void) {
     uint32_t p = 0;
+#if defined(__ANDROID__)
+    p |= Lufia2AndroidTouchButtons();
+#endif
+    if (!GamepadSelected() || !s_gamepad)
+        return p;
 
     if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_DPAD_UP))
         p |= PAD_UP;
@@ -1286,7 +1320,7 @@ static bool RewindGesturePressed(void) {
 }
 
 static void TryOpenFirstGamepad(void) {
-    if (s_player1_source != PLAYER_INPUT_GAMEPAD || s_gamepad)
+    if (!GamepadSelected() || s_gamepad)
         return;
 
     int count = 0;
@@ -1369,6 +1403,14 @@ static void InitPresentationOverrides(const uint8_t *rom, size_t size) {
     Lufia2SetNmiVideoObserver(Lufia2MenuUiLatchSprites);
 }
 
+static const SnesRecompShaderPresetInterface *PresetInterface(void) {
+#if defined(__ANDROID__)
+    return NULL;
+#else
+    return snesrecomp_glsl_shader_preset_interface();
+#endif
+}
+
 static void SetFrameExtra(int extra) {
     g_ws_extra = extra;
     s_frame_width = SNES_WIDTH + 2 * extra;
@@ -1415,8 +1457,7 @@ static bool InitVideo(void) {
         config.shader_preset_path =
             s_visual_preset == LUFIA2_VISUAL_CLEAN_HD
                 ? kCleanHdPresetPath : g_config.shader;
-        config.shader_preset_interface =
-            snesrecomp_glsl_shader_preset_interface();
+        config.shader_preset_interface = PresetInterface();
     } else if (config.backend == SNESRECOMP_PRESENT_BACKEND_VULKAN) {
         /* Clean-HD reaches Vulkan as a scaling policy, not a preset file: the
          * backend runs the same two passes natively and parses no .glslp. */
@@ -1443,8 +1484,7 @@ static bool InitVideo(void) {
         config.shader_preset_path =
             s_visual_preset == LUFIA2_VISUAL_CLEAN_HD
                 ? kCleanHdPresetPath : g_config.shader;
-        config.shader_preset_interface =
-            snesrecomp_glsl_shader_preset_interface();
+        config.shader_preset_interface = PresetInterface();
         created = snesrecomp_presenter_create(
             &config, &s_presenter, error, sizeof(error));
     }
@@ -2637,7 +2677,18 @@ static void HandleHostCommand(int cmd, bool pressed) {
     }
 }
 
-static void HandleGamepadDevice(const SDL_Event *event) {
+static void HandleDeviceEvent(const SDL_Event *event) {
+#if defined(__ANDROID__)
+    if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+        ResetPresentationTimeline();
+    } else if (event->type == SDL_EVENT_RENDER_DEVICE_RESET) {
+        /* The GL context did not survive the background. */
+        snesrecomp_presenter_destroy(s_presenter);
+        s_presenter = NULL;
+        if (!InitVideo())
+            g_fail = true;
+    }
+#endif
     if (event->type == SDL_EVENT_GAMEPAD_ADDED && !s_gamepad) {
         TryOpenFirstGamepad();
     } else if (event->type == SDL_EVENT_GAMEPAD_REMOVED && s_gamepad &&
@@ -2687,11 +2738,31 @@ static bool HandleEvents(void) {
                 HandleHostCommand(cmd, down);
         }
 
-        HandleGamepadDevice(&e);
+        HandleDeviceEvent(&e);
     }
+
+#if defined(__ANDROID__)
+    static bool turbo_held;
+    if (turbo_held != Lufia2AndroidTurboHeld()) {
+        turbo_held = !turbo_held;
+        HandleHostCommand(kKeys_Turbo, turbo_held);
+    }
+    if (Lufia2AndroidTakeMenuTap())
+        s_menu_requested = MENU_SAVE_STATES;
+#endif
 
     return true;
 }
+
+#if defined(__ANDROID__)
+/* The system may end the process at any time after this event. */
+static bool SDLCALL SaveBeforeBackground(void *context, SDL_Event *event) {
+    (void)context;
+    if (event->type == SDL_EVENT_DID_ENTER_BACKGROUND)
+        RtlWriteSram();
+    return true;
+}
+#endif
 
 static void InvalidateDerivedHostState(bool reset_rewind) {
     if (s_audio_stream)
@@ -3115,8 +3186,11 @@ static bool RunMenuLoop(MenuRequest menu) {
                 Lufia2SavestateMenuHandleKey((int)e.key.key, e.key.repeat);
                 closing = !Lufia2SavestateMenuIsOpen();
             }
-            HandleGamepadDevice(&e);
+            HandleDeviceEvent(&e);
         }
+#if defined(__ANDROID__)
+        closing = closing || Lufia2AndroidTakeMenuTap();
+#endif
         if (closing)
             break;
 
@@ -3190,7 +3264,7 @@ static bool RunRewindLoop(void) {
                 else if (e.key.key == SDLK_ESCAPE)
                     snes_rewind_close();
             }
-            HandleGamepadDevice(&e);
+            HandleDeviceEvent(&e);
         }
 
         const uint32_t pad = ReadGamepadInput();
@@ -3477,6 +3551,10 @@ int main(int argc, char **argv) {
     }
 
     TryOpenFirstGamepad();
+#if defined(__ANDROID__)
+    SDL_AddEventWatch(SaveBeforeBackground, NULL);
+    Lufia2AndroidSetGameRunning(true);
+#endif
 
     Lufia2AchievementsStart(source_language, Lufia2GameDataUsesUSBase(), frue, g_ram, g_sram,
                             g_sram_size > 0 ? (size_t)g_sram_size : 0, Lufia2OverlayUiPush);
@@ -3672,6 +3750,9 @@ int main(int argc, char **argv) {
     Lufia2PrintDiagnostics();
 #endif
 
+#if defined(__ANDROID__)
+    SDL_RemoveEventWatch(SaveBeforeBackground, NULL);
+#endif
     RtlWriteSram();
     Lufia2AchievementsShutdown();
     free(s_power_on_state);

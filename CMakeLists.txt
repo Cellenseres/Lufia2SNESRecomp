@@ -9,6 +9,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include("${CMAKE_SOURCE_DIR}/cmake/Lufia2Decomp.cmake")
 include("${CMAKE_SOURCE_DIR}/cmake/Lufia2RuntimeCosts.cmake")
 
+if(ANDROID)
+    # The recompiler's return values need int-sized enums in every library.
+    add_compile_options(-fno-short-enums)
+endif()
+
 option(LUFIA2_ENABLE_PERF_AUDIT "Finite Vita performance audit; no AOT promotion" OFF)
 if(LUFIA2_ENABLE_PERF_AUDIT AND NOT VITA)
     message(FATAL_ERROR "LUFIA2_ENABLE_PERF_AUDIT currently supports the Vita host only")
@@ -109,7 +114,12 @@ else()
     message(FATAL_ERROR "LUFIA2_QUIESCENCE_INDEX_DEFAULT must be auto, indexed or original")
 endif()
 
-option(LUFIA2_ENABLE_ACHIEVEMENTS "Build the RetroAchievements client" ON)
+# The Android build has no libcurl.
+if(ANDROID)
+    option(LUFIA2_ENABLE_ACHIEVEMENTS "Build the RetroAchievements client" OFF)
+else()
+    option(LUFIA2_ENABLE_ACHIEVEMENTS "Build the RetroAchievements client" ON)
+endif()
 
 if(DEFINED LUFIA2_ROOM_VISIBILITY_DEFAULT AND
    NOT LUFIA2_ROOM_VISIBILITY_DEFAULT STREQUAL "game")
@@ -364,7 +374,11 @@ add_subdirectory(
 # Project-owned, game-neutral host-platform layer. Its runtime policy target is
 # SDL-free; its presentation target consumes only public SDL types and raw video
 # frames. Neither target depends on Lufia or generated game code.
-set(SNESRECOMP_PLATFORM_ENABLE_OPENGL ON CACHE BOOL "" FORCE)
+if(ANDROID)
+    set(SNESRECOMP_PLATFORM_ENABLE_OPENGL OFF CACHE BOOL "" FORCE)
+else()
+    set(SNESRECOMP_PLATFORM_ENABLE_OPENGL ON CACHE BOOL "" FORCE)
+endif()
 set(SNESRECOMP_PLATFORM_GL_CORE_DIR
     "${RECOMP_UI_ROOT}/src/third_party" CACHE PATH "" FORCE)
 
@@ -630,7 +644,12 @@ if(LUFIA2_ENABLE_BRIDGE_AUDIT)
 endif()
 
 
-add_executable(Lufia2Recomp
+if(ANDROID)
+    add_library(Lufia2Recomp SHARED)
+else()
+    add_executable(Lufia2Recomp)
+endif()
+target_sources(Lufia2Recomp PRIVATE
     ${SNESRECOMP_RUNNER_SOURCES}
     ${LUFIA2_HOST_SOURCES}
     ${LUFIA2_GENERATED_SOURCES}
@@ -803,7 +822,9 @@ if(NOT VITA)
         endif()
     endif()
 endif()
-snesrecomp_platform_target_glsl_presets(Lufia2Recomp)
+if(NOT ANDROID)
+    snesrecomp_platform_target_glsl_presets(Lufia2Recomp)
+endif()
 
 set(RECOMP_UI_ENABLE_MODS OFF CACHE BOOL "" FORCE)
 include("${RECOMP_UI_ROOT}/recomp_ui.cmake")
@@ -816,6 +837,12 @@ snesrecomp_platform_target_launcher_overlays(
     Lufia2Recomp "${RECOMP_UI_ROOT}")
 include("${CMAKE_SOURCE_DIR}/cmake/Lufia2LauncherFeatures.cmake")
 lufia2_target_launcher_features(Lufia2Recomp)
+if(ANDROID)
+    include("${CMAKE_SOURCE_DIR}/ports/android/android.cmake")
+    lufia2_android_target(Lufia2Recomp)
+    lufia2_android_target_launcher(Lufia2Recomp "${RECOMP_UI_ROOT}")
+    recomp_stage_launcher_assets(Lufia2Recomp CONSOLE snes)
+endif()
 
 add_custom_command(TARGET Lufia2Recomp POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E make_directory
@@ -855,7 +882,7 @@ if(WIN32 AND TARGET SDL3::SDL3-shared)
     )
 endif()
 
-if(UNIX AND NOT APPLE AND TARGET SDL3::SDL3-shared)
+if(UNIX AND NOT APPLE AND NOT ANDROID AND TARGET SDL3::SDL3-shared)
     # Ship libSDL3 next to the binary and look for it there first, so a copied
     # build directory runs on a Steam Deck that has no system SDL3.
     set_target_properties(Lufia2Recomp PROPERTIES

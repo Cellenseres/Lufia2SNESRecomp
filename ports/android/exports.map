@@ -1,0 +1,7 @@
+{
+    global:
+        SDL_main;
+        Java_com_cellenseres_lufia2recomp_*;
+    local:
+        *;
+};
