@@ -44,7 +44,7 @@ copy `saves` and `gamedata` over.
 
 ## Features
 
-- Widescreen (16:9)
+- Widescreen that follows your display, from 16:9 up to 21:9
 - Frame interpolation for high refresh rates
 - HD Mode 7
 - Save states and rewind

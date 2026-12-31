@@ -9,7 +9,12 @@
 #include "snes/interp_bridge.h"
 #endif
 
-enum { ACTOR_CULL_PADDING = 64, FIELD_OAM_CAPACITY = 128 };
+enum {
+    ACTOR_CULL_PADDING = 64,
+    FIELD_OAM_CAPACITY = 128,
+    /* OAM X wraps at 512; past this reach a figure returns at the other edge. */
+    ACTOR_WRAP_REACH = 224,
+};
 
 static uint8_t AcceptWorldPoint(void *context, uint16_t x, uint16_t y) {
     (void)context;
@@ -24,6 +29,8 @@ Lufia2ExecutionResult Lufia2PatchedFieldActorSprites(
         return Lufia2FieldActorSprites(memory, cpu);
     /* Actor anchors are not sprite bounds; keep whole figures past the edge. */
     visibility.horizontal_padding = (uint16_t)(g_ws_extra + ACTOR_CULL_PADDING);
+    if (visibility.horizontal_padding > ACTOR_WRAP_REACH - g_ws_extra)
+        visibility.horizontal_padding = (uint16_t)(ACTOR_WRAP_REACH - g_ws_extra);
     visibility.vertical_padding = ACTOR_CULL_PADDING;
     visibility.oam_capacity = FIELD_OAM_CAPACITY;
     visibility.accept = AcceptWorldPoint;

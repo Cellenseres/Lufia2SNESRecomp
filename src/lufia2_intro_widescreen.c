@@ -167,6 +167,10 @@ static bool IsNightScene(const Ppu *ppu) {
            (unsigned)PPU_bgTilemapAdr(ppu, TREE_LAYER) == 0x1800u;
 }
 
+bool Lufia2IntroWidescreenIsPainted(const Ppu *ppu, uint8_t runtime_map) {
+    return runtime_map == INTRO_MAP && IsNightScene(ppu);
+}
+
 /* A painting down to its first moving band. */
 static unsigned StaticBackdropLines(void) {
     static uint16_t h[LUFIA2_PPU_VISIBLE_LINES];
@@ -223,7 +227,7 @@ bool Lufia2IntroWidescreenPrepare(
             ppu, (uint8_t)(ppu->screenEnabled[0] & SCENE_BG_MASK));
         return true;
     }
-    if (runtime_map != INTRO_MAP || !IsNightScene(ppu)) {
+    if (!Lufia2IntroWidescreenIsPainted(ppu, runtime_map)) {
         /* Declining is also how the scene ends. */
         Lufia2IntroWidescreenRelease(ppu);
         return false;

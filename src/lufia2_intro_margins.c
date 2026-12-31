@@ -6,20 +6,26 @@
 
 #include "lufia2_margin_assets.h"
 
+enum { SCENERY_MARGIN = 43 };
+
 static uint32_t *s_pixels;
 static int s_width;
 static int s_height;
 static bool s_attempted;
 
-static void LoadOnce(size_t width, size_t height) {
+static void Load(size_t width, size_t height) {
     SnesRecompMarginAsset asset;
 
+    free(s_pixels);
+    s_pixels = NULL;
     s_attempted = true;
+    s_width = (int)width;
+    s_height = (int)height;
     if (!Lufia2MarginAssetFind(LUFIA2_MARGIN_SCENE_INTRO, 0, &asset)) {
         fprintf(stderr, "[intro-margins] not in the margin pack\n");
         return;
     }
-    if (asset.canvas_width != width || asset.canvas_height != height) {
+    if (asset.canvas_width < width || asset.canvas_height != height) {
         fprintf(stderr,
             "[intro-margins] art is %ux%u; the wide frame is %zux%zu\n",
             asset.canvas_width, asset.canvas_height, width, height);
@@ -33,17 +39,15 @@ static void LoadOnce(size_t width, size_t height) {
     const SnesRecompMarginComposite canvas = {
         .pixels = (uint8_t *)pixels,
         .pitch = width * sizeof *pixels,
-        .width = asset.canvas_width,
-        .height = asset.canvas_height,
+        .width = (uint16_t)width,
+        .height = (uint16_t)height,
         .brightness = 15u,
     };
-    if (!snesrecomp_margin_asset_composite_argb8888(&asset, &canvas)) {
+    if (!Lufia2MarginAssetComposite(&asset, &canvas)) {
         free(pixels);
         return;
     }
     s_pixels = pixels;
-    s_width = (int)width;
-    s_height = (int)height;
 }
 
 static uint32_t LoadPixel(const uint8_t *address) {
@@ -88,10 +92,8 @@ static uint32_t Dim(uint32_t pixel, unsigned brightness) {
 const uint32_t *Lufia2IntroMarginsBorrowArt(size_t width, size_t height) {
     if (!width || !height)
         return NULL;
-    if (!s_attempted)
-        LoadOnce(width, height);
-    if (!s_pixels || width != (size_t)s_width || height != (size_t)s_height)
-        return NULL;
+    if (!s_attempted || width != (size_t)s_width || height != (size_t)s_height)
+        Load(width, height);
     return s_pixels;
 }
 
@@ -109,6 +111,9 @@ void Lufia2IntroMarginsApply(
     const size_t pitch = width * sizeof(uint32_t);
     /* The top-left margin pixel is backdrop. */
     const uint32_t backdrop = LoadPixel(frame);
+    /* Past 16:9 the 256-pixel scenery repeats, so the art covers it. */
+    const size_t outer_columns =
+        margin_width > SCENERY_MARGIN ? margin_width - SCENERY_MARGIN : 0u;
 
     for (size_t y = 0; y < height; y++) {
         for (size_t i = 0; i < margin_width; i++) {
@@ -118,7 +123,8 @@ void Lufia2IntroMarginsApply(
                 uint8_t *const at = frame + y * pitch + x * sizeof(uint32_t);
                 const uint32_t there = LoadPixel(at);
                 /* Backdrop or cleared: the PPU drew nothing here. */
-                if (there != backdrop && (there & 0x00ffffffu) != 0u)
+                if (i >= outer_columns && there != backdrop &&
+                    (there & 0x00ffffffu) != 0u)
                     continue;
                 StorePixel(at, Over(
                     Dim(art[y * width + x], brightness),

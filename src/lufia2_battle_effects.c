@@ -324,7 +324,7 @@ static bool LoadArt(uint8_t id, unsigned width, unsigned height) {
     if (s_loaded && id == s_background && width == s_art_width && height == s_art_height)
         return true;
     if (!Lufia2MarginAssetFind(LUFIA2_MARGIN_SCENE_BATTLE, id, &asset) ||
-        asset.canvas_width != width || asset.canvas_height != height ||
+        asset.canvas_width < width || asset.canvas_height != height ||
         asset.center_width > 256u || width < 256u || width > kPpuBufWidth ||
         height > 224u || ((width - 256u) & 1u))
         return false;
@@ -340,7 +340,7 @@ static bool LoadArt(uint8_t id, unsigned width, unsigned height) {
         .width = (uint16_t)width, .height = (uint16_t)height,
         .brightness = 15u,
     };
-    if (!snesrecomp_margin_asset_composite_argb8888(&asset, &destination)) {
+    if (!Lufia2MarginAssetComposite(&asset, &destination)) {
         free(art);
         free(palette);
         return false;
@@ -362,8 +362,8 @@ static bool LoadArt(uint8_t id, unsigned width, unsigned height) {
     s_art_palette = palette;
     s_art_width = width;
     s_art_height = height;
-    s_center_left = asset.center_x;
-    s_center_right = asset.center_x + asset.center_width;
+    s_center_left = asset.center_x - (asset.canvas_width - width) / 2u;
+    s_center_right = s_center_left + asset.center_width;
     s_background = id;
     s_loaded = true;
     if(s_art_generation!=UINT64_MAX) ++s_art_generation;

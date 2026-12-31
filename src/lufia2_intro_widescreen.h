@@ -10,6 +10,9 @@
    LUFIA2_INTRO_WIDE=off, =on (waves only), =trees overrides.
    Per frame: Prepare, draw, Observe, Paint. */
 
+/* The night scene, whose margins are painted artwork. */
+bool Lufia2IntroWidescreenIsPainted(const Ppu *ppu, uint8_t runtime_map);
+
 /* False leaves the layout to the caller. */
 bool Lufia2IntroWidescreenPrepare(
     Ppu *ppu, uint8_t runtime_map, unsigned margin);

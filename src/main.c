@@ -105,8 +105,10 @@
 
 enum {
     SNES_WIDTH = 256,
-    SNES_WIDE_WIDTH = 342,
-    SNES_WIDE_EXTRA = (SNES_WIDE_WIDTH - SNES_WIDTH) / 2,
+    /* Columns per side that fill 16:9 and 21:9 displays. */
+    SNES_WIDE_EXTRA = 43,
+    SNES_WIDE_EXTRA_MAX = 102,
+    SNES_WIDE_WIDTH_MAX = SNES_WIDTH + 2 * SNES_WIDE_EXTRA_MAX,
     SNES_HEIGHT = 224,
     PPU_BUFFER_HEIGHT = 240,
     DEFAULT_WINDOW_SCALE = 3,
@@ -193,9 +195,9 @@ static SnesRecompPresenter *s_presenter;
 static SDL_AudioStream *s_audio_stream;
 static SDL_Gamepad *s_gamepad;
 
-static uint8_t s_pixels[SNES_WIDE_WIDTH * 4 * PPU_BUFFER_HEIGHT];
-static uint8_t s_present_pixels[SNES_WIDE_WIDTH * 4 * SNES_HEIGHT];
-static uint8_t s_map_handoff_pixels[SNES_WIDE_WIDTH * 4 * SNES_HEIGHT];
+static uint8_t s_pixels[SNES_WIDE_WIDTH_MAX * 4 * PPU_BUFFER_HEIGHT];
+static uint8_t s_present_pixels[SNES_WIDE_WIDTH_MAX * 4 * SNES_HEIGHT];
+static uint8_t s_map_handoff_pixels[SNES_WIDE_WIDTH_MAX * 4 * SNES_HEIGHT];
 static uint16_t s_handoff_line_scroll_x[SNES_HEIGHT];
 static uint16_t s_handoff_line_scroll_y[SNES_HEIGHT];
 static uint8_t s_handoff_line_mosaic[SNES_HEIGHT];
@@ -210,6 +212,7 @@ static int s_current_window_scale = DEFAULT_WINDOW_SCALE;
 static SDL_AtomicInt s_volume_percent;
 static PlayerInputSource s_player1_source = PLAYER_INPUT_KEYBOARD;
 static int s_frame_width = SNES_WIDTH;
+static int s_display_extra = SNES_WIDE_EXTRA;
 static bool s_vsync_enabled = true;
 static bool s_window_resize_pending;
 static MenuRequest s_menu_requested;
@@ -1366,16 +1369,19 @@ static void InitPresentationOverrides(const uint8_t *rom, size_t size) {
     Lufia2SetNmiVideoObserver(Lufia2MenuUiLatchSprites);
 }
 
+static void SetFrameExtra(int extra) {
+    g_ws_extra = extra;
+    s_frame_width = SNES_WIDTH + 2 * extra;
+}
+
 static bool InitVideo(void) {
     int scale = g_config.window_scale
         ? g_config.window_scale : DEFAULT_WINDOW_SCALE;
     if (scale < 1) scale = 1;
     if (scale > 10) scale = 10;
     s_current_window_scale = scale;
-    s_frame_width = g_config.widescreen
-        ? SNES_WIDE_WIDTH : SNES_WIDTH;
     g_ws_active = g_config.widescreen;
-    g_ws_extra = g_ws_active ? SNES_WIDE_EXTRA : 0;
+    SetFrameExtra(g_ws_active ? s_display_extra : 0);
 
     SnesRecompPresentConfig config;
     memset(&config, 0, sizeof(config));
@@ -1715,7 +1721,7 @@ static bool s_interp_last_valid;
 static SnesObjInterpolation s_interp_obj;
 static Ppu s_interp_source;
 static Ppu s_interp_ppu;
-static uint8_t s_interp_pixels[SNES_WIDE_WIDTH * 4 * PPU_BUFFER_HEIGHT];
+static uint8_t s_interp_pixels[SNES_WIDE_WIDTH_MAX * 4 * PPU_BUFFER_HEIGHT];
 static int s_interp_flags;
 static bool s_interp_ready;
 static bool s_interp_reported;
@@ -2189,10 +2195,37 @@ static int FramePpuFlags(void) {
     return flags;
 }
 
+/* Follow the window or screen, from 16:9 up to 21:9. */
+static void MeasureDisplay(void) {
+    int width = 0, height = 0, aspect_width, aspect_height;
+    if (!snesrecomp_presenter_get_drawable_size(s_presenter, &width, &height) ||
+        width <= 0 || height <= 0)
+        return;
+    SnesDisplayAspect_GetPixelAspect(
+        SnesDisplayAspect_Clamp(g_config.display_aspect),
+        &aspect_width, &aspect_height);
+    const int64_t column = (int64_t)height * aspect_width;
+    const int64_t twice_extra =
+        (int64_t)width * SNES_HEIGHT * aspect_height - SNES_WIDTH * column;
+    const int64_t extra = (twice_extra + column) / (2 * column);
+    s_display_extra = extra < SNES_WIDE_EXTRA ? SNES_WIDE_EXTRA
+        : extra > SNES_WIDE_EXTRA_MAX ? SNES_WIDE_EXTRA_MAX : (int)extra;
+}
+
+/* Painted scenes are no wider than their artwork, and at least 16:9. */
+static void LimitFrameToArt(Lufia2MarginScene scene, uint8_t scene_id) {
+    const int art = ((int)Lufia2MarginAssetWidth(scene, scene_id) - SNES_WIDTH) / 2;
+    const int limit = art > SNES_WIDE_EXTRA ? art : SNES_WIDE_EXTRA;
+    if (g_ws_extra > limit)
+        SetFrameExtra(limit);
+}
+
 static void PrepareVideoFrame(void) {
+    static int s_previous_width;
     g_ws_active = g_config.widescreen;
-    g_ws_extra = g_ws_active ? SNES_WIDE_EXTRA : 0;
-    s_frame_width = g_ws_active ? SNES_WIDE_WIDTH : SNES_WIDTH;
+    if (g_ws_active)
+        MeasureDisplay();
+    SetFrameExtra(g_ws_active ? s_display_extra : 0);
 
     memset(s_pixels, 0,
         (size_t)s_frame_width * 4 * PPU_BUFFER_HEIGHT);
@@ -2299,6 +2332,7 @@ static void PrepareVideoFrame(void) {
 
     case LUFIA2_VIDEO_BATTLE:
         Lufia2DeactivateMapWidescreen();
+        LimitFrameToArt(LUFIA2_MARGIN_SCENE_BATTLE, battle.background_id);
         if (Lufia2BattleEffectsPrepare(
                 g_ppu, g_ws_active, (unsigned)s_frame_width, SNES_HEIGHT)) {
             PpuSetExtraSpace(g_ppu, (uint8_t)g_ws_extra);
@@ -2361,6 +2395,8 @@ static void PrepareVideoFrame(void) {
 
     case LUFIA2_VIDEO_CENTERED:
         Lufia2DeactivateMapWidescreen();
+        if (Lufia2IntroWidescreenIsPainted(g_ppu, observation.runtime_map))
+            LimitFrameToArt(LUFIA2_MARGIN_SCENE_INTRO, 0);
         if (Lufia2IntroWidescreenPrepare(
                 g_ppu, observation.runtime_map,
                 g_ws_extra > 0 ? (unsigned)g_ws_extra : 0u)) {
@@ -2395,6 +2431,11 @@ static void PrepareVideoFrame(void) {
         Lufia2IntroWidescreenRelease(g_ppu);
 
     s_current_video_layout = layout;
+    if (s_frame_width != s_previous_width) {
+        s_previous_width = s_frame_width;
+        Lufia2VideoHandoffReset(&s_video_handoff);
+        Lufia2InterpForget();
+    }
     Lufia2VideoHandoffObserve(
         &s_video_handoff,
         VideoLayoutHandoffScene(layout),
