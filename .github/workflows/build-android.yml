@@ -9,6 +9,25 @@ on:
         required: true
         default: main
         type: string
+      release_tag:
+        description: Version of the APK (e.g. v1.0.4 or v1.0.4-beta.2, optional)
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+      release_tag:
+        required: false
+        type: string
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
 
 permissions:
   contents: read
@@ -18,6 +37,27 @@ jobs:
     name: Android arm64 and armv7
     runs-on: ubuntu-24.04
     steps:
+      # Android only installs updates with a higher version code. Pre-releases
+      # end in their number from 0 to 8 and the final version in 9.
+      - name: Set version
+        if: ${{ inputs.release_tag != '' }}
+        shell: bash
+        env:
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]{1,2})\.([0-9]{1,2})(-[A-Za-z]+(\.([0-8]))?)?$ ]]; then
+            echo "::error::release_tag must look like v1.0.4, v1.0.4-beta or v1.0.4-beta.2"
+            exit 1
+          fi
+          build=9
+          if [[ -n "${BASH_REMATCH[4]}" ]]; then build=${BASH_REMATCH[6]:-0}; fi
+          code=$(( (10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]}) * 10 + build ))
+          {
+            echo "ORG_GRADLE_PROJECT_versionName=${TAG#v}"
+            echo "ORG_GRADLE_PROJECT_versionCode=$code"
+          } >> "$GITHUB_ENV"
+
       - name: Checkout source
         uses: actions/checkout@v7
         with:
@@ -64,11 +104,15 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
           keystore="$RUNNER_TEMP/lufia2.keystore"
           if [[ -n "$KEYSTORE_BASE64" ]]; then
             base64 -d <<< "$KEYSTORE_BASE64" > "$keystore"
+          elif [[ -n "$TAG" ]]; then
+            echo "::error::A version for release needs the signing secrets"
+            exit 1
           else
             echo "::notice::No signing secrets, using a one-time key"
             KEYSTORE_PASSWORD=$(openssl rand -hex 16)
@@ -97,6 +141,8 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --verbose Lufia2Recomp-android.apk
           "$tools/zipalign" -c -P 16 4 Lufia2Recomp-android.apk
+          "$tools/aapt2" dump badging Lufia2Recomp-android.apk > badging.txt
+          grep -F "versionName='${ORG_GRADLE_PROJECT_versionName:-test}'" badging.txt
           unzip -Z1 Lufia2Recomp-android.apk > files.txt
           for file in lib/{arm64-v8a,armeabi-v7a}/lib{main,SDL3}.so \
               assets/assets/widescreen/lufia2.l2rooms assets/assets/widescreen/lufia2.l2mp \

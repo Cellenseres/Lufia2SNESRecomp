@@ -251,9 +251,21 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  build-android:
+    name: Android
+    needs: resolve
+    uses: ./.github/workflows/build-android.yml
+    with:
+      ref: ${{ needs.resolve.outputs.sha }}
+      release_tag: ${{ inputs.release_tag }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+
   release:
     name: Create GitHub Release
-    needs: [resolve, build-windows, build-linux]
+    needs: [resolve, build-windows, build-linux, build-android]
     if: ${{ inputs.release_mode != 'artifacts-only' }}
     runs-on: ubuntu-24.04
     permissions:
@@ -280,6 +292,7 @@ jobs:
           set -euo pipefail
           test -f dist/Lufia2Recomp-windows-x64.zip
           test -f dist/Lufia2Recomp-linux-x64.tar.gz
+          test -f dist/Lufia2Recomp-android.apk
 
           TITLE="${INPUT_TITLE:-Lufia II Recompiled $TAG}"
           printf '%s\n' "${DESCRIPTION:-Built from commit $SHA. The ROM is not included.}" > release-notes.md
@@ -295,6 +308,7 @@ jobs:
           gh release create "$TAG" \
             "dist/Lufia2Recomp-windows-x64.zip#Windows x64" \
             "dist/Lufia2Recomp-linux-x64.tar.gz#Linux x64" \
+            "dist/Lufia2Recomp-android.apk#Android" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$SHA" \
             --title "$TITLE" \
