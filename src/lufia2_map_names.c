@@ -7,7 +7,7 @@
 #include "lufia2_resource.h"
 
 enum {
-    /* NUL-terminated ASCII in bank $07. Entry N+1 names map N;
+    /* NUL-terminated ASCII in bank $07. Entry N names map N;
      * the first two are the world map and the seafloor. */
     NAME_TABLE = 0x038810,
     NAME_COUNT = 242,
@@ -109,11 +109,9 @@ bool Lufia2MapNamesInit(const uint8_t *rom, size_t rom_size) {
 }
 
 const char *Lufia2MapName(unsigned map_id) {
-    /* $00 is not a regular map; the ROM's entry 1 would say
-     * "Map of Seafloor", which is wrong for the overworld. */
     if (map_id == 0u) return "Overworld";
-    if (!s_ready || map_id + 1u >= (unsigned)NAME_COUNT)
+    if (!s_ready || map_id >= NAME_COUNT)
         return NULL;
-    const char *name = s_names[map_id + 1u];
+    const char *name = s_names[map_id];
     return name[0] ? name : NULL;
 }
