@@ -56,7 +56,7 @@ public final class GameFilesProvider extends DocumentsProvider {
             .add(Root.COLUMN_ROOT_ID, ROOT)
             .add(Root.COLUMN_DOCUMENT_ID, ROOT)
             .add(Root.COLUMN_TITLE, getContext().getString(R.string.app_name))
-            .add(Root.COLUMN_ICON, android.R.mipmap.sym_def_app_icon)
+            .add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
             .add(Root.COLUMN_FLAGS, Root.FLAG_LOCAL_ONLY | Root.FLAG_SUPPORTS_CREATE
                 | Root.FLAG_SUPPORTS_IS_CHILD);
         return cursor;
