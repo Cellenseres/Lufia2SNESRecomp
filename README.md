@@ -103,6 +103,7 @@ key is under **Settings > RetroAchievements**.
 | F | Show FPS |
 | Alt+Enter | Fullscreen |
 | Ctrl+R | Reset |
+| Esc twice | Quit |
 
 ## Bug fixes
 

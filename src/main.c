@@ -212,6 +212,7 @@ static uint8_t *s_audio_scratch;
 static size_t s_audio_scratch_size;
 
 static bool s_paused;
+static uint64_t s_quit_prompt_end;
 static bool s_turbo;
 static bool s_fullscreen;
 static bool s_display_perf;
@@ -2618,6 +2619,19 @@ static void HandleDeviceEvent(const SDL_Event *event) {
     Lufia2GamepadHandleEvent(event);
 }
 
+#if !defined(__ANDROID__)
+/* Returns false on the second press. */
+static bool ConfirmQuit(void) {
+    enum { CONFIRM_MS = 3000 };
+    const uint64_t now = SDL_GetTicks();
+    if (now < s_quit_prompt_end)
+        return false;
+    s_quit_prompt_end = now + CONFIRM_MS;
+    Lufia2OverlayUiPush("Press Esc again to quit", CONFIRM_MS);
+    return true;
+}
+#endif
+
 static bool HandleEvents(void) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -2651,7 +2665,9 @@ static bool HandleEvents(void) {
              * buttons of a controller it has not opened yet as Escape. */
             if (down && !e.key.repeat &&
                 e.key.key == SDLK_ESCAPE) {
-                return false;
+                if (!ConfirmQuit())
+                    return false;
+                continue;
             }
 #endif
 
@@ -3550,7 +3566,10 @@ int main(int argc, char **argv) {
             break;
 
         if (s_paused) {
-            if (Lufia2UnlockPending() && !PresentFrozenMenu()) {
+            const bool quit_prompt = s_quit_prompt_end != 0;
+            if (SDL_GetTicks() > s_quit_prompt_end)
+                s_quit_prompt_end = 0;
+            if ((quit_prompt || Lufia2UnlockPending()) && !PresentFrozenMenu()) {
                 g_fail = true;
                 break;
             }
