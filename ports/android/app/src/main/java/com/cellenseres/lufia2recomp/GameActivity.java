@@ -3,6 +3,7 @@ package com.cellenseres.lufia2recomp;
 import android.app.AlertDialog;
 import android.content.pm.ActivityInfo;
 import android.content.res.AssetManager;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -167,6 +168,9 @@ public class GameActivity extends SDLActivity {
                 controls = new TouchControls(this);
                 mLayout.addView(controls, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                if (getResources().getConfiguration().touchscreen
+                        == Configuration.TOUCHSCREEN_NOTOUCH)
+                    controls.hide();
                 hideSystemBarsSoon();
             } else if (!running && controls != null) {
                 controls.release();
