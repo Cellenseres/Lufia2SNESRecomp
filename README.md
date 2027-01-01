@@ -87,6 +87,9 @@ and for achievement detection. See [Settings](docs/SETTINGS.md) for details.
 
 ## Controls
 
+Every connected controller works in the launcher and in the game. Change its
+buttons under **Configure** on the main page.
+
 Change keyboard shortcuts under **Settings > Hotkeys**. The achievement list
 key is under **Settings > RetroAchievements**.
 
