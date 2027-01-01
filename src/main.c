@@ -48,6 +48,7 @@
 #include "snes/ws_shadow.h"
 #include "widescreen.h"
 #include "desktop/display_aspect.h"
+#include "lufia2_gamepad.h"
 #include "lufia2_game_data.h"
 #include "achievements/client.h"
 #include "achievements/menu.h"
@@ -200,7 +201,6 @@ extern uint8_t g_ram[0x20000];
 
 static SnesRecompPresenter *s_presenter;
 static SDL_AudioStream *s_audio_stream;
-static SDL_Gamepad *s_gamepad;
 
 static uint8_t s_pixels[SNES_WIDE_WIDTH_MAX * 4 * PPU_BUFFER_HEIGHT];
 static uint8_t s_present_pixels[SNES_WIDE_WIDTH_MAX * 4 * SNES_HEIGHT];
@@ -583,7 +583,6 @@ static bool EnsureDefaultConfig(const char *path) {
         "GamepadDeadzone = 10000\n"
         "\n"
         "[KeyMap]\n"
-        "# Controller buttons are stored separately in keybinds.ini.\n"
         "# Slots belong to SaveStateMenu; leaving these empty unbinds them.\n"
         "Load =\n"
         "Save =\n"
@@ -1212,6 +1211,7 @@ static bool ResolveRomWithLauncher(int argc, char **argv,
         return false;
 
     ConfigReloadKeyMap("config.ini");
+    ConfigReloadGamepadMap("config.ini");
 
     snesrecomp_rom_cache_write(rom_path);
     return true;
@@ -1249,95 +1249,21 @@ static uint32_t ReadKeyboardInput(void) {
     return p;
 }
 
-/* A phone has no keyboard to choose instead, so a connected pad just works. */
-static bool GamepadSelected(void) {
-#if defined(__ANDROID__)
-    return true;
-#else
-    return s_player1_source == PLAYER_INPUT_GAMEPAD;
-#endif
-}
-
 /* On Android this includes the touch controls. */
 static uint32_t ReadGamepadInput(void) {
-    uint32_t p = 0;
+    uint32_t p = Lufia2GamepadRead(g_config.gamepad_deadzone);
 #if defined(__ANDROID__)
     p |= Lufia2AndroidTouchButtons();
 #endif
-    if (!GamepadSelected() || !s_gamepad)
-        return p;
-
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_DPAD_UP))
-        p |= PAD_UP;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_DPAD_DOWN))
-        p |= PAD_DOWN;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_DPAD_LEFT))
-        p |= PAD_LEFT;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
-        p |= PAD_RIGHT;
-
-    /* Standard SNES pad mapping. */
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_SOUTH))
-        p |= PAD_B;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_EAST))
-        p |= PAD_A;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_WEST))
-        p |= PAD_Y;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_NORTH))
-        p |= PAD_X;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER))
-        p |= PAD_L;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))
-        p |= PAD_R;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_START))
-        p |= PAD_START;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_BACK))
-        p |= PAD_SELECT;
-
-    int deadzone = g_config.gamepad_deadzone;
-    if (deadzone < 0 || deadzone > 32767)
-        deadzone = 10000;
-
-    const Sint16 ax = SDL_GetGamepadAxis(s_gamepad, SDL_GAMEPAD_AXIS_LEFTX);
-    const Sint16 ay = SDL_GetGamepadAxis(s_gamepad, SDL_GAMEPAD_AXIS_LEFTY);
-
-    if (ax < -deadzone) p |= PAD_LEFT;
-    if (ax >  deadzone) p |= PAD_RIGHT;
-    if (ay < -deadzone) p |= PAD_UP;
-    if (ay >  deadzone) p |= PAD_DOWN;
-
     return p;
 }
 
 static bool RewindGesturePressed(void) {
     static bool was_held;
-    const bool held = s_gamepad &&
-        SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_BACK) &&
-        SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+    const bool held = Lufia2GamepadRewindHeld();
     const bool pressed = held && !was_held;
     was_held = held;
     return pressed;
-}
-
-static void TryOpenFirstGamepad(void) {
-    if (!GamepadSelected() || s_gamepad)
-        return;
-
-    int count = 0;
-    SDL_JoystickID *ids = SDL_GetGamepads(&count);
-    if (!ids)
-        return;
-
-    if (count > 0) {
-        s_gamepad = SDL_OpenGamepad(ids[0]);
-        if (s_gamepad) {
-            const char *name = SDL_GetGamepadName(s_gamepad);
-            fprintf(stderr, "[input] gamepad: %s\n",
-                    name ? name : "(unknown)");
-        }
-    }
-
-    SDL_free(ids);
 }
 
 static void ApplyVolume(int16_t *samples, int sample_count) {
@@ -2689,14 +2615,7 @@ static void HandleDeviceEvent(const SDL_Event *event) {
             g_fail = true;
     }
 #endif
-    if (event->type == SDL_EVENT_GAMEPAD_ADDED && !s_gamepad) {
-        TryOpenFirstGamepad();
-    } else if (event->type == SDL_EVENT_GAMEPAD_REMOVED && s_gamepad &&
-               SDL_GetGamepadID(s_gamepad) == event->gdevice.which) {
-        SDL_CloseGamepad(s_gamepad);
-        s_gamepad = NULL;
-        TryOpenFirstGamepad();
-    }
+    Lufia2GamepadHandleEvent(event);
 }
 
 static bool HandleEvents(void) {
@@ -2705,7 +2624,7 @@ static bool HandleEvents(void) {
         if (e.type == SDL_EVENT_QUIT)
             return false;
 
-        if (Lufia2AchievementShortcut(&e, s_gamepad)) {
+        if (Lufia2AchievementShortcut(&e)) {
             s_menu_requested = MENU_ACHIEVEMENTS;
             continue;
         }
@@ -2727,10 +2646,14 @@ static bool HandleEvents(void) {
                 continue;
             }
 #endif
+#if !defined(__ANDROID__)
+            /* Android has its Back button, and SDL reports the B and Select
+             * buttons of a controller it has not opened yet as Escape. */
             if (down && !e.key.repeat &&
                 e.key.key == SDLK_ESCAPE) {
                 return false;
             }
+#endif
 
             const int cmd =
                 FindCmdForSdlKey(e.key.key, e.key.mod);
@@ -3180,7 +3103,7 @@ static bool RunMenuLoop(MenuRequest menu) {
                 running = false;
                 closing = true;
             } else if (achievements) {
-                closing = Lufia2AchievementShortcut(&e, s_gamepad) ||
+                closing = Lufia2AchievementShortcut(&e) ||
                     (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_ESCAPE);
             } else if (e.type == SDL_EVENT_KEY_DOWN) {
                 Lufia2SavestateMenuHandleKey((int)e.key.key, e.key.repeat);
@@ -3343,10 +3266,7 @@ static void ShutdownDesktop(void) {
     s_audio_scratch = NULL;
     s_audio_scratch_size = 0;
 
-    if (s_gamepad) {
-        SDL_CloseGamepad(s_gamepad);
-        s_gamepad = NULL;
-    }
+    Lufia2GamepadCloseAll();
 
     snesrecomp_presenter_destroy(s_presenter);
     s_presenter = NULL;
@@ -3550,7 +3470,7 @@ int main(int argc, char **argv) {
             "emulated APU still runs.\n");
     }
 
-    TryOpenFirstGamepad();
+    Lufia2GamepadOpenAll();
 #if defined(__ANDROID__)
     SDL_AddEventWatch(SaveBeforeBackground, NULL);
     Lufia2AndroidSetGameRunning(true);

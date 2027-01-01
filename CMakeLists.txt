@@ -538,6 +538,7 @@ set(LUFIA2_HOST_SOURCES
     src/lufia2_ui_margins.c
     src/lufia2_map_names.c
     src/lufia2_overlay_ui.c
+    src/lufia2_gamepad.c
     src/lufia2_savestate_menu.c
     src/lufia2_resource.c
     src/lufia2_ui_assets.c

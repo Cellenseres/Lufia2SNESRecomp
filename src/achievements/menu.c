@@ -42,10 +42,10 @@ bool Lufia2AchievementKeyAvailable(SDL_Scancode key) {
     return cmd == kKeys_Null || (cmd >= kKeys_Load && cmd <= kKeys_Save_Last);
 }
 
-bool Lufia2AchievementShortcut(const SDL_Event *event, SDL_Gamepad *pad) {
+bool Lufia2AchievementShortcut(const SDL_Event *event) {
     if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
-        return pad && event->gbutton.which == SDL_GetGamepadID(pad) &&
-               event->gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK;
+        return event->gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK &&
+               !FindCmdForGamepadButton(kGamepadBtn_L3, 0);
 
     return event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat &&
            event->key.scancode == s_key &&

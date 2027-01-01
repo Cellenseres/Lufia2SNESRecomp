@@ -41,8 +41,8 @@ bool Lufia2AchievementsEntry(unsigned index, Lufia2Achievement *entry) {
 void Lufia2AchievementSetKey(const char *name) { (void)name; }
 const char *Lufia2AchievementKeyName(void) { return "F10"; }
 bool Lufia2AchievementCaptureKey(const SDL_Event *event) { (void)event; return false; }
-bool Lufia2AchievementShortcut(const SDL_Event *event, SDL_Gamepad *pad) {
-    (void)event; (void)pad;
+bool Lufia2AchievementShortcut(const SDL_Event *event) {
+    (void)event;
     return false;
 }
 bool Lufia2AchievementMenuOpen(void) { return false; }
